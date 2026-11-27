@@ -221,11 +221,6 @@ if seams do not line up. **Look around** shows the result, **Save** keeps it in
 the library (table `panoramas`, files under `panos/` in the "ar" bucket; run
 the updated `supabase/schema.sql`), **Download** saves the JPG.
 
-In the AR editor, **Add 360 image** picks one from the library or uploads a
-360 image file (e.g. from a 360 camera). It shows as a round 360° bubble on the
-painting; on the phone, visitors tap it to open it full screen and look around
-by turning the phone (or dragging). Items of kind `pano`.
-
 ## 6. Room view (3D model of the space)
 
 The side panels fold away: click a panel's title (Room model, Tags, Anchors,

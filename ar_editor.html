@@ -100,15 +100,6 @@
   .ov.sel { outline: 2px solid var(--select); outline-offset: 3px; }
   .ov .pin { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--select); border: 2px solid #fff; left: 50%; top: 50%; transform: translate(-50%, -50%); }
   .ov.model .pin { top: 100%; }
-  .ov.pano { aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-  .ov.pano img { width: 100%; height: 100%; object-fit: cover; }
-  .ov.pano .tag { position: absolute; left: 50%; bottom: 10%; transform: translateX(-50%); background: rgba(20,20,18,.75); color: #fff; font: 700 11px/1 system-ui, sans-serif; padding: 3px 6px; border-radius: 999px; pointer-events: none; }
-  #panoDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 16px; width: min(680px, calc(100vw - 32px)); }
-  #panoDialog::backdrop { background: rgba(0, 0, 0, .35); }
-  .panolist { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 12px 0; max-height: 50vh; overflow-y: auto; }
-  .panolist button { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; text-align: left; }
-  .panolist img { width: 100%; aspect-ratio: 2; object-fit: cover; border-radius: 6px; background: var(--grid); }
-  .panolist small { color: var(--muted); }
 
   /* properties */
   .props { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
@@ -168,7 +159,6 @@
       <button id="btnAddModel">Add 3D model</button>
       <button id="btnAddAudio">Add audio</button>
       <button id="btnAddVideo">Add video</button>
-      <button id="btnAddPano" title="A 360° photo visitors can look around in">Add 360 image</button>
       <button id="btnDelTarget" class="danger">Delete image</button>
     </div>
     <div id="quality" class="quality" hidden></div>
@@ -208,14 +198,6 @@
 <input type="file" id="fileModel" accept=".glb,.gltf" hidden>
 <input type="file" id="fileAudio" accept="audio/*" hidden>
 <input type="file" id="fileVideo" accept="video/mp4,video/webm,video/*" hidden>
-<input type="file" id="filePano" accept="image/jpeg,image/png,image/webp" hidden>
-<dialog id="panoDialog">
-  <div style="display:flex; align-items:center; gap:10px"><h2 style="margin:0; flex:1">Add a 360 image</h2><button id="panoClose">Close</button></div>
-  <p class="hint">Pick a 360° photo made with the phone, or upload one (a 2:1 "equirectangular" image, e.g. from a 360 camera).
-    To make one, open <a id="captureLink" href="capture360.html" target="_blank">capture360.html</a> on a phone.</p>
-  <div id="panoList" class="panolist"></div>
-  <button id="panoUpload">Upload a 360 image file…</button>
-</dialog>
 
 <script src="pozyx_db.js"></script>
 <script type="module">
@@ -233,7 +215,7 @@ const overlaysBy = new Map();     // target id -> ar_overlays rows
 let published = null;             // ar_published row
 let selTarget = null, selOverlay = null;
 let pickMode = 'add';
-const PICKERS = { image: 'fileImage', model: 'fileModel', audio: 'fileAudio', video: 'fileVideo', pano: 'filePano' };   // file picker per item kind
+const PICKERS = { image: 'fileImage', model: 'fileModel', audio: 'fileAudio', video: 'fileVideo' };   // file picker per item kind
 // Content mode being edited: each image has its own items for 'generic' and 'ai' (AI assisted)
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
 let mode = (() => { try { return localStorage.getItem('areditor.mode') === 'ai' ? 'ai' : 'generic'; } catch (e) { return 'generic'; } })();
@@ -626,10 +608,6 @@ function ovElement(ov) {
     el.appendChild(v);
     el.insertAdjacentHTML('beforeend', '<span class="play"></span>');
   }
-  else if (ov.kind === 'pano') {
-    const i = document.createElement('img'); i.src = fileUrl(ov.asset_path); i.alt = ''; el.appendChild(i);
-    el.insertAdjacentHTML('beforeend', '<span class="tag">360°</span>');
-  }
   else el.innerHTML = `<span>3D · ${esc(ov.asset_name || 'model')}</span>`;
   const pin = document.createElement('span');
   pin.className = 'pin';
@@ -658,14 +636,14 @@ function saveOverlay(ov, now) {
   if (now) run(); else saveTimers.set(ov.id, setTimeout(run, 400));
 }
 
-async function addOverlay(kind, file, existing) {
+async function addOverlay(kind, file) {
   if (!selTarget) return;
   const ov = {
     // new items start near the middle, a little apart so they do not cover each other
     id: 'o_' + newId(), target_id: selTarget.id, kind, mode,
     x: 0.5 + 0.1 * ((itemsOf(selTarget.id).length % 5) - 2), y: 0.5, z: kind === 'model' ? 0 : 0.02,
-    size: { text: 0.4, audio: 0.25, video: 0.5, pano: 0.2 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
-    text: kind === 'text' ? 'Your text' : null, color: '#ffffff', background: '#000000cc', asset_path: existing ? existing.path : null, asset_name: existing ? existing.name : null,
+    size: { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
+    text: kind === 'text' ? 'Your text' : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
   try {
     if (file) {
@@ -731,7 +709,6 @@ async function deleteOverlay() {
 
 // A stored file can be shared by an item and its copy in the other mode
 function fileUnused(path, except) {
-  if (/^panos\//.test(path || '')) return false;   // 360 photos in the library stay, even when no item uses them
   return !!path && ![...overlaysBy.values()].flat().some(o => o !== except && o.asset_path === path);
 }
 
@@ -794,11 +771,9 @@ function renderProps() {
       <label>Background<span class="row"><input type="checkbox" data-f="hasBg"${hasBg ? ' checked' : ''}>
       <input type="color" data-f="bgColor" value="${esc(hasBg ? ov.background.slice(0, 7) : '#000000')}"></span></label></div>`;
   } else {
-    const what = { model: '3D model', image: 'Image', audio: 'Audio', video: 'Video', pano: '360 image' }[ov.kind];
+    const what = { model: '3D model', image: 'Image', audio: 'Audio', video: 'Video' }[ov.kind];
     h += `<div>${what}: <b>${esc(ov.asset_name || '')}</b></div>
       <button data-act="replace">Replace file…</button>`;
-    if (ov.kind === 'pano') h += `<button data-act="look">Look around in it</button>
-      <div class="empty" style="margin:0">On the phone it shows as a round 360° bubble on the painting; visitors tap it to look around by turning the phone.</div>`;
   }
   if (ov.kind === 'audio' || ov.kind === 'video') {
     if (ov.kind === 'audio') h += `<label>Button label (optional)<input type="text" data-f="text" value="${esc(ov.text || '')}" placeholder="e.g. Listen" style="font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text)"></label>`;
@@ -840,7 +815,6 @@ $('props').addEventListener('click', (e) => {
   const act = e.target.dataset.act;
   if (act === 'delete') deleteOverlay();
   if (act === 'replace') { pickMode = 'replace'; $(PICKERS[selOverlay.kind]).click(); }
-  if (act === 'look' && selOverlay) import('./pano_viewer.js').then(m => m.openPanoViewer(fileUrl(selOverlay.asset_path), { title: selOverlay.asset_name || '360° image' }));
 });
 
 /* ---------- dragging ---------- */
@@ -942,30 +916,6 @@ $('btnAddModel').onclick = () => { pickMode = 'add'; $('fileModel').click(); };
 $('btnAddAudio').onclick = () => { pickMode = 'add'; $('fileAudio').click(); };
 $('btnAddVideo').onclick = () => { pickMode = 'add'; $('fileVideo').click(); };
 $('fileAudio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (pickMode === 'replace' ? replaceAsset(f) : addOverlay('audio', f)); };
-$('filePano').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; $('panoDialog').close(); if (f) (pickMode === 'replace' ? replaceAsset(f) : addOverlay('pano', f)); };
-// 360 images: pick one made with capture360.html (table panoramas), or upload a file
-async function openPanoPicker() {
-  if (!selTarget) { setStatus('Pick an image first.', true); return; }
-  const list = $('panoList');
-  list.innerHTML = '<div class="empty">Loading…</div>';
-  $('panoDialog').showModal();
-  let rows = [];
-  try { rows = await db.request('panoramas?select=*&order=created_at_unix_ms.desc'); }
-  catch (e) { list.innerHTML = `<div class="empty">${/panoramas/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to keep 360 photos here.' : esc(e.message)}</div>`; return; }
-  list.innerHTML = rows.length ? rows.map(r => `<button data-id="${esc(r.id)}"><img src="${esc(fileUrl(r.path))}" alt="" loading="lazy"><b>${esc(r.name)}</b>` +
-    `<small>${new Date(+r.created_at_unix_ms).toLocaleDateString()} · ${r.shots || '?'} photos</small></button>`).join('')
-    : '<div class="empty">No 360 photos yet. Make one with capture360.html on a phone, or upload a file below.</div>';
-  list.onclick = (e) => {
-    const b = e.target.closest('button[data-id]');
-    if (!b) return;
-    const r = rows.find(x => x.id === b.dataset.id);
-    $('panoDialog').close();
-    if (r) addOverlay('pano', null, { path: r.path, name: r.name });
-  };
-}
-$('btnAddPano').onclick = () => { pickMode = 'add'; openPanoPicker(); };
-$('panoClose').onclick = () => $('panoDialog').close();
-$('panoUpload').onclick = () => { pickMode = 'add'; $('filePano').click(); };
 $('fileVideo').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (pickMode === 'replace' ? replaceAsset(f) : addOverlay('video', f)); };
 $('fileImage').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (pickMode === 'replace' ? replaceAsset(f) : addOverlay('image', f)); };
 $('fileModel').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (pickMode === 'replace' ? replaceAsset(f) : addOverlay('model', f)); };

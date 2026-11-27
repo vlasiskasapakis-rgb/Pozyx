@@ -342,9 +342,5 @@ create policy "pages add"    on panoramas for insert to anon with check (true);
 create policy "pages update" on panoramas for update to anon using (true) with check (true);
 create policy "pages delete" on panoramas for delete to anon using (true);
 
--- AR content can also be a 360° image (kind 'pano'): visitors tap it to look around in it
-alter table ar_overlays drop constraint if exists ar_overlays_kind_check;
-alter table ar_overlays add constraint ar_overlays_kind_check check (kind in ('text', 'image', 'model', 'audio', 'video', 'pano'));
-
 -- Make the API notice new tables and columns straight away
 notify pgrst, 'reload schema';

@@ -44,7 +44,7 @@
 <!-- 1. explanation -->
 <div id="intro" class="screen"><div class="page">
   <h1>Make a 360° photo</h1>
-  <p class="muted">The page guides you to about 30 spots around you and takes each photo by itself. Then it joins them into one 360° image you can use in the AR editor.</p>
+  <p class="muted">The page guides you to about 30 spots around you and takes each photo by itself. Then it joins them into one 360° image.</p>
   <ol>
     <li>Stand in one place, in the middle of the room if you can.</li>
     <li>Hold the phone <b>upright</b>, at eye height, close to your face.</li>
@@ -77,7 +77,7 @@
     <img id="resultImg" alt="The joined 360° image, unrolled flat">
     <div class="row" style="margin-top:12px"><button id="btnLook" class="primary">Look around</button><button id="btnDownload">Download</button></div>
     <div class="note" style="margin-top:12px; display:flex; flex-direction:column; gap:10px">
-      <b>Save it for the AR editor</b>
+      <b>Save it to the project's library</b>
       <div class="row"><input type="text" id="panoName" placeholder="Name, e.g. Studio in Palma"><button id="btnSave">Save</button></div>
       <span id="saveInfo" class="muted"></span>
     </div>
@@ -262,7 +262,7 @@ async function join() {
   $('doneInfo').textContent = out.holes > 0.01 ? `${Math.round(out.holes * 100)}% of the view was not photographed and shows grey.` : 'Every direction was photographed.';
   $('prog').style.width = '100%';
   $('result').hidden = false;
-  $('saveInfo').textContent = hasDb() ? '' : 'No database set in pozyx_db.js: download it and upload it in the AR editor instead.';
+  $('saveInfo').textContent = hasDb() ? '' : 'No database set in pozyx_db.js: use Download instead.';
   $('btnSave').disabled = !hasDb();
 }
 $('btnRestitch').onclick = () => { fov = +$('fov').value; join(); };
@@ -284,7 +284,7 @@ $('btnSave').onclick = async () => {
   try {
     await db.uploadFile(path, resultBlob, 'image/jpeg');
     await db.upsert('panoramas', [{ id, name, path, width_px: result.width, height_px: result.height, shots: shots.length, fov_deg: fov, created_at_unix_ms: Date.now() }], 'id');
-    $('saveInfo').textContent = `Saved as "${name}". In the AR editor: Add 360 image, then pick it.`;
+    $('saveInfo').textContent = `Saved as "${name}" (table panoramas, file ${path}).`;
   } catch (e) {
     $('btnSave').disabled = false;
     $('saveInfo').textContent = /panoramas/.test(e.message) ? 'Could not save: run the updated supabase/schema.sql in Supabase first.' : `Could not save: ${e.message}`;
