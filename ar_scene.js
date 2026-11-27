@@ -168,6 +168,36 @@ function videoObject(ov, url) {
   return holder;
 }
 
+// A 360° image: a round bubble showing part of it, with a "360°" ring; tapped on the phone, it opens
+// full screen to look around in (see panosIn)
+function panoObject(ov, url, tex) {
+  const size = ov.size, c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d'), img = tex.image;
+  g.save(); g.beginPath(); g.arc(128, 128, 120, 0, Math.PI * 2); g.clip();
+  // the middle of the 360 image, a square about a quarter of its width
+  const sw = img.width / 4, sh = Math.min(img.height, sw);
+  g.drawImage(img, img.width / 2 - sw / 2, img.height / 2 - sh / 2, sw, sh, 0, 0, 256, 256);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, 256, 256);
+  g.restore();
+  g.lineWidth = 12; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 120, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(20,20,18,0.75)'; g.beginPath(); g.roundRect(78, 168, 100, 44, 22); g.fill();
+  g.fillStyle = '#ffffff'; g.font = '700 30px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('360°', 128, 191);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(size / 2, 48), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  holder.userData.pano = { url, ov, hit: [mesh] };
+  return holder;
+}
+// 360 images inside a group: [{url, ov, hit, object}]
+export function panosIn(group) {
+  const out = [];
+  group.traverse(o => { if (o.userData.pano) out.push({ ...o.userData.pano, object: o }); });
+  return out;
+}
+
 // Audio and video players inside a group: [{el, ov, hit, object}]
 export function mediaIn(group) {
   const out = [];
@@ -216,6 +246,9 @@ export async function buildOverlay(ov, target, fileUrl) {
       obj = audioObject(ov, fileUrl(ov.asset_path));
     } else if (ov.kind === 'video') {
       obj = videoObject(ov, fileUrl(ov.asset_path));
+    } else if (ov.kind === 'pano') {
+      const url = fileUrl(ov.asset_path);
+      obj = panoObject(ov, url, await textureLoader.loadAsync(url));
     } else {
       obj = await modelObject(fileUrl(ov.asset_path), ov.size);
     }
@@ -303,6 +336,13 @@ export function posterView(target, overlays, fileUrl) {
       v.preload = 'metadata';
       v.style.cssText = 'display:block; width:100%; height:auto; background:#000';
       el.appendChild(v);
+    } else if (ov.kind === 'pano') {
+      el.style.cssText += 'aspect-ratio:1; border-radius:50%; overflow:hidden; border:2px solid #fff; background:#000';
+      const i = document.createElement('img');
+      i.src = fileUrl(ov.asset_path);
+      i.alt = '';
+      i.style.cssText = 'display:block; width:100%; height:100%; object-fit:cover';
+      el.appendChild(i);
     } else {
       el.style.cssText += 'aspect-ratio:1; border:2px dashed #fff; background:rgba(24,95,165,.35); color:#fff; display:flex;' +
         'align-items:center; justify-content:center; text-align:center; font:600 11px/1.2 system-ui, sans-serif; padding:2px; text-shadow:0 1px 2px #000';

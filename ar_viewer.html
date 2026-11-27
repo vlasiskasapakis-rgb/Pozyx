@@ -105,7 +105,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js';
+import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn, panosIn } from './ar_scene.js';
+import { openPanoViewer } from './pano_viewer.js';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -423,6 +424,7 @@ setInterval(sendPose, 2000);
 /* ---------- audio and video ---------- */
 // Tapping an audio or video item plays it; the player bar controls the one playing.
 const media = [];          // {el, ov, hit, object} for every audio and video item
+const panos = [];          // {url, ov, hit, object} for every 360 image item
 let activeMedia = null, arCamera = null, seeking = false;
 const raycaster = new THREE.Raycaster();
 
@@ -435,6 +437,15 @@ function onTap(e) {
   const r = $('ar').getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, arCamera);
+  // a 360 image: open it full screen to look around in
+  const pv = panos.filter(p => shown(p.object));
+  const ph = raycaster.intersectObjects(pv.flatMap(p => p.hit), false);
+  if (ph.length) {
+    const p = pv.find(x => x.hit.includes(ph[0].object));
+    stopAll();
+    openPanoViewer(p.url, { title: p.ov.asset_name || '360° view' });
+    return;
+  }
   const items = media.filter(m => shown(m.object));
   const hits = raycaster.intersectObjects(items.flatMap(m => m.hit), false);
   if (!hits.length) return;
@@ -610,6 +621,7 @@ async function startAR() {
           follower.add(g);
           mixers = mixers.concat(mixersIn(g));
           media.push(...mediaIn(g));
+          panos.push(...panosIn(g));
         });
       }
       anchor.onTargetFound = () => found.add(i);

@@ -207,6 +207,25 @@ to farthest), Export JSON includes `distanceAvgM` / `distanceMinM` /
 `distanceMaxM` / `viewAngleDeg` (-1 = not measured) and `hasViewAngles` / `viewAngleHDeg` / `viewAngleVDeg`, and Route from looks
 shows "1.4 m away" per stop.
 
+### 360° photos
+
+`capture360.html` (open it on a phone) makes a 360° photo with the phone
+camera: hold the phone upright and turn on the spot; the page shows orange
+dots for about 30 directions and takes each photo by itself when the circle is
+on a dot and the phone is still. It then joins them into one 2:1
+("equirectangular") image on the phone: each photo is placed where the phone
+pointed (from its motion sensors) and overlaps are blended. The camera's angle
+of view is found automatically (the angle at which overlapping photos agree
+best; a typical value when the scene is too plain to tell), and can be changed
+if seams do not line up. **Look around** shows the result, **Save** keeps it in
+the library (table `panoramas`, files under `panos/` in the "ar" bucket; run
+the updated `supabase/schema.sql`), **Download** saves the JPG.
+
+In the AR editor, **Add 360 image** picks one from the library or uploads a
+360 image file (e.g. from a 360 camera). It shows as a round 360° bubble on the
+painting; on the phone, visitors tap it to open it full screen and look around
+by turning the phone (or dragging). Items of kind `pano`.
+
 ## 6. Room view (3D model of the space)
 
 The side panels fold away: click a panel's title (Room model, Tags, Anchors,

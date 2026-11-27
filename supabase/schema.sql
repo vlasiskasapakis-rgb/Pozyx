@@ -321,5 +321,30 @@ alter table looks add column if not exists view_angle_v_deg real;
 -- h: left/right degrees, v: up/down degrees}, ...]; empty for older looks
 alter table looks add column if not exists path jsonb;
 
+-- 360° photos made with capture360.html on a phone (the joined image is in the "ar" bucket under panos/)
+create table if not exists panoramas (
+  id                 text primary key,
+  name               text not null,
+  path               text not null,
+  width_px           integer,
+  height_px          integer,
+  shots              integer,
+  fov_deg            real,
+  created_at_unix_ms bigint not null
+);
+alter table panoramas enable row level security;
+drop policy if exists "pages read"   on panoramas;
+drop policy if exists "pages add"    on panoramas;
+drop policy if exists "pages update" on panoramas;
+drop policy if exists "pages delete" on panoramas;
+create policy "pages read"   on panoramas for select to anon using (true);
+create policy "pages add"    on panoramas for insert to anon with check (true);
+create policy "pages update" on panoramas for update to anon using (true) with check (true);
+create policy "pages delete" on panoramas for delete to anon using (true);
+
+-- AR content can also be a 360° image (kind 'pano'): visitors tap it to look around in it
+alter table ar_overlays drop constraint if exists ar_overlays_kind_check;
+alter table ar_overlays add constraint ar_overlays_kind_check check (kind in ('text', 'image', 'model', 'audio', 'video', 'pano'));
+
 -- Make the API notice new tables and columns straight away
 notify pgrst, 'reload schema';

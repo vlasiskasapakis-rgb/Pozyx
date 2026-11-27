@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>360 Capture</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<style>
+  :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --accent: #f2a541; --ok: #3ccf82; --border: #2c343c; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font: 600 15px system-ui, sans-serif; padding: 12px 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; }
+  button:disabled { opacity: .45; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  .page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 20px) max(18px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 24px) max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; overflow-y: auto; height: 100%; }
+  h1 { font-size: 24px; margin: 0; }
+  .muted { color: var(--muted); }
+  ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+  #cam { position: fixed; inset: 0; background: #000; }
+  #cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #guide { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .bar { position: absolute; left: 0; right: 0; display: flex; gap: 10px; align-items: center; padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px)); }
+  .top { top: 0; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); background: linear-gradient(#000b, #0000); }
+  .bottom { bottom: 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); background: linear-gradient(#0000, #000c); justify-content: space-between; flex-wrap: wrap; }
+  #hint { flex: 1; min-width: 0; font-weight: 600; text-shadow: 0 1px 3px #000; }
+  #count { font-variant-numeric: tabular-nums; font-weight: 700; background: #000a; padding: 6px 12px; border-radius: 999px; }
+  #map { width: 160px; height: 80px; border-radius: 8px; background: #0009; border: 1px solid #fff4; }
+  #result img { width: 100%; border-radius: 10px; display: block; background: #000; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input[type=text] { font: inherit; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); flex: 1; min-width: 0; }
+  .progress { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .note { background: var(--panel); border-radius: 12px; padding: 12px 14px; }
+  label.check { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<!-- 1. explanation -->
+<div id="intro" class="screen"><div class="page">
+  <h1>Make a 360° photo</h1>
+  <p class="muted">The page guides you to about 30 spots around you and takes each photo by itself. Then it joins them into one 360° image you can use in the AR editor.</p>
+  <ol>
+    <li>Stand in one place, in the middle of the room if you can.</li>
+    <li>Hold the phone <b>upright</b>, at eye height, close to your face.</li>
+    <li>Turn <b>on the spot</b>: keep the phone where it is and turn around it, not around your arm.</li>
+    <li>Move the circle onto each orange dot and hold still: the photo is taken when it turns green.</li>
+  </ol>
+  <div class="note muted">Tip: things close to you (less than 1–2 m) may not join perfectly. Rooms, halls and outdoor spaces work best.</div>
+  <button id="btnStart" class="primary">Start the camera</button>
+  <p id="startInfo" class="muted"></p>
+</div></div>
+
+<!-- 2. capturing -->
+<div id="cam" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="guide"></canvas>
+  <div id="flash"></div>
+  <div class="bar top"><span id="hint">Aim the circle at the orange dot</span><span id="count">0 / 30</span></div>
+  <div class="bar bottom">
+    <canvas id="map" width="160" height="80" aria-label="Which spots are done"></canvas>
+    <div class="row"><button id="btnUndo" disabled>Undo</button><button id="btnFinish" class="primary" disabled>Finish</button></div>
+  </div>
+</div>
+
+<!-- 3. joining and result -->
+<div id="done" class="screen" hidden><div class="page">
+  <h1 id="doneTitle">Joining the photos…</h1>
+  <div class="progress"><i id="prog"></i></div>
+  <p id="doneInfo" class="muted"></p>
+  <div id="result" hidden>
+    <img id="resultImg" alt="The joined 360° image, unrolled flat">
+    <div class="row" style="margin-top:12px"><button id="btnLook" class="primary">Look around</button><button id="btnDownload">Download</button></div>
+    <div class="note" style="margin-top:12px; display:flex; flex-direction:column; gap:10px">
+      <b>Save it for the AR editor</b>
+      <div class="row"><input type="text" id="panoName" placeholder="Name, e.g. Studio in Palma"><button id="btnSave">Save</button></div>
+      <span id="saveInfo" class="muted"></span>
+    </div>
+    <div class="note muted" style="margin-top:12px; display:flex; flex-direction:column; gap:8px">
+      <span>Seams not lining up? The camera angle was set to <b id="fovNow">–</b>°. Try another:</span>
+      <div class="row"><input type="range" id="fov" min="45" max="90" step="1" style="flex:1"><button id="btnRestitch">Join again</button></div>
+      <label class="check"><input type="checkbox" id="sharp"> Sharper (4096 px wide; needs a recent phone)</label>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="btnAgain">Take a new one</button></div>
+  </div>
+</div></div>
+
+<script src="pozyx_db.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { captureTargets, stitch, estimateFov } from './pano.js';
+import { deviceQuaternion, screenAngle, openPanoViewer } from './pano_viewer.js';
+
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb;
+const hasDb = () => !!(db && db.configured && db.configured());
+const targets = captureTargets();
+const SMALL = 240, BIG = 1280;   // long side of the photos kept for the angle search and for joining
+let shots = [], q = null, qPrev = null, yaw0 = null, steadySince = 0, lastT = 0, rate = 0, stream = null, fov = 66, result = null, resultBlob = null;
+const qn = new THREE.Quaternion(), qYaw0 = new THREE.Quaternion(), v = new THREE.Vector3(), fwd = new THREE.Vector3();
+
+/* ---------- start ---------- */
+$('btnStart').onclick = async () => {
+  $('startInfo').textContent = '';
+  try {   // iPhones ask for motion permission, from a tap
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') throw new Error('motion sensors are needed to know where each photo points');
+    }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) {
+    $('startInfo').textContent = `Could not start: ${e.message}. Allow the camera and motion sensors for this page.`;
+    return;
+  }
+  $('video').srcObject = stream;
+  window.addEventListener('deviceorientation', onOri);
+  $('intro').hidden = true; $('cam').hidden = false;
+  setTimeout(() => { if (!q) $('hint').textContent = 'This phone gives no orientation readings, so it cannot guide the photos.'; }, 2000);
+  requestAnimationFrame(frame);
+};
+function onOri(e) {
+  if (e.alpha == null) return;
+  q = deviceQuaternion(e.alpha, e.beta, e.gamma, screenAngle(), q || new THREE.Quaternion());
+  if (yaw0 === null) {   // the first spot is straight ahead of where the phone points now
+    fwd.set(0, 0, -1).applyQuaternion(q);
+    yaw0 = Math.atan2(-fwd.x, -fwd.z);
+    qYaw0.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
+  }
+}
+
+/* ---------- guiding and taking the photos ---------- */
+const guide = $('guide'), g = guide.getContext('2d');
+function frame(t) {
+  if ($('cam').hidden) return;
+  requestAnimationFrame(frame);
+  const W = guide.clientWidth, H = guide.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (guide.width !== W * dpr) { guide.width = W * dpr; guide.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!q || yaw0 === null) return;
+  qn.copy(qYaw0).multiply(q);   // orientation relative to the first spot
+  // how fast the phone turns (degrees a second), to take photos only when it is still
+  const dt = Math.max(1, t - lastT) / 1000; lastT = t;
+  if (qPrev) rate = rate * 0.7 + 0.3 * (qPrev.angleTo(qn) * 180 / Math.PI / dt);
+  qPrev = (qPrev || new THREE.Quaternion()).copy(qn);
+  // screen scale: the video fills the screen (cover) with the camera's angle across its long side
+  const video = $('video'), vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const cover = Math.max(W / vw, H / vh), f = (Math.max(vw, vh) / 2) / Math.tan(fov * Math.PI / 360) * cover;
+  const inv = qn.clone().invert();
+  let best = null;
+  for (const tg of targets) {
+    if (shots.some(s => s.target === tg.id)) continue;
+    v.set(...tg.dir).applyQuaternion(inv);
+    const ang = Math.acos(Math.max(-1, Math.min(1, -v.z))) * 180 / Math.PI;
+    if (!best || ang < best.ang) best = { tg, ang, x: v.x, y: v.y, z: v.z };
+    if (v.z < -0.05) {   // in front: draw the dot where it is on the screen
+      const sx = W / 2 + f * v.x / -v.z, sy = H / 2 - f * v.y / -v.z;
+      g.beginPath(); g.arc(sx, sy, 14, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(242,165,65,0.9)'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+    }
+  }
+  const cx = W / 2, cy = H / 2;
+  if (!best) { finish(); return; }
+  // arrow towards the nearest spot when it is far away
+  if (best.ang > 25) {
+    const a = Math.atan2(-best.y, best.x);
+    g.save(); g.translate(cx + Math.cos(a) * 90, cy + Math.sin(a) * 90); g.rotate(a);
+    g.beginPath(); g.moveTo(22, 0); g.lineTo(-10, -16); g.lineTo(-10, 16); g.closePath();
+    g.fillStyle = '#f2a541'; g.fill(); g.restore();
+  }
+  const near = best.ang < 4.5, still = rate < 12;
+  if (near && still) { if (!steadySince) steadySince = t; } else steadySince = 0;
+  const ready = near && still ? Math.min(1, (t - steadySince) / 400) : 0;
+  // the aiming circle: fills up while held still on the dot
+  g.beginPath(); g.arc(cx, cy, 30, 0, Math.PI * 2); g.lineWidth = 4; g.strokeStyle = near ? '#3ccf82' : '#ffffff'; g.stroke();
+  if (ready > 0) { g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 30, -Math.PI / 2, -Math.PI / 2 + ready * Math.PI * 2); g.fillStyle = 'rgba(60,207,130,0.5)'; g.fill(); }
+  $('hint').textContent = near ? (still ? 'Hold still…' : 'Hold still') : best.tg.pitch > 60 ? 'Point straight up' : best.tg.pitch < -60 ? 'Point straight down' : best.tg.pitch > 0 ? 'Tilt up to the dot' : best.tg.pitch < 0 ? 'Tilt down to the dot' : 'Aim the circle at the orange dot';
+  if (ready >= 1) { takePhoto(best.tg); steadySince = 0; }
+}
+function takePhoto(tg) {
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const grab = (long) => {
+    const k = long / Math.max(vw, vh), c = document.createElement('canvas');
+    c.width = Math.round(vw * k); c.height = Math.round(vh * k);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    return c;
+  };
+  const big = grab(BIG), small = grab(SMALL);
+  const shot = { target: tg.id, q: [qn.x, qn.y, qn.z, qn.w], small: small.getContext('2d').getImageData(0, 0, small.width, small.height), blob: null };
+  big.toBlob(b => { shot.blob = b; }, 'image/jpeg', 0.92);   // full photos kept compressed to save memory
+  shots.push(shot);
+  $('flash').style.opacity = 0.7; setTimeout(() => { $('flash').style.opacity = 0; }, 80);
+  if (navigator.vibrate) navigator.vibrate(30);
+  renderProgress();
+}
+function renderProgress() {
+  $('count').textContent = `${shots.length} / ${targets.length}`;
+  $('btnUndo').disabled = !shots.length;
+  $('btnFinish').disabled = shots.length < 8;
+  const m = $('map'), c = m.getContext('2d');
+  c.clearRect(0, 0, m.width, m.height);
+  for (const tg of targets) {
+    const done = shots.some(s => s.target === tg.id);
+    const x = ((tg.yaw + 180) % 360) / 360 * m.width, y = (90 - tg.pitch) / 180 * m.height;
+    c.beginPath(); c.arc(x, Math.max(5, Math.min(m.height - 5, y)), 4.5, 0, Math.PI * 2);
+    c.fillStyle = done ? '#3ccf82' : '#ffffff55'; c.fill();
+  }
+}
+$('btnUndo').onclick = () => { shots.pop(); renderProgress(); };
+$('btnFinish').onclick = () => finish();
+
+/* ---------- joining ---------- */
+async function finish() {
+  if (!$('cam').hidden && shots.length) {
+    $('cam').hidden = true; $('done').hidden = false;
+    window.removeEventListener('deviceorientation', onOri);
+    if (stream) stream.getTracks().forEach(tk => tk.stop());
+    while (shots.some(s => !s.blob)) await new Promise(r => setTimeout(r, 50));   // last photo still compressing
+    $('doneTitle').textContent = 'Finding the camera angle…';
+    fov = await estimateFov(shots.map(s => ({ q: s.q, data: s.small })), { onProgress: p => { $('prog').style.width = (p * 30) + '%'; } });
+    $('fov').value = fov;
+    await join();
+  }
+}
+async function join() {
+  $('result').hidden = true;
+  $('doneTitle').textContent = 'Joining the photos…';
+  $('doneInfo').textContent = `${shots.length} photos. This can take up to a minute.`;
+  const full = [];
+  for (const s of shots) {   // decode the full photos for joining
+    const bmp = await createImageBitmap(s.blob), c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const cx = c.getContext('2d'); cx.drawImage(bmp, 0, 0);
+    full.push({ q: s.q, data: cx.getImageData(0, 0, c.width, c.height) });
+    bmp.close && bmp.close();
+  }
+  const width = $('sharp').checked ? 4096 : 2048;
+  let out;
+  try {
+    out = await stitch(full, { width, fovDeg: fov, onProgress: p => { $('prog').style.width = (30 + p * 70) + '%'; } });
+  } catch (e) {
+    $('doneTitle').textContent = 'Could not join the photos';
+    $('doneInfo').textContent = `${e.message}. Try again without "Sharper".`;
+    $('result').hidden = false;
+    return;
+  }
+  const c = document.createElement('canvas');
+  c.width = out.width; c.height = out.height;
+  c.getContext('2d').putImageData(out, 0, 0);
+  result = c;
+  resultBlob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+  $('resultImg').src = URL.createObjectURL(resultBlob);
+  $('fovNow').textContent = fov;
+  $('doneTitle').textContent = 'Your 360° photo';
+  $('doneInfo').textContent = out.holes > 0.01 ? `${Math.round(out.holes * 100)}% of the view was not photographed and shows grey.` : 'Every direction was photographed.';
+  $('prog').style.width = '100%';
+  $('result').hidden = false;
+  $('saveInfo').textContent = hasDb() ? '' : 'No database set in pozyx_db.js: download it and upload it in the AR editor instead.';
+  $('btnSave').disabled = !hasDb();
+}
+$('btnRestitch').onclick = () => { fov = +$('fov').value; join(); };
+$('btnLook').onclick = () => { if (result) openPanoViewer(result, { title: $('panoName').value || '360° photo' }); };
+$('btnDownload').onclick = () => {
+  if (!resultBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(resultBlob);
+  a.download = (($('panoName').value || '360-photo').replace(/[^A-Za-z0-9._-]+/g, '_')) + '.jpg';
+  a.click();
+};
+$('btnSave').onclick = async () => {
+  if (!resultBlob || !hasDb()) return;
+  const name = $('panoName').value.trim() || `360° photo ${new Date().toLocaleString()}`;
+  const id = 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const path = `panos/${id}.jpg`;
+  $('btnSave').disabled = true;
+  $('saveInfo').textContent = 'Saving…';
+  try {
+    await db.uploadFile(path, resultBlob, 'image/jpeg');
+    await db.upsert('panoramas', [{ id, name, path, width_px: result.width, height_px: result.height, shots: shots.length, fov_deg: fov, created_at_unix_ms: Date.now() }], 'id');
+    $('saveInfo').textContent = `Saved as "${name}". In the AR editor: Add 360 image, then pick it.`;
+  } catch (e) {
+    $('btnSave').disabled = false;
+    $('saveInfo').textContent = /panoramas/.test(e.message) ? 'Could not save: run the updated supabase/schema.sql in Supabase first.' : `Could not save: ${e.message}`;
+  }
+};
+$('btnAgain').onclick = () => location.reload();
+window.__pano = { get shots() { return shots; }, get fov() { return fov; }, get result() { return result; } };   // for testing
+</script>
+</body>
+</html>
