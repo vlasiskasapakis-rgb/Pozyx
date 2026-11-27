@@ -221,6 +221,26 @@ if seams do not line up. **Look around** shows the result, **Save** keeps it in
 the library (table `panoramas`, files under `panos/` in the "ar" bucket; run
 the updated `supabase/schema.sql`), **Download** saves the JPG.
 
+### Room scans (test site, `scan/`)
+
+A separate test site for making a simple 3D model of gallery rooms with a
+phone, as a low-cost alternative to a full 3D model (it does not change the
+other pages):
+
+- `scan/index.html` lists saved scans; `scan/view.html?demo=1` shows an example.
+- `scan/scan.html` (Android phone with Chrome and ARCore; iPhones cannot do AR
+  in a web page): measure each room by tapping its corners on the floor (wall
+  height set beforehand), mark doors by tapping both sides of an opening,
+  place each painting by aiming at its middle and picking its AR image (size
+  from Painting sizes), and tap three floor corners of each display case. All
+  in real metres from the phone's AR tracking.
+- The result is a clean model: floor, walls with openings, cases, and each
+  painting as a panel with its image and its own material named
+  `<IMAGE NAME>_MAT`, so it works like the Tériade FBX (glow, routes, plans).
+  **Save** keeps the plan and the GLB (table `room_scans`, files under
+  `scans/<id>/`; run the updated `supabase/schema.sql`); **Download GLB**
+  gives the file, which can be uploaded as a room model.
+
 ## 6. Room view (3D model of the space)
 
 The side panels fold away: click a panel's title (Room model, Tags, Anchors,

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Room Scans</title>
+<style>
+  :root { --bg: #f4f5f6; --panel: #ffffff; --text: #1b2129; --muted: #5b6570; --border: #d9dee2; --accent: #c8371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --border: #2c343c; --accent: #f2a541; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 28px; }
+  .muted { color: var(--muted); }
+  a.btn { font: 600 15px system-ui, sans-serif; padding: 11px 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); text-decoration: none; display: inline-block; }
+  a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; text-decoration: none; color: inherit; }
+  .item b { display: block; }
+  .item span { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Room scans</h1>
+  <p class="muted">Simple 3D models of gallery rooms made with a phone: walls, doors, display cases and the paintings at their real size and place, named like the AR images. A low-cost alternative to a full 3D model of the space.</p>
+  <div class="row"><a class="btn primary" href="scan.html">Scan a room (Android phone)</a><a class="btn" href="view.html?demo=1">See an example</a></div>
+  <div id="list" class="list"><p class="muted">Loading…</p></div>
+</main>
+<script src="../pozyx_db.js"></script>
+<script>
+const db = window.pozyxDb;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+(async () => {
+  const el = document.getElementById('list');
+  if (!db || !db.configured()) { el.innerHTML = '<p class="muted">No database set in pozyx_db.js.</p>'; return; }
+  try {
+    const rows = await db.request('room_scans?select=*&order=created_at_unix_ms.desc');
+    el.innerHTML = rows.length ? rows.map(r => `<a class="item" href="view.html?id=${encodeURIComponent(r.id)}"><div><b>${esc(r.name)}</b>` +
+      `<span>${new Date(+r.created_at_unix_ms).toLocaleString()} · ${r.rooms} room${r.rooms === 1 ? '' : 's'} · ${r.area_m2 ?? '?'} m² · ${r.paintings} painting${r.paintings === 1 ? '' : 's'}</span></div></a>`).join('')
+      : '<p class="muted">No scans yet.</p>';
+  } catch (e) {
+    el.innerHTML = `<p class="muted">${/room_scans/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to keep scans here.' : 'Could not load: ' + esc(e.message)}</p>`;
+  }
+})();
+</script>
+</body>
+</html>

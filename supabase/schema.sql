@@ -342,5 +342,28 @@ create policy "pages add"    on panoramas for insert to anon with check (true);
 create policy "pages update" on panoramas for update to anon using (true) with check (true);
 create policy "pages delete" on panoramas for delete to anon using (true);
 
+-- Rooms scanned with a phone (scan/scan.html): the measured plan and the 3D model built from it,
+-- both in the "ar" bucket under scans/<id>/
+create table if not exists room_scans (
+  id                 text primary key,
+  name               text not null,
+  plan_path          text not null,
+  glb_path           text,
+  rooms              integer,
+  paintings          integer,
+  cases              integer,
+  area_m2            real,
+  created_at_unix_ms bigint not null
+);
+alter table room_scans enable row level security;
+drop policy if exists "pages read"   on room_scans;
+drop policy if exists "pages add"    on room_scans;
+drop policy if exists "pages update" on room_scans;
+drop policy if exists "pages delete" on room_scans;
+create policy "pages read"   on room_scans for select to anon using (true);
+create policy "pages add"    on room_scans for insert to anon with check (true);
+create policy "pages update" on room_scans for update to anon using (true) with check (true);
+create policy "pages delete" on room_scans for delete to anon using (true);
+
 -- Make the API notice new tables and columns straight away
 notify pgrst, 'reload schema';

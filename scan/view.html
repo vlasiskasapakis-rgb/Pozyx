@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Room Scan Viewer</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg: #f4f5f6; --panel: #ffffff; --text: #1b2129; --muted: #5b6570; --border: #d9dee2; --accent: #c8371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --border: #2c343c; --accent: #f2a541; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; }
+  @media (max-width: 800px) { .wrap { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } }
+  #view { position: relative; min-height: 0; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+  aside { background: var(--panel); border-left: 1px solid var(--border); padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  button, a.btn { font: 600 14px system-ui, sans-serif; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+  ul { margin: 0; padding-left: 18px; font-size: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="view"></div>
+  <aside>
+    <a href="index.html" class="muted">← All scans</a>
+    <h1 id="title">Loading…</h1>
+    <p id="info" class="muted"></p>
+    <div class="row"><button id="btnGlb">Download GLB</button><button id="btnPlan">Download plan (JSON)</button></div>
+    <div><b>Paintings</b><ul id="paintings"></ul></div>
+    <p class="muted">Drag to turn, right-drag to move, scroll to zoom.</p>
+  </aside>
+</div>
+<script src="../pozyx_db.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildScene, loadTextures, exportGlb, planSummary } from './plan.js';
+
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb;
+const hasDb = () => !!(db && db.configured && db.configured());
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// An example plan (two rooms joined by a door, a case, four paintings), to try the viewer without a phone
+function demoPlan() {
+  return { version: 1, name: 'Example: two rooms',
+    rooms: [
+      { corners: [[0, 0], [8, 0], [8, 6], [0, 6]], height: 3, openings: [{ wall: 1, a: 0.2, b: 0.38, top: 2.1 }] },
+      { corners: [[8, 0], [13, 0], [13, 4], [8, 4]], height: 3, openings: [{ wall: 3, a: 0.43, b: 0.7, top: 2.1 }] },
+    ],
+    paintings: [
+      { name: 'MIRO_A2', x: 3, y: 1.5, z: 0, nx: 0, nz: 1, w: 0.8, h: 0.6 },
+      { name: 'MIRO_C3', x: 0, y: 1.5, z: 3, nx: 1, nz: 0, w: 0.6, h: 0.8 },
+      { name: 'MIRO_D5', x: 5, y: 1.5, z: 6, nx: 0, nz: -1, w: 1.0, h: 0.7 },
+      { name: 'MIRO_B1', x: 13, y: 1.5, z: 2, nx: -1, nz: 0, w: 0.6, h: 0.6 },
+    ],
+    cases: [{ corners: [[3.5, 2.5], [5, 2.5], [5, 3.5], [3.5, 3.5]], height: 1 }],
+  };
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+$('view').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#f4f5f6');
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(5, 10, 7); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+function resize() { const w = $('view').clientWidth, h = $('view').clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe($('view'));
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+let plan = null, model = null;
+async function load() {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.has('demo')) plan = demoPlan();
+    else {
+      const row = (await db.request(`room_scans?select=*&id=eq.${encodeURIComponent(q.get('id') || '')}`))[0];
+      if (!row) throw new Error('scan not found');
+      plan = await (await fetch(db.fileUrl(row.plan_path) + '?t=' + Date.now())).json();
+    }
+  } catch (e) { $('title').textContent = 'Could not load the scan'; $('info').textContent = e.message; return; }
+  let targets = [];
+  if (hasDb()) try { targets = await db.request('ar_targets?select=name,image_path'); } catch (e) {}
+  const byName = new Map(targets.map(t => [t.name, t]));
+  const tex = await loadTextures(plan.paintings || [], (name) => byName.has(name) ? db.fileUrl(byName.get(name).image_path) : null);
+  model = buildScene(plan, { textures: tex });
+  scene.add(model);
+  // frame the model
+  const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
+  controls.target.copy(c);
+  camera.position.set(c.x + size * 0.45, c.y + size * 0.8, c.z + size * 0.75);
+  const s = planSummary(plan);
+  $('title').textContent = plan.name || 'Room scan';
+  $('info').textContent = `${s.rooms} room${s.rooms === 1 ? '' : 's'} · ${s.area.toFixed(1)} m² · ${s.paintings} painting${s.paintings === 1 ? '' : 's'} · ${s.cases} case${s.cases === 1 ? '' : 's'}`;
+  $('paintings').innerHTML = (plan.paintings || []).map(p => `<li>${esc(p.name)} · ${Math.round(p.w * 100)} × ${Math.round(p.h * 100)} cm, centre ${p.y.toFixed(2)} m up${byName.has(p.name) ? '' : ' <span class="muted">(no image)</span>'}</li>`).join('') || '<li class="muted">None placed</li>';
+}
+function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+const fileName = () => (plan && plan.name || 'room-scan').replace(/[^A-Za-z0-9._-]+/g, '_');
+$('btnGlb').onclick = async () => { if (model) save(await exportGlb(model), fileName() + '.glb'); };
+$('btnPlan').onclick = () => { if (plan) save(new Blob([JSON.stringify(plan, null, 1)], { type: 'application/json' }), fileName() + '.json'); };
+load();
+window.__view = { get model() { return model; }, exportGlb };   // for testing
+</script>
+</body>
+</html>
