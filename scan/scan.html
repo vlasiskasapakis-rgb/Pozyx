@@ -19,349 +19,234 @@
   button { padding: 11px 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; }
   button:disabled { opacity: .45; }
-  select, input[type=text], input[type=number] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); min-width: 0; }
+  select, input[type=text] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); min-width: 0; }
   .page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 20px) max(18px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 24px) max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; }
   h1 { font-size: 24px; margin: 0; }
   .muted { color: var(--muted); }
   ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
   .note { background: var(--panel); border-radius: 12px; padding: 12px 14px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  /* AR overlay */
+  .progress { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+  /* over the camera during the scan */
   #overlay { position: fixed; inset: 0; pointer-events: none; }
   #overlay > * { pointer-events: auto; }
   #status { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px)); background: linear-gradient(#000c, #0000); font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; }
-  #cross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #0006; pointer-events: none; }
-  #panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(12px, env(safe-area-inset-left, 0px)); background: #111417e6; display: flex; flex-direction: column; gap: 10px; }
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .tabs button { padding: 9px 4px; font-size: 13px; border-radius: 10px; }
-  .tabs button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
-  #panel .row button { flex: 1; }
+  #map { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 56px); width: 140px; height: 140px; border-radius: 10px; background: #000a; border: 1px solid #fff4; pointer-events: none; }
+  #panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(12px, env(safe-area-inset-left, 0px)); background: #111417e6; display: flex; gap: 10px; align-items: center; }
+  #counts { flex: 1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
-<!-- before the AR session -->
 <div id="intro" class="page">
   <h1>Scan a room</h1>
-  <p class="muted">Build a simple 3D model of a gallery room with the phone: its walls, doors, display cases and paintings, measured in real metres. It is used like the room's 3D model to show visitors' routes.</p>
+  <p class="muted">Walk slowly around the room with the phone. It measures how far everything is (depth) and records the colours, and joins it all into a 3D model (GLB) of the room.</p>
   <ol>
-    <li><b>Rooms:</b> walk to each corner and aim the ring at the floor right in the corner, then tap <b>Add corner</b>. Go round the room in order, then <b>Close room</b>.</li>
-    <li><b>Doors:</b> aim at the floor on one side of an opening, tap, then the other side.</li>
-    <li><b>Paintings:</b> aim the circle at the middle of a painting, pick its name, tap <b>Place</b>. Its size comes from the AR editor (Painting sizes).</li>
-    <li><b>Cases:</b> tap three corners of a display case on the floor (two along one side, one on the opposite side).</li>
+    <li>Start in the middle of the room and move the phone slowly until it finds the floor.</li>
+    <li>Walk around the room about 1–2 m from the walls. Point the phone at every wall, the floor, the paintings and the display cases, a little up and down.</li>
+    <li>Keep moving slowly: fast turns blur the picture and lose track.</li>
+    <li>The small map shows what is scanned so far. Tap <b>Finish</b> when the room is covered.</li>
   </ol>
-  <div class="note muted">Needs an Android phone with Chrome and Google Play Services for AR (ARCore). Move slowly at first so the phone can find the floor. iPhones cannot do this in a web page.</div>
+  <label class="row">Leave out everything above <select id="cut"><option value="2.2">2.2 m</option><option value="2.5" selected>2.5 m</option><option value="3">3 m</option><option value="4">4 m</option><option value="100">nothing (keep the ceiling)</option></select></label>
+  <label class="row">Detail
+    <select id="detail"><option value="0.04">Fine (4 cm, smaller rooms)</option><option value="0.06" selected>Normal (6 cm)</option><option value="0.08">Large rooms (8 cm)</option></select></label>
+  <div class="note muted">Needs an Android phone with Chrome and Google Play Services for AR, on a model that supports AR depth (most recent phones). iPhones cannot do this in a web page.</div>
   <button id="btnStart" class="primary">Start scanning</button>
   <p id="startInfo" class="muted"></p>
   <a href="index.html" class="muted">Back to the scans</a>
 </div>
 
-<!-- during the AR session (shown over the camera) -->
 <div id="overlay" hidden>
   <div id="status">Move the phone slowly to find the floor…</div>
-  <div id="cross"></div>
-  <div id="panel">
-    <div class="tabs" role="group" aria-label="What to measure">
-      <button data-mode="room" aria-pressed="true">Rooms</button>
-      <button data-mode="door" aria-pressed="false">Doors</button>
-      <button data-mode="painting" aria-pressed="false">Paintings</button>
-      <button data-mode="case" aria-pressed="false">Cases</button>
-    </div>
-    <div id="modeRoom" class="row">
-      <label class="row muted" style="flex:1 1 100%">Wall height <input type="number" id="wallH" value="3.0" step="0.1" min="1.5" max="10" style="width:90px"> m</label>
-      <button id="btnCorner" class="primary">Add corner</button><button id="btnUndoCorner">Undo</button><button id="btnClose">Close room</button>
-    </div>
-    <div id="modeDoor" class="row" hidden>
-      <label class="row muted" style="flex:1 1 100%">Opening height <input type="number" id="doorH" value="2.1" step="0.1" min="1" max="6" style="width:90px"> m</label>
-      <button id="btnDoor" class="primary">Mark side 1</button><button id="btnUndoDoor">Undo</button>
-    </div>
-    <div id="modePainting" class="row" hidden>
-      <select id="paintingName" style="flex:1 1 100%"></select>
-      <button id="btnPlace" class="primary">Place</button><button id="btnUndoPainting">Undo</button>
-    </div>
-    <div id="modeCase" class="row" hidden>
-      <label class="row muted" style="flex:1 1 100%">Case height <input type="number" id="caseH" value="1.0" step="0.1" min="0.2" max="4" style="width:90px"> m</label>
-      <button id="btnCase" class="primary">Corner 1</button><button id="btnUndoCase">Undo</button>
-    </div>
-    <div class="row"><span id="counts" class="muted" style="flex:1"></span><button id="btnFinish">Finish</button></div>
-  </div>
+  <canvas id="map" width="280" height="280" aria-label="Scanned so far, seen from above"></canvas>
+  <div id="panel"><span id="counts"></span><button id="btnPause">Pause</button><button id="btnFinish" class="primary">Finish</button></div>
 </div>
 
-<!-- after -->
 <div id="done" class="page" hidden>
-  <h1>Scan finished</h1>
+  <h1 id="doneTitle">Building the 3D model…</h1>
+  <div class="progress"><i id="prog"></i></div>
   <p id="doneInfo" class="muted"></p>
-  <label class="row">Name <input type="text" id="scanName" placeholder="e.g. Tériade, room 2" style="flex:1"></label>
-  <div class="row"><button id="btnSave" class="primary">Save</button><button id="btnDownload">Download GLB</button></div>
-  <p id="saveInfo" class="muted"></p>
-  <div class="row"><a id="viewLink" href="#" hidden>Open it in 3D</a><span style="flex:1"></span><a href="index.html" class="muted">Back to the scans</a></div>
+  <div id="result" hidden style="display:flex; flex-direction:column; gap:12px">
+    <label class="row">Name <input type="text" id="scanName" placeholder="e.g. Tériade, room 2" style="flex:1"></label>
+    <div class="row"><button id="btnSave" class="primary">Save</button><button id="btnDownload">Download GLB</button></div>
+    <p id="saveInfo" class="muted"></p>
+    <div class="row"><a id="viewLink" href="#" hidden>Open it in 3D</a><span style="flex:1"></span><a href="index.html" class="muted">Back to the scans</a></div>
+  </div>
 </div>
 
 <script src="../pozyx_db.js"></script>
 <script type="module">
 import * as THREE from 'three';
-import { buildScene, loadTextures, exportGlb, planSummary, wallInward, DOOR_TOP } from './plan.js';
+import { Fusion } from './fusion.js';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
 const hasDb = () => !!(db && db.configured && db.configured());
-const plan = { version: 1, name: '', rooms: [], paintings: [], cases: [] };
-let current = [];            // corners of the room being measured
-let floorY = null;           // the floor's height in the AR space (set by the first floor hit)
-let mode = 'room', doorStart = null, casePts = [];
-let targets = [];            // AR images: {id, name, image_path, width_m, height_m, width_px, height_px}
+let fusion = null, paused = false, lastAt = 0, lastPos = null, lastDir = null, glb = null, meshInfo = null;
 
-/* ---------- AR images (names and sizes) ---------- */
-async function loadTargets() {
-  if (!hasDb()) return;
-  try { targets = await db.request('ar_targets?select=*&order=name.asc'); } catch (e) { targets = []; }
-  renderNames();
-}
-function renderNames() {
-  const placed = new Set(plan.paintings.map(p => p.name));
-  $('paintingName').innerHTML = targets.length
-    ? targets.map(t => `<option value="${t.id}">${placed.has(t.name) ? '✓ ' : ''}${t.name}${t.width_m ? ` · ${Math.round(t.width_m * 100)} cm` : ''}</option>`).join('')
-    : '<option value="">No AR images found</option>';
-}
-function sizeOf(t) {
-  const aspect = t.width_px && t.height_px ? t.height_px / t.width_px : 0.75;
-  const w = +t.width_m || 0.6;
-  return { w, h: +t.height_m || w * aspect };
-}
-
-/* ---------- three.js and the AR session ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
 renderer.xr.enabled = true;
 renderer.domElement.style.cssText = 'position:fixed; inset:0; width:100%; height:100%; pointer-events:none';
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
-scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2.5));
-// the ring that shows where the phone is aiming on a surface
-const reticle = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-reticle.matrixAutoUpdate = false; reticle.visible = false;
-scene.add(reticle);
-// a preview of the painting about to be placed
-const ghost = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xf2a541, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
-ghost.visible = false;
-scene.add(ghost);
-const marks = new THREE.Group(); scene.add(marks);     // corners, lines, door and case points
-let preview = null;                                     // the model so far, see-through
+const gl = renderer.getContext();
 
-let hitSource = null, hit = null, wallHit = null;
-const mat4 = new THREE.Matrix4(), hitPos = new THREE.Vector3(), hitNormal = new THREE.Vector3();
-
+/* ---------- start ---------- */
 $('btnStart').onclick = async () => {
   $('startInfo').textContent = '';
   if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-ar').catch(() => false))) {
     $('startInfo').textContent = 'This phone or browser cannot do AR in a web page. Use Chrome on an Android phone with Google Play Services for AR.';
     return;
   }
+  // depth formats differ between Chrome versions: try the common ones
+  let session = null, lastErr = null;
+  for (const formats of [['luminance-alpha', 'float32'], ['float32'], ['unsigned-short']]) {
+    try {
+      session = await navigator.xr.requestSession('immersive-ar', {
+        requiredFeatures: ['depth-sensing', 'local-floor'], optionalFeatures: ['camera-access', 'dom-overlay'],
+        depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: formats }, domOverlay: { root: $('overlay') },
+      });
+      break;
+    } catch (e) { lastErr = e; }
+  }
+  if (!session) { $('startInfo').textContent = `This phone cannot measure depth in AR (${lastErr ? lastErr.message : 'not supported'}).`; return; }
+  if (session.depthUsage && session.depthUsage !== 'cpu-optimized') { $('startInfo').textContent = 'This phone gives depth only in a form this page cannot read.'; session.end(); return; }
+  fusion = new Fusion({ voxel: +$('detail').value });
+  renderer.xr.setReferenceSpaceType('local-floor');
+  await renderer.xr.setSession(session);
+  session.addEventListener('end', finish);
+  $('intro').hidden = true; $('overlay').hidden = false;
+  renderer.setAnimationLoop(onFrame);
+};
+
+/* ---------- the camera picture, for colours (when the phone allows "camera-access") ---------- */
+const CW = 96, CH = 128;   // small copy of the camera picture
+let camProg = null, camFbo = null, camPix = null, binding = null;
+function setupCamCopy() {
+  const vs = 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }';
+  const fs = 'precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }';
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  camProg = gl.createProgram();
+  gl.attachShader(camProg, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(camProg, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(camProg);
+  camProg.buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, camProg.buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, CW, CH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  camFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, camFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  camPix = new Uint8Array(CW * CH * 4);
+}
+function readCamera(session, view) {
+  if (!view.camera || typeof XRWebGLBinding === 'undefined') return false;
   try {
-    const session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['hit-test', 'local-floor'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') },
-    });
-    renderer.xr.setReferenceSpaceType('local-floor');
-    await renderer.xr.setSession(session);
-    hitSource = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
-    session.addEventListener('end', finish);
-    $('intro').hidden = true; $('overlay').hidden = false;
-    renderer.setAnimationLoop(onFrame);
-  } catch (e) {
-    $('startInfo').textContent = `Could not start AR: ${e.message}`;
-  }
-};
+    if (!binding) { binding = new XRWebGLBinding(session, gl); setupCamCopy(); }
+    const camTex = binding.getCameraImage(view.camera);
+    if (!camTex) return false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, camFbo);
+    gl.viewport(0, 0, CW, CH);
+    gl.useProgram(camProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, camProg.buf);
+    const loc = gl.getAttribLocation(camProg, 'p');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+    gl.uniform1i(gl.getUniformLocation(camProg, 't'), 0);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, camPix);
+    renderer.resetState();   // three.js takes over the GL state again
+    return true;
+  } catch (e) { renderer.resetState(); return false; }
+}
 
+/* ---------- each frame: add the depth to the model (about 4 times a second, when the phone moved) ---------- */
+const GX = 72, GY = 96;   // depth samples across and down the view
 function onFrame(t, frame) {
-  if (frame && hitSource) {
-    const ref = renderer.xr.getReferenceSpace(), res = frame.getHitTestResults(hitSource);
-    if (res.length) {
-      const pose = res[0].getPose(ref);
-      mat4.fromArray(pose.transform.matrix);
-      hitPos.setFromMatrixPosition(mat4);
-      hitNormal.set(0, 1, 0).transformDirection(mat4);   // the surface's up direction
-      hit = { pos: hitPos.clone(), floor: hitNormal.y > 0.8 };
-      reticle.matrix.copy(mat4); reticle.visible = true;
-    } else { hit = null; reticle.visible = false; }
-  }
-  wallHit = mode === 'painting' ? aimAtWall() : null;
-  ghost.visible = !!wallHit;
-  if (wallHit) {
-    const t = targets.find(x => x.id === $('paintingName').value), s = t ? sizeOf(t) : { w: 0.6, h: 0.45 };
-    ghost.scale.set(s.w, s.h, 1);
-    ghost.position.copy(wallHit.pos).addScaledVector(new THREE.Vector3(wallHit.n[0], 0, wallHit.n[1]), 0.02);
-    ghost.lookAt(ghost.position.x + wallHit.n[0], ghost.position.y, ghost.position.z + wallHit.n[1]);
-  }
-  renderStatus();
   renderer.render(scene, camera);
-}
-
-// Where the middle of the screen meets a wall of a measured room: the painting goes there
-const camPos = new THREE.Vector3(), camDir = new THREE.Vector3();
-function aimAtWall() {
-  if (floorY === null) return null;
-  const xrCam = renderer.xr.getCamera();
-  xrCam.getWorldPosition(camPos); xrCam.getWorldDirection(camDir);
-  let best = null;
-  for (const room of plan.rooms) {
-    const c = room.corners;
-    for (let i = 0; i < c.length; i++) {
-      const p = c[i], q = c[(i + 1) % c.length], n = wallInward(c, i);
-      // the wall's vertical plane: points X with (X - p) . n = 0 (in x/z)
-      const denom = camDir.x * n[0] + camDir.z * n[1];
-      if (Math.abs(denom) < 1e-4) continue;
-      const d = ((p[0] - camPos.x) * n[0] + (p[1] - camPos.z) * n[1]) / denom;
-      if (d <= 0.2) continue;
-      const x = camPos.x + camDir.x * d, z = camPos.z + camDir.z * d, y = camPos.y + camDir.y * d - floorY;
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]), along = ((x - p[0]) * (q[0] - p[0]) + (z - p[1]) * (q[1] - p[1])) / (len * len);
-      if (along < 0 || along > 1 || y < 0 || y > room.height) continue;
-      if (!best || d < best.d) best = { d, pos: new THREE.Vector3(x, y + floorY, z), y, n };
-    }
-  }
-  return best;
-}
-
-/* ---------- measuring ---------- */
-function floorPoint() {
-  if (!hit) { flash('Aim the ring at the floor first'); return null; }
-  if (floorY === null) floorY = hit.pos.y;
-  return [hit.pos.x, hit.pos.z];
-}
-$('btnCorner').onclick = () => {
-  const p = floorPoint();
-  if (!p) return;
-  current.push(p);
-  redraw();
-};
-$('btnUndoCorner').onclick = () => {
-  if (current.length) current.pop();
-  else if (plan.rooms.length) { current = plan.rooms.pop().corners; }   // re-open the last room
-  redraw();
-};
-$('btnClose').onclick = () => {
-  if (current.length < 3) { flash('A room needs at least 3 corners'); return; }
-  plan.rooms.push({ corners: current, height: +$('wallH').value || 3, openings: [] });
-  current = [];
-  redraw();
-};
-$('btnDoor').onclick = () => {
-  const p = floorPoint();
-  if (!p) return;
-  if (!doorStart) { doorStart = p; $('btnDoor').textContent = 'Mark side 2'; redraw(); return; }
-  // cut the opening into every wall that runs along these two points (two rooms can share one)
-  let n = 0;
-  for (const room of plan.rooms) {
-    const c = room.corners;
-    for (let i = 0; i < c.length; i++) {
-      const a = c[i], b = c[(i + 1) % c.length], len2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
-      const tOf = (pt) => ((pt[0] - a[0]) * (b[0] - a[0]) + (pt[1] - a[1]) * (b[1] - a[1])) / len2;
-      const distOf = (pt) => { const t = Math.max(0, Math.min(1, tOf(pt))); return Math.hypot(pt[0] - (a[0] + (b[0] - a[0]) * t), pt[1] - (a[1] + (b[1] - a[1]) * t)); };
-      if (distOf(doorStart) < 0.5 && distOf(p) < 0.5) {
-        room.openings.push({ wall: i, a: Math.max(0, Math.min(1, tOf(doorStart))), b: Math.max(0, Math.min(1, tOf(p))), top: +$('doorH').value || DOOR_TOP });
-        n++;
+  if (!frame || paused) return;
+  const ref = renderer.xr.getReferenceSpace(), pose = frame.getViewerPose(ref);
+  if (!pose || pose.emulatedPosition) { setStatus('Lost track: move slowly back to where you were.'); return; }
+  const view = pose.views[0];
+  const m = view.transform.matrix, pos = [m[12], m[13], m[14]], dir = [-m[8], -m[9], -m[10]];
+  const moved = !lastPos || Math.hypot(pos[0] - lastPos[0], pos[1] - lastPos[1], pos[2] - lastPos[2]) > 0.05 ||
+    (dir[0] * lastDir[0] + dir[1] * lastDir[1] + dir[2] * lastDir[2]) < Math.cos(4 * Math.PI / 180);
+  if (t - lastAt < 250 || !moved) return;
+  let depth = null;
+  try { depth = frame.getDepthInformation(view); } catch (e) { depth = null; }
+  if (!depth) { setStatus('Waiting for depth… keep moving slowly.'); return; }
+  lastAt = t; lastPos = pos; lastDir = dir;
+  const hasColor = readCamera(frame.session, view);
+  const P = view.projectionMatrix, pts = [], col = [];
+  for (let j = 0; j < GY; j++) {
+    const v = (j + 0.5) / GY;   // normalised view coordinates: from the top left, y down
+    for (let i = 0; i < GX; i++) {
+      const u = (i + 0.5) / GX;
+      const d = depth.getDepthInMeters(u, v);
+      if (!(d > 0.2 && d < 5)) continue;
+      const xn = u * 2 - 1, yn = 1 - v * 2;
+      const x = (xn + P[8]) * d / P[0], y = (yn + P[9]) * d / P[5], z = -d;   // in the camera's space
+      pts.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+      if (hasColor) {
+        const k = (Math.min(CH - 1, Math.floor((1 - v) * CH)) * CW + Math.min(CW - 1, Math.floor(u * CW))) * 4;
+        col.push(camPix[k], camPix[k + 1], camPix[k + 2]);
       }
     }
   }
-  doorStart = null; $('btnDoor').textContent = 'Mark side 1';
-  flash(n ? `Opening made in ${n} wall${n === 1 ? '' : 's'}` : 'No wall close to these two points (within 50 cm)');
-  redraw();
-};
-$('btnUndoDoor').onclick = () => {
-  if (doorStart) { doorStart = null; $('btnDoor').textContent = 'Mark side 1'; redraw(); return; }
-  for (let r = plan.rooms.length - 1; r >= 0; r--) if (plan.rooms[r].openings.length) { plan.rooms[r].openings.pop(); break; }
-  redraw();
-};
-$('btnPlace').onclick = () => {
-  const t = targets.find(x => x.id === $('paintingName').value);
-  if (!t) { flash('Pick the painting first'); return; }
-  if (!wallHit) { flash('Aim the circle at a wall of a closed room'); return; }
-  const s = sizeOf(t);
-  plan.paintings = plan.paintings.filter(p => p.targetId !== t.id);   // placing it again moves it
-  plan.paintings.push({ name: t.name, targetId: t.id, x: wallHit.pos.x, y: wallHit.y, z: wallHit.pos.z, nx: wallHit.n[0], nz: wallHit.n[1], w: s.w, h: s.h });
-  // jump to the next painting not placed yet
-  const next = targets.find(x => !plan.paintings.some(p => p.targetId === x.id));
-  renderNames();
-  if (next) $('paintingName').value = next.id;
-  redraw();
-};
-$('btnUndoPainting').onclick = () => { plan.paintings.pop(); renderNames(); redraw(); };
-$('btnCase').onclick = () => {
-  const p = floorPoint();
-  if (!p) return;
-  casePts.push(p);
-  if (casePts.length < 3) { $('btnCase').textContent = `Corner ${casePts.length + 1}`; redraw(); return; }
-  // corners 1 and 2 along one side, corner 3 anywhere on the opposite side: a rectangle
-  const [a, b, c] = casePts, ux = b[0] - a[0], uz = b[1] - a[1], len = Math.hypot(ux, uz) || 1;
-  const px = -uz / len, pz = ux / len, depth = (c[0] - a[0]) * px + (c[1] - a[1]) * pz;
-  plan.cases.push({ corners: [a, b, [b[0] + px * depth, b[1] + pz * depth], [a[0] + px * depth, a[1] + pz * depth]], height: +$('caseH').value || 1 });
-  casePts = []; $('btnCase').textContent = 'Corner 1';
-  redraw();
-};
-$('btnUndoCase').onclick = () => { if (casePts.length) casePts.pop(); else plan.cases.pop(); $('btnCase').textContent = `Corner ${casePts.length + 1}`; redraw(); };
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  mode = b.dataset.mode;
-  document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  for (const [m, id] of [['room', 'modeRoom'], ['door', 'modeDoor'], ['painting', 'modePainting'], ['case', 'modeCase']]) $(id).hidden = m !== mode;
-});
-
-/* ---------- drawing what was measured ---------- */
-const dotGeo = new THREE.SphereGeometry(0.035, 12, 8);
-function dot(p, color) { const m = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color })); m.position.set(p[0], floorY + 0.02, p[1]); return m; }
-function line(points, color, closed) {
-  const pts = points.map(p => new THREE.Vector3(p[0], floorY + 0.02, p[1]));
-  if (closed && pts.length) pts.push(pts[0].clone());
-  return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
-}
-function redraw() {
-  marks.clear();
-  if (floorY === null) return;
-  current.forEach(p => marks.add(dot(p, 0xf2a541)));
-  if (current.length > 1) marks.add(line(current, 0xf2a541, false));
-  if (doorStart) marks.add(dot(doorStart, 0x3ccf82));
-  casePts.forEach(p => marks.add(dot(p, 0x6d95f2)));
-  if (preview) scene.remove(preview);
-  preview = buildScene(plan);
-  preview.position.y = floorY;
-  preview.traverse(o => { if (o.material) { o.material.transparent = true; o.material.opacity = o.material.name.endsWith('_MAT') ? 0.85 : 0.3; o.material.depthWrite = false; } });
-  scene.add(preview);
+  fusion.integrate(pos, pts, hasColor ? col : null);
+  drawMap(pts, hasColor ? col : null, pos);
+  setStatus(fusion.frames < 10 ? 'Good. Walk slowly around the room, pointing at everything.' : hasColor ? 'Scanning… cover every wall, the floor and the objects.' : 'Scanning (no colours on this phone)…');
 }
 
-/* ---------- status ---------- */
-let flashMsg = '', flashUntil = 0;
-function flash(m) { flashMsg = m; flashUntil = performance.now() + 2500; }
-function renderStatus() {
-  const s = planSummary(plan);
-  $('counts').textContent = `${s.rooms} room${s.rooms === 1 ? '' : 's'} · ${s.paintings} painting${s.paintings === 1 ? '' : 's'} · ${s.cases} case${s.cases === 1 ? '' : 's'}`;
-  let msg;
-  if (performance.now() < flashUntil) msg = flashMsg;
-  else if (!hit && floorY === null) msg = 'Move the phone slowly to find the floor…';
-  else if (mode === 'room') msg = current.length ? `Room ${plan.rooms.length + 1}: ${current.length} corner${current.length === 1 ? '' : 's'}. Aim at the next corner on the floor.` : 'Aim the ring at the floor in a corner of the room.';
-  else if (mode === 'door') msg = doorStart ? 'Now the other side of the opening, on the floor.' : 'Aim at the floor on one side of an opening between rooms.';
-  else if (mode === 'painting') msg = !plan.rooms.length ? 'Measure a room first (Rooms).' : wallHit ? `On the wall, ${wallHit.y.toFixed(2)} m up. Tap Place.` : 'Aim the circle at the middle of a painting.';
-  else msg = `Case: aim at corner ${casePts.length + 1} on the floor.`;
-  $('status').textContent = msg;
+/* ---------- feedback ---------- */
+const mapCtx = $('map').getContext('2d'), MAP_M = 14;   // the map shows 14 x 14 m around the start
+function drawMap(pts, col, pos) {
+  const s = 280 / MAP_M;
+  for (let k = 0; k < pts.length; k += 9) {   // every third point
+    const x = 140 + pts[k] * s, y = 140 + pts[k + 2] * s;
+    mapCtx.fillStyle = col ? `rgb(${col[k]},${col[k + 1]},${col[k + 2]})` : '#9fb4c8';
+    mapCtx.fillRect(x, y, 2, 2);
+  }
+  mapCtx.fillStyle = '#f2a541';
+  mapCtx.beginPath(); mapCtx.arc(140 + pos[0] * s, 140 + pos[2] * s, 4, 0, Math.PI * 2); mapCtx.fill();
+  $('counts').textContent = `${fusion.frames} views · ${(fusion.voxels / 1000).toFixed(0)}k pieces`;
 }
+let statusText = '';
+function setStatus(t) { if (t !== statusText) { statusText = t; $('status').textContent = t; } }
+$('btnPause').onclick = () => { paused = !paused; $('btnPause').textContent = paused ? 'Resume' : 'Pause'; setStatus(paused ? 'Paused: nothing is added. Tap Resume.' : 'Scanning…'); };
+$('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); else finish(); };
 
 /* ---------- finishing ---------- */
-$('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); else finish(); };
-let glb = null;
 async function finish() {
   renderer.setAnimationLoop(null);
-  if (current.length >= 3) { plan.rooms.push({ corners: current, height: +$('wallH').value || 3, openings: [] }); current = []; }
   $('overlay').hidden = true; $('intro').hidden = true; $('done').hidden = false;
-  const s = planSummary(plan);
-  $('doneInfo').textContent = `${s.rooms} room${s.rooms === 1 ? '' : 's'} (${s.area.toFixed(1)} m²), ${s.paintings} painting${s.paintings === 1 ? '' : 's'}, ${s.cases} display case${s.cases === 1 ? '' : 's'}. Building the 3D model…`;
-  $('btnSave').disabled = $('btnDownload').disabled = true;
-  try {
-    const byName = new Map(targets.map(t => [t.name, t]));
-    const tex = await loadTextures(plan.paintings, (name) => byName.has(name) && hasDb() ? db.fileUrl(byName.get(name).image_path) : null);
-    glb = await exportGlb(buildScene(plan, { textures: tex }));
-    $('doneInfo').textContent = $('doneInfo').textContent.replace('Building the 3D model…', `3D model ready (${(glb.size / 1e6).toFixed(1)} MB).`);
-  } catch (e) {
-    $('doneInfo').textContent += ` Could not build it: ${e.message}`;
-    return;
-  }
-  $('btnDownload').disabled = false;
-  $('btnSave').disabled = !hasDb() || !s.rooms;
+  if (!fusion || !fusion.frames) { $('doneTitle').textContent = 'Nothing was scanned'; $('doneInfo').textContent = 'Start again and move the phone slowly around the room.'; return; }
+  $('prog').style.width = '30%';
+  await new Promise(r => setTimeout(r, 50));
+  const m = fusion.mesh({ maxY: +$('cut').value });   // open from above, like a dollhouse
+  $('prog').style.width = '70%';
+  if (!m.indices.length) { $('doneTitle').textContent = 'Not enough was scanned'; $('doneInfo').textContent = 'Walk around more slowly and point at each surface from 1–3 m.'; return; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(m.colors, 3));
+  g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+  g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+  mat.name = 'SCAN';
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.name = 'Room scan';
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  glb = new Blob([await new GLTFExporter().parseAsync(mesh, { binary: true })], { type: 'model/gltf-binary' });
+  g.computeBoundingBox();
+  const sz = g.boundingBox.getSize(new THREE.Vector3());
+  meshInfo = { type: 'mesh', voxel: fusion.voxel, frames: fusion.frames, points: fusion.points, triangles: m.indices.length / 3, size: [sz.x, sz.y, sz.z].map(v => Math.round(v * 100) / 100) };
+  $('prog').style.width = '100%';
+  $('doneTitle').textContent = 'Your room in 3D';
+  $('doneInfo').textContent = `${fusion.frames} views, ${meshInfo.triangles.toLocaleString()} triangles, about ${meshInfo.size[0]} × ${meshInfo.size[2]} m and ${meshInfo.size[1]} m high. ${(glb.size / 1e6).toFixed(1)} MB.`;
+  $('result').hidden = false;
+  $('btnSave').disabled = !hasDb();
+  if (!hasDb()) $('saveInfo').textContent = 'No database set in pozyx_db.js: use Download.';
 }
 $('btnDownload').onclick = () => {
   if (!glb) return;
@@ -373,22 +258,22 @@ $('btnDownload').onclick = () => {
 $('btnSave').onclick = async () => {
   if (!glb || !hasDb()) return;
   const id = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  plan.name = $('scanName').value.trim() || `Room scan ${new Date().toLocaleString()}`;
-  const s = planSummary(plan), planPath = `scans/${id}/plan.json`, glbPath = `scans/${id}/model.glb`;
+  const name = $('scanName').value.trim() || `Room scan ${new Date().toLocaleString()}`;
+  const infoPath = `scans/${id}/scan.json`, glbPath = `scans/${id}/model.glb`;
   $('btnSave').disabled = true; $('saveInfo').textContent = 'Saving…';
   try {
-    await db.uploadFile(planPath, new Blob([JSON.stringify(plan)], { type: 'application/json' }), 'application/json');
     await db.uploadFile(glbPath, glb, 'model/gltf-binary');
-    await db.upsert('room_scans', [{ id, name: plan.name, plan_path: planPath, glb_path: glbPath, rooms: s.rooms, paintings: s.paintings, cases: s.cases, area_m2: Math.round(s.area * 10) / 10, created_at_unix_ms: Date.now() }], 'id');
-    $('saveInfo').textContent = `Saved as "${plan.name}".`;
+    await db.uploadFile(infoPath, new Blob([JSON.stringify({ name, ...meshInfo })], { type: 'application/json' }), 'application/json');
+    await db.upsert('room_scans', [{ id, name, plan_path: infoPath, glb_path: glbPath, rooms: null, paintings: null, cases: null,
+      area_m2: Math.round(meshInfo.size[0] * meshInfo.size[2] * 10) / 10, created_at_unix_ms: Date.now() }], 'id');
+    $('saveInfo').textContent = `Saved as "${name}".`;
     $('viewLink').href = `view.html?id=${encodeURIComponent(id)}`; $('viewLink').hidden = false;
   } catch (e) {
     $('btnSave').disabled = false;
     $('saveInfo').textContent = /room_scans/.test(e.message) ? 'Could not save: run the updated supabase/schema.sql in Supabase first.' : `Could not save: ${e.message}`;
   }
 };
-loadTargets();
-window.__scan = { plan, finish };   // for testing
+window.__scan = { get fusion() { return fusion; }, set fusion(f) { fusion = f; }, finish };   // for testing
 </script>
 </body>
 </html>

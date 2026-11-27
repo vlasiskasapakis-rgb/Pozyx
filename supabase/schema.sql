@@ -342,8 +342,8 @@ create policy "pages add"    on panoramas for insert to anon with check (true);
 create policy "pages update" on panoramas for update to anon using (true) with check (true);
 create policy "pages delete" on panoramas for delete to anon using (true);
 
--- Rooms scanned with a phone (scan/scan.html): the measured plan and the 3D model built from it,
--- both in the "ar" bucket under scans/<id>/
+-- Rooms scanned with a phone (scan/scan.html): the 3D model (GLB) built from the phone's depth and
+-- colours, and a small description (plan_path: scan.json), both in the "ar" bucket under scans/<id>/
 create table if not exists room_scans (
   id                 text primary key,
   name               text not null,

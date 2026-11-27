@@ -223,23 +223,26 @@ the updated `supabase/schema.sql`), **Download** saves the JPG.
 
 ### Room scans (test site, `scan/`)
 
-A separate test site for making a simple 3D model of gallery rooms with a
-phone, as a low-cost alternative to a full 3D model (it does not change the
-other pages):
+A separate test site for making a 3D model (GLB) of gallery rooms with a phone,
+as a low-cost alternative to a full 3D model of the space. It does not change
+the other pages.
 
-- `scan/index.html` lists saved scans; `scan/view.html?demo=1` shows an example.
-- `scan/scan.html` (Android phone with Chrome and ARCore; iPhones cannot do AR
-  in a web page): measure each room by tapping its corners on the floor (wall
-  height set beforehand), mark doors by tapping both sides of an opening,
-  place each painting by aiming at its middle and picking its AR image (size
-  from Painting sizes), and tap three floor corners of each display case. All
-  in real metres from the phone's AR tracking.
-- The result is a clean model: floor, walls with openings, cases, and each
-  painting as a panel with its image and its own material named
-  `<IMAGE NAME>_MAT`, so it works like the Tériade FBX (glow, routes, plans).
-  **Save** keeps the plan and the GLB (table `room_scans`, files under
-  `scans/<id>/`; run the updated `supabase/schema.sql`); **Download GLB**
-  gives the file, which can be uploaded as a room model.
+- `scan/index.html` lists saved scans; `scan/view.html?demo=1` shows an
+  example (made from simulated phone depth).
+- `scan/scan.html` (Android phone with Chrome and ARCore depth; iPhones cannot
+  do AR in a web page): walk slowly around the room pointing at every surface.
+  The phone's AR gives its exact position and a depth map (how far everything
+  is) several times a second, and, where the phone allows camera access, the
+  colours. The page merges all the views into one surface (TSDF fusion in
+  small cubes of 4, 6 or 8 cm, `scan/fusion.js`) and turns it into a coloured
+  mesh (marching cubes), saved as GLB. Everything above a chosen height
+  (2.5 m by default) is left out, so the room is open from above like a
+  dollhouse. **Save** keeps it (table `room_scans`, files under `scans/<id>/`;
+  run the updated `supabase/schema.sql`); **Download GLB** gives the file.
+- The viewer shows it in 3D with a height slider to look inside.
+
+The scanned mesh has no named paintings yet, so the glow and routes from looks
+cannot find paintings in it.
 
 ## 6. Room view (3D model of the space)
 

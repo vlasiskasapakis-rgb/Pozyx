@@ -24,7 +24,7 @@
 <body>
 <main>
   <h1>Room scans</h1>
-  <p class="muted">Simple 3D models of gallery rooms made with a phone: walls, doors, display cases and the paintings at their real size and place, named like the AR images. A low-cost alternative to a full 3D model of the space.</p>
+  <p class="muted">3D models of gallery rooms made with a phone: walk around the room and the phone measures depth and colour and joins them into a 3D model (GLB). A low-cost alternative to a full 3D model of the space.</p>
   <div class="row"><a class="btn primary" href="scan.html">Scan a room (Android phone)</a><a class="btn" href="view.html?demo=1">See an example</a></div>
   <div id="list" class="list"><p class="muted">Loading…</p></div>
 </main>
@@ -38,7 +38,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
   try {
     const rows = await db.request('room_scans?select=*&order=created_at_unix_ms.desc');
     el.innerHTML = rows.length ? rows.map(r => `<a class="item" href="view.html?id=${encodeURIComponent(r.id)}"><div><b>${esc(r.name)}</b>` +
-      `<span>${new Date(+r.created_at_unix_ms).toLocaleString()} · ${r.rooms} room${r.rooms === 1 ? '' : 's'} · ${r.area_m2 ?? '?'} m² · ${r.paintings} painting${r.paintings === 1 ? '' : 's'}</span></div></a>`).join('')
+      `<span>${new Date(+r.created_at_unix_ms).toLocaleString()}${r.area_m2 ? ` · about ${r.area_m2} m²` : ''}</span></div></a>`).join('')
       : '<p class="muted">No scans yet.</p>';
   } catch (e) {
     el.innerHTML = `<p class="muted">${/room_scans/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to keep scans here.' : 'Could not load: ' + esc(e.message)}</p>`;
