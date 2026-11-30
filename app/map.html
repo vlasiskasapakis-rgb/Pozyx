@@ -30,6 +30,7 @@
   #overlay button { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.3); font-size: 15px; padding: 11px 16px; }
   #overlay button.primary { background: #f2a541; border-color: #f2a541; color: #1b1206; font-size: 17px; padding: 13px 28px; }
   #overlay button:disabled { opacity: 0.4; }
+  #overlay button#btnMark.found { background: #3fd47a; border-color: #3fd47a; color: #062b14; box-shadow: 0 0 0 4px rgba(63, 212, 122, 0.35); }
   #hint { font-size: 14px; color: #ffd28a; min-height: 1.4em; text-align: center; }
   #sizeRow { justify-content: center; align-items: center; gap: 6px; font-size: 15px; }
   #sizeRow input, .sizes input { width: 74px; font: 16px system-ui, sans-serif; padding: 8px; border-radius: 8px; text-align: center; }
@@ -244,10 +245,13 @@ let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
 /* ---------- the camera picture (WebXR "camera-access"), copied small on the graphics chip ---------- */
 const CAM_W = 480;
 let camWanted = null, camGl = null;
-function nextCamera() { return new Promise((resolve) => { camWanted = resolve; }); }
+// everyone waiting for the next camera picture gets the same one
+let camWaiters = [];
+function nextCamera() { return new Promise((resolve) => { camWaiters.push(resolve); camWanted = true; }); }
 function grabCamera(frame, ref) {
-  const done = camWanted;
-  camWanted = null;
+  const waiters = camWaiters;
+  camWaiters = []; camWanted = null;
+  const done = (v) => waiters.forEach(w => w(v));
   try {
     const vp = frame.getViewerPose(ref), view = vp && vp.views[0];
     if (!view || !view.camera || typeof XRWebGLBinding === 'undefined') { done(null); return; }
@@ -298,23 +302,88 @@ function pictureOf(shot, flip) {
   return c;
 }
 
-// Mark by recognition: a few camera pictures are searched for this step's picture
+// One recognition at a time (MindAR answers one question at a time)
+let findChain = Promise.resolve();
+function findIn(shot, idx) {
+  const run = findChain.then(async () => {
+    for (const flip of flipOrder) {
+      let f = null;
+      try { f = await recog.find(pictureOf(shot, flip), shot.K, idx); } catch (e) { f = null; }
+      if (f) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; return f; }
+    }
+    return null;
+  });
+  findChain = run.catch(() => null);
+  return run;
+}
+
+// While a picture step is on screen, the camera is searched for that picture about twice a second:
+// when it is found a green frame sits on it, the Mark button turns green and Mark takes it at once
+let liveFound = null, scanning = false, testMode = false;
+const LIVE_MS = 1500;   // a find this recent is used by Mark as it is
+async function scanOnce() {
+  if (scanning || busy || !(renderer.xr.isPresenting || testMode)) return;
+  if (typeof step !== 'number' || cornerMode || !canRecognise(targets[step])) { if (liveFound) { liveFound = null; showLive(); } return; }
+  scanning = true;
+  const at = step, t = targets[at], shot = await nextCamera();
+  const found = shot ? await findIn(shot, recIndex(t)) : null;
+  scanning = false;
+  if (!shot) { camAccess = false; renderStep(); return; }
+  if (step !== at || busy) return;
+  liveFound = found ? { found, shot, step: at, at: performance.now() } : (liveFound && performance.now() - liveFound.at < 700 ? liveFound : null);
+  showLive();
+}
+function scanLoop() {
+  if (!renderer.xr.isPresenting) return;
+  scanOnce().finally(() => setTimeout(scanLoop, 350));
+}
+// the green frame on the found picture (when its size is known), the hint and the Mark button
+const liveGroup = new THREE.Group();
+scene.add(liveGroup);
+const liveMat = new THREE.MeshBasicMaterial({ color: 0x3fd47a, depthTest: false, transparent: true, opacity: 0.95 });
+function showLive() {
+  liveGroup.clear();
+  const ok = !!liveFound && liveFound.step === step;
+  $('btnMark').classList.toggle('found', ok);
+  liveText = ok ? `✓ Found ${targets[step].name}: tap Mark` : (typeof step === 'number' && !cornerMode && canRecognise(targets[step]) ? 'Point the camera at the picture…' : '');
+  lastHintText = null;
+  if (!ok) return;
+  const t = targets[step], widthM = +t.width_m;
+  if (!widthM) return;   // without its size its distance is not known: only the text and the green button
+  const pose = poseInWorld(liveFound.found, widthM, liveFound.shot.view), { w, h } = sizeOf(t);
+  const N = new THREE.Vector3(...pose.normal).normalize(), U = new THREE.Vector3(...pose.up).normalize(), R = U.clone().cross(N).normalize();
+  const g = new THREE.Group();
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(R, U, N));
+  g.position.set(...pose.pos).addScaledVector(N, 0.01);
+  const b = Math.max(0.012, w * 0.025);
+  for (const [x, y, sw, sh] of [[0, h / 2, w + b, b], [0, -h / 2, w + b, b], [w / 2, 0, b, h + b], [-w / 2, 0, b, h + b]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), liveMat);
+    m.position.set(x, y, 0);
+    m.renderOrder = 10;
+    g.add(m);
+  }
+  liveGroup.add(g);
+}
+let liveText = '';
+
+// Mark: the picture found just now, or else a few camera pictures are searched for it
 async function markByRecognition() {
   const t = targets[step], idx = recIndex(t), at = step;
+  if (liveFound && liveFound.step === at && performance.now() - liveFound.at < LIVE_MS) { placeFound(liveFound.found, liveFound.shot, t, at); return; }
   busy = true; markEnabled = null;
   busyText = 'Looking for the picture… hold still.';
   let found = null, shot = null;
   for (let attempt = 0; attempt < 6 && !found; attempt++) {
     shot = await nextCamera();
     if (!shot) { busyText = ''; busy = false; camAccess = false; renderStep(); return failRecognition('This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'); }
-    for (const flip of flipOrder) {
-      try { found = await recog.find(pictureOf(shot, flip), shot.K, idx); } catch (e) { found = null; }
-      if (found) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; break; }
-    }
+    found = await findIn(shot, idx);
   }
   busy = false; busyText = ''; markEnabled = null;
   if (step !== at) return;
   if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again (or Skip it).');
+  placeFound(found, shot, t, at);
+}
+function placeFound(found, shot, t, at) {
   // its real width: as typed in, or measured from where the circle hit it (when the circle is on it)
   let widthM = +t.width_m, measured = false;
   if (!widthM) {
@@ -326,16 +395,17 @@ async function markByRecognition() {
       widthM = found.dims[0] * d / unit.distance;
       measured = widthM > 0.03 && widthM < 15;
     }
-    if (!measured) return failRecognition('Recognised, but its size is needed to know how far it is: type the size below, or aim the circle at its middle and tap Mark again.');
+    if (!measured) return failRecognition('Found, but its size is needed to know how far it is: type the size below, or aim the circle at its middle and tap Mark again.');
     setSize(t, String(widthM * 100), '');
   }
   const pose = poseInWorld(found, widthM, shot.view), { w, h: hh } = sizeOf(t);
   marks[at] = { name: t.name, pos: pose.pos, normal: pose.normal, up: pose.up, w, h: hh, angle: 'recognised' };
   step = at + 1 < targets.length ? at + 1 : 'done';
+  liveFound = null; showLive();
   if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
   drawMarks();
   renderStep();
-  flash(`${t.name}: recognised ${pose.distance.toFixed(1)} m away${measured ? `, size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
+  flash(`✓ ${t.name} marked, ${pose.distance.toFixed(1)} m away${measured ? `; size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
 }
 // the first recognition builds its graphics programs (a second or two): done once, right after the floor
 let warmed = false;
@@ -371,7 +441,7 @@ function onFrame(time, frame) {
       uiAt = time;
       const wantPic = typeof step === 'number' && !cornerMode;   // pictures are recognised: no surface needed
       const hint = !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
-      const shown = busyText || hint;
+      const shown = busyText || liveText || hint;
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
     const isPic = typeof step === 'number' && !cornerMode;
@@ -393,6 +463,7 @@ function mark() {
   renderStep();
 }
 function back() {
+  liveFound = null; showLive();
   if (cornerMode) { if (corners.length) corners.pop(); else cornerMode = false; }
   else if (step === 'done') step = targets.length ? targets.length - 1 : 'floor';
   else if (step === 0) step = 'floor';
@@ -403,7 +474,7 @@ function back() {
 }
 $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
-$('btnSkip').onclick = () => { if (typeof step !== 'number') return; marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
+$('btnSkip').onclick = () => { if (typeof step !== 'number') return; liveFound = null; showLive(); marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
@@ -431,8 +502,10 @@ async function start() {
   drawMarks();
   renderStep();
   renderer.setAnimationLoop(onFrame);
+  setTimeout(scanLoop, 500);
   session.addEventListener('end', () => {
-    if (camWanted) { camWanted(null); camWanted = null; }
+    if (camWaiters.length) { camWaiters.forEach(w => w(null)); camWaiters = []; camWanted = null; }
+    liveFound = null; showLive();
     camGl = null;
     renderer.setAnimationLoop(null);
     hitSource = null;
@@ -578,11 +651,13 @@ async function loadRecognition() {
 })();
 // for testing without a phone: the camera picture and the recognition, with a made-up frame
 window.__map_test = {
-  setup(st) { Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
+  setup(st) { testMode = true; Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
   get waiting() { return !!camWanted; },
   grab(frame) { if (camWanted) grabCamera(frame, null); },
+  get live() { return liveFound; }, scanOnce: () => scanOnce(),
   mark: () => markByRecognition(),
-  get marks() { return marks; }, get step() { return step; }, get hint() { return busyText; },
+  get marks() { return marks; }, get step() { return step; }, get hint() { return busyText || liveText; },
+  get markGreen() { return document.getElementById('btnMark').classList.contains('found'); }, get frames() { return liveGroup.children.length; },
   gl: () => renderer.getContext(),
   get ready() { return !!recog; },
 };
