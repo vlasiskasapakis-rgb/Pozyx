@@ -31,6 +31,12 @@
   #overlay button.primary { background: #f2a541; border-color: #f2a541; color: #1b1206; font-size: 17px; padding: 13px 28px; }
   #overlay button:disabled { opacity: 0.4; }
   #hint { font-size: 14px; color: #ffd28a; min-height: 1.4em; text-align: center; }
+  #sizeRow { justify-content: center; align-items: center; gap: 6px; font-size: 15px; }
+  #sizeRow input, .sizes input { width: 74px; font: 16px system-ui, sans-serif; padding: 8px; border-radius: 8px; text-align: center; }
+  #sizeRow input { border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.12); color: #fff; }
+  .sizes { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--border); }
+  .sizes input { border: 1px solid var(--border); background: var(--bg); color: var(--text); }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
 </head>
@@ -49,7 +55,7 @@
       <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
-    <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. The picture sizes come from "Painting sizes" in the AR editor; pictures without a size are drawn 60 cm wide.</p>
+    <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. Type each picture's real size at Mark (or later under "Sizes"); it is also saved to the AR editor's "Painting sizes". Without a size a picture is drawn 60 cm wide. No walls are drawn.</p>
     <div class="imgs" id="imgs"></div>
     <div class="row"><button id="btnStart" class="primary" disabled>Start</button></div>
   </section>
@@ -57,6 +63,8 @@
   <section id="result" class="list" hidden>
     <div id="preview"></div>
     <p id="resInfo" class="muted small"></p>
+    <details class="card"><summary><b>Sizes</b> <span class="muted small">(real width and height in cm; changes update the model and the AR editor)</span></summary>
+      <table class="sizes" id="sizes"></table></details>
     <div class="row"><button id="btnSave" class="primary">Save as this twin's 3D model</button><button id="btnGlb">Download GLB</button><button id="btnAgain">Map again</button></div>
     <p id="saveMsg" class="msg"></p>
   </section>
@@ -67,6 +75,7 @@
   <div id="aim"></div>
   <div class="panel bot">
     <div id="hint"></div>
+    <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
     <div class="row"><button id="btnAngle">Angle: from the surface</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
   </div>
@@ -77,7 +86,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-11-30d';
+import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-11-30e';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -117,6 +126,30 @@ function sizeOf(t) {
   const w = +t.width_m || 0.6, h = +t.height_m || w * aspect;
   return { w, h, real: !!+t.width_m };
 }
+// The real size, typed in while mapping (or on the result): kept on the image, so the AR editor and the
+// distance measuring in the visitor app use it too
+const cm = (m) => m ? String(Math.round(m * 1000) / 10) : '';
+const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) && x > 0 ? x : null; };
+const saveTimers = new Map();
+function setSize(t, wCm, hCm) {
+  const aspect = t.height_px && t.width_px ? t.height_px / t.width_px : 0.75;
+  const w = num(wCm), h = num(hCm);
+  t.width_m = w ? w / 100 : (h ? h / 100 / aspect : null);
+  t.height_m = h ? h / 100 : (w ? w / 100 * aspect : null);
+  clearTimeout(saveTimers.get(t.id));
+  saveTimers.set(t.id, setTimeout(() => db.request(`ar_targets?id=eq.${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { width_m: t.width_m, height_m: t.height_m }, prefer: 'return=minimal' })
+    .catch(e => msg(`Could not save the size of ${t.name}: ${e.message}`, 'err')), 600));
+}
+// typing the width fills in the height from the image's shape; the height can then be changed
+function onSizeInput(e) {
+  if (typeof step !== 'number' || cornerMode) return;
+  const t = targets[step];
+  if (e.target === $('sizeW')) { setSize(t, $('sizeW').value, ''); $('sizeH').value = cm(+t.height_m); }
+  else setSize(t, $('sizeW').value, $('sizeH').value);
+}
+$('sizeW').addEventListener('input', onSizeInput);
+$('sizeH').addEventListener('input', onSizeInput);
+
 // show what is marked so far, where it was marked
 function drawMarks() {
   marksGroup.clear();
@@ -157,6 +190,12 @@ function renderStep() {
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnCorners').hidden = cornerMode || floorY === null;
   $('btnAngle').hidden = typeof step !== 'number' || cornerMode;
+  $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
+  if (typeof step === 'number' && !cornerMode) {
+    const t = targets[step];
+    $('sizeW').value = cm(+t.width_m); $('sizeH').value = cm(+t.height_m);
+    $('sizeH').placeholder = 'height';
+  }
   $('btnAngle').textContent = angleMode === 'phone' ? 'Angle: from the phone' : 'Angle: from the surface';
   if (step === 'floor') {
     $('ovImg').hidden = true;
@@ -173,7 +212,7 @@ function renderStep() {
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
     $('ovText').textContent = (angleMode === 'phone'
       ? 'Hold the phone parallel to the picture, the top of the phone toward its top, the circle on its middle, and tap Mark.'
-      : 'Aim the circle at the middle of this picture (on a wall, a table or a stand) and tap Mark.') + (sizeOf(t).real ? '' : ' (No size in the AR editor: drawn 60 cm wide.)');
+      : 'Aim the circle at the middle of this picture (on a wall, a table or a stand) and tap Mark.') + (sizeOf(t).real ? '' : ' Type its size below (otherwise it is drawn 60 cm wide).');
   } else {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'All pictures done';
@@ -288,6 +327,7 @@ let model = null, preview = null;
 function currentMap() {
   return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: corners.length >= 3 ? corners : [] };
 }
+let viewSet = false;
 function showModel(map) {
   model = buildMappedRoom(map, images);
   if (!preview) {
@@ -309,20 +349,36 @@ function showModel(map) {
   preview.holder.clear();
   preview.holder.add(model);
   const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
-  preview.ctl.target.copy(c);
-  preview.cam.position.set(c.x + s * 0.4, c.y + s * 0.7, c.z + s * 0.6);
+  if (!viewSet) { viewSet = true; preview.ctl.target.copy(c); preview.cam.position.set(c.x + s * 0.4, c.y + s * 0.7, c.z + s * 0.6); }
   const placed = map.paintings.length, skipped = targets.length - placed;
   const sz = box.getSize(new THREE.Vector3());
   $('resInfo').textContent = `${placed} picture${placed === 1 ? '' : 's'} placed${skipped ? `, ${skipped} not marked` : ''}${map.corners.length >= 3 ? `, room outline from ${map.corners.length} corners` : ''}. About ${sz.x.toFixed(1)} × ${sz.z.toFixed(1)} m.`;
   $('result').hidden = false;
   $('intro').hidden = true;
 }
+function renderSizes(map) {
+  $('sizes').innerHTML = map.paintings.map((p, i) => `<tr><td><b>${esc(p.name)}</b></td>` +
+    `<td><input data-i="${i}" data-k="w" inputmode="decimal" value="${cm(p.w)}" aria-label="Width in cm"> × <input data-i="${i}" data-k="h" inputmode="decimal" value="${cm(p.h)}" aria-label="Height in cm"> cm</td></tr>`).join('');
+}
+$('sizes').addEventListener('change', (e) => {
+  const inp = e.target.closest('input[data-i]');
+  if (!inp || !lastMap) return;
+  const p = lastMap.paintings[+inp.dataset.i], t = targets.find(x => x.name === p.name);
+  const row = inp.closest('tr'), w = row.querySelector('[data-k=w]').value, h = row.querySelector('[data-k=h]').value;
+  if (t) setSize(t, w, inp.dataset.k === 'w' ? '' : h);   // a new width: the height follows the image's shape
+  if (t && inp.dataset.k === 'w') row.querySelector('[data-k=h]').value = cm(+t.height_m);
+  const sz = t ? sizeOf(t) : { w: (num(w) || 60) / 100, h: (num(h) || 45) / 100 };
+  p.w = sz.w; p.h = sz.h;
+  showModel(lastMap);
+});
 function finish() {
   const map = currentMap();
   if (!map.paintings.length) { msg('No picture was marked, so there is nothing to build. Start again.', 'err'); $('intro').hidden = false; return; }
   msg('');
-  showModel(map);
   lastMap = map;
+  viewSet = false;
+  renderSizes(map);
+  showModel(map);
 }
 let lastMap = null;
 async function glbBlob() {
@@ -376,7 +432,7 @@ $('btnSave').onclick = async () => {
   $('btnStart').disabled = false;
   for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => { if (img) images.set(t.name, img); });
 })();
-window.__map = { showModel: (m) => { lastMap = m; showModel(m); }, get model() { return model; }, glbBlob };   // for testing
+window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, glbBlob };   // for testing
 </script>
 </body>
 </html>

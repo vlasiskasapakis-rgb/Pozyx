@@ -1,13 +1,13 @@
 // A simple ("abstract") 3D model of a space made only from where its AR images hang, measured with
 // an Android phone in app/map.html. Each image becomes a framed picture of its real size, named like
-// the AR image, on a short piece of wall; the floor spans the images (or the marked room corners).
+// the AR image (no walls are drawn); the floor spans the images (or the marked room corners).
 // The routes of visits (room_view.js) then work as with a full 3D model.
 //
 // map = { floorY, paintings: [{ name, pos: [x, y, z], normal: [x, z], w, h }], corners: [[x, z], ...] }
 // in the phone's own coordinates (meters, y up). normal: the direction the picture faces.
 import * as THREE from 'three';
 
-const WALL_H = 3, WALL_T = 0.1, SLAB_EXTRA = 1.2, PIC_D = 0.03, MARGIN = 1.5, SNAP_DEG = 15;
+const PIC_D = 0.03, MARGIN = 1.5, SNAP_DEG = 15;
 
 // A picture's facing: normal n (the way the image faces) and up u (toward the image's top), both
 // [x, y, z]. Older maps had only a level normal [x, z] (pictures on walls).
@@ -76,7 +76,7 @@ const mat = (name, color, map = null) => { const m = new THREE.MeshStandardMater
 export function buildMappedRoom(map, images = new Map()) {
   const n = normalizeMap(map), root = new THREE.Group();
   root.name = 'Mapped space';
-  const wallMat = mat('WALL', 0xe4e1da), floorMat = mat('FLOOR', 0x9a968e), frameMat = mat('FRAME', 0x3a3530);
+  const floorMat = mat('FLOOR', 0x9a968e), frameMat = mat('FRAME', 0x3a3530);
   frameMat.name = 'FRAME';
   // floor: the marked corners, or a rectangle around the pictures
   let outline = n.corners.length >= 3 ? n.corners : null;
@@ -91,20 +91,8 @@ export function buildMappedRoom(map, images = new Map()) {
   const floor = new THREE.Mesh(fg, floorMat);
   floor.name = 'Floor';
   root.add(floor);
-  // walls along the marked corners
-  if (n.corners.length >= 3) {
-    n.corners.forEach(([ax, az], i) => {
-      const [bx, bz] = n.corners[(i + 1) % n.corners.length], len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.05) return;
-      const w = new THREE.Mesh(new THREE.BoxGeometry(len, WALL_H, WALL_T), wallMat);
-      w.position.set((ax + bx) / 2, WALL_H / 2, (az + bz) / 2);
-      w.rotation.y = -Math.atan2(bz - az, bx - ax);
-      w.name = `Wall ${i + 1}`;
-      root.add(w);
-    });
-  }
-  // the pictures: on a wall, each on its own piece of wall; lying down or tilted (a table, a stand),
-  // on a stand reaching the floor
+  // the pictures, with no walls: those on walls hang where they are; those lying down or tilted
+  // (a table, a stand) sit on a stand reaching the floor
   const standMat = mat('STAND', 0xcfc8bb);
   for (const p of n.paintings) {
     const N = new THREE.Vector3(...p.normal), U = new THREE.Vector3(...p.up), R = U.clone().cross(N).normalize();
@@ -122,16 +110,7 @@ export function buildMappedRoom(map, images = new Map()) {
     if (isWall) c.y = Math.max(h / 2, c.y);
     pic.position.copy(c);
     root.add(pic);
-    if (isWall) {
-      const g = new THREE.Group();
-      g.position.set(p.pos[0], 0, p.pos[2]);
-      g.rotation.y = Math.atan2(p.normal[0], p.normal[2]);
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + SLAB_EXTRA, WALL_H, WALL_T), wallMat);
-      slab.position.set(0, WALL_H / 2, -WALL_T / 2 - 0.005);
-      slab.name = 'Wall behind ' + p.name;
-      g.add(slab);
-      root.add(g);
-    } else {
+    if (!isWall) {
       // the stand: under the picture's lowest edge, as wide as the picture seen from above
       pic.updateMatrix();
       const box = new THREE.Box3().setFromObject(pic);

@@ -406,9 +406,10 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     placed at each look from the camera's distance and angle.
     No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
     follows where it is while you aim at the floor, then at the middle of each AR image in the editor's
-    order (optionally the room's corners). From that it builds a simple model: a floor, each picture at its
-    real size (from "Painting sizes") on a piece of wall, named like the AR image, so routes work as with
-    a full model. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or
+    order (optionally the room's corners). From that it builds a simple model without walls: a floor and
+    each picture at its real size, named like the AR image, so routes work as with a full model. The size
+    can be typed in at each Mark (or afterwards in "Sizes"); it is saved to the AR editor's "Painting
+    sizes" too, so the visitor app's distance uses it. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or
     tilted keep their angle (from the surface the phone aims at, or "Angle: from the phone": the phone held
     parallel to the exhibit) and are drawn on a stand; the phone of each look is then placed correctly for
     them too, not only for upright paintings.
