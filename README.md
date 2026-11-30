@@ -408,7 +408,10 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     follows where it is while you aim at the floor, then at the middle of each AR image in the editor's
     order (optionally the room's corners). From that it builds a simple model: a floor, each picture at its
     real size (from "Painting sizes") on a piece of wall, named like the AR image, so routes work as with
-    a full model. Walls are lined up with the x and z axes automatically.
+    a full model. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or
+    tilted keep their angle (from the surface the phone aims at, or "Angle: from the phone": the phone held
+    parallel to the exhibit) and are drawn on a stand; the phone of each look is then placed correctly for
+    them too, not only for upright paintings.
   - **Settings**: rename or delete the twin.
 - **Bring in the existing data** (on the twins list) copies the first version's AR images, content,
   published file, looks and 3D model into a new twin. The older pages keep working on their own data.

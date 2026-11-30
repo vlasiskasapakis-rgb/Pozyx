@@ -9,29 +9,50 @@ import * as THREE from 'three';
 
 const WALL_H = 3, WALL_T = 0.1, SLAB_EXTRA = 1.2, PIC_D = 0.03, MARGIN = 1.5, SNAP_DEG = 15;
 
+// A picture's facing: normal n (the way the image faces) and up u (toward the image's top), both
+// [x, y, z]. Older maps had only a level normal [x, z] (pictures on walls).
+const WALL_NY = 0.35;   // a normal this close to level counts as a picture on a wall
+export function frameOf(p) {
+  let n = p.normal.length === 2 ? [p.normal[0], 0, p.normal[1]] : [...p.normal];
+  let u = p.up ? [...p.up] : [0, 1, 0];
+  const len = (v) => Math.hypot(...v) || 1, norm = (v) => { const l = len(v); return v.map(x => x / l); };
+  n = norm(n);
+  if (Math.abs(n[1]) < WALL_NY) { n = norm([n[0], 0, n[2]]); u = [0, 1, 0]; }   // on a wall: upright
+  const d = u[0] * n[0] + u[1] * n[1] + u[2] * n[2];
+  u = u.map((x, i) => x - d * n[i]);   // up lies in the picture's plane
+  if (len(u) < 1e-3) u = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [0, 0, -1];
+  return { n, u: norm(u), wall: Math.abs(n[1]) < WALL_NY };
+}
+
 // Turn and move the measurements so the floor is at y = 0, the middle at x = z = 0 and the walls run
-// along the x and z axes (the most common wall direction is found from the pictures' facing).
+// along the x and z axes (the most common direction is found from the pictures: the facing of those on
+// walls, the top edge of those lying down).
 export function normalizeMap(map) {
-  const ps = map.paintings.filter(p => p && p.pos);
+  const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
+  const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
   let s = 0, c = 0;
-  for (const p of ps) { const a = Math.atan2(p.normal[0], p.normal[1]) * 4; s += Math.sin(a); c += Math.cos(a); }
-  const turn = ps.length ? -Math.atan2(s, c) / 4 : 0;
-  const cos = Math.cos(turn), sin = Math.sin(turn);
-  const rot = ([x, z]) => [x * cos + z * sin, -x * sin + z * cos];   // about the y axis by `turn`
+  for (const p of ps) { const [x, z] = heading(p); if (Math.hypot(x, z) < 0.2) continue; const a = Math.atan2(x, z) * 4; s += Math.sin(a); c += Math.cos(a); }
+  const turn = s || c ? -Math.atan2(s, c) / 4 : 0;
+  const rotBy = (t) => ([x, z]) => [x * Math.cos(t) + z * Math.sin(t), -x * Math.sin(t) + z * Math.cos(t)];   // about the y axis
+  const rot = rotBy(turn);
+  const rot3 = (v, r = rot) => { const [x, z] = r([v[0], v[2]]); return [x, v[1], z]; };
   const pts = [...ps.map(p => [p.pos[0], p.pos[2]]), ...(map.corners || [])].map(rot);
   const mid = pts.length ? [(Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2, (Math.min(...pts.map(q => q[1])) + Math.max(...pts.map(q => q[1]))) / 2] : [0, 0];
   const place = (xz) => { const [x, z] = rot(xz); return [x - mid[0], z - mid[1]]; };
-  const snap = (n) => {
-    let a = Math.atan2(n[0], n[1]);
-    const q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
-    if (Math.abs(a - q) < SNAP_DEG * Math.PI / 180) a = q;
-    return [Math.sin(a), Math.cos(a)];
+  // a heading within a few degrees of an axis is put exactly on it
+  const snapTurn = ([x, z]) => {
+    if (Math.hypot(x, z) < 0.2) return 0;
+    const a = Math.atan2(x, z), q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
+    return Math.abs(a - q) < SNAP_DEG * Math.PI / 180 ? -(q - a) : 0;
   };
   return {
     turnDeg: turn * 180 / Math.PI,
     paintings: ps.map(p => {
       const [x, z] = place([p.pos[0], p.pos[2]]);
-      return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: snap(rot(p.normal)) };
+      let n = rot3(p.n), u = rot3(p.u);
+      const fix = rotBy(snapTurn(p.wall ? [n[0], n[2]] : [u[0], u[2]]));
+      n = rot3(n, fix); u = rot3(u, fix);
+      return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
     corners: (map.corners || []).map(place),
   };
@@ -82,23 +103,56 @@ export function buildMappedRoom(map, images = new Map()) {
       root.add(w);
     });
   }
-  // the pictures, each on its own piece of wall
+  // the pictures: on a wall, each on its own piece of wall; lying down or tilted (a table, a stand),
+  // on a stand reaching the floor
+  const standMat = mat('STAND', 0xcfc8bb);
   for (const p of n.paintings) {
-    const g = new THREE.Group();
-    g.position.set(p.pos[0], 0, p.pos[2]);
-    g.rotation.y = Math.atan2(p.normal[0], p.normal[1]);   // local +z = the way the picture faces
-    const w = Math.max(0.05, p.w), h = Math.max(0.05, p.h), y = Math.max(h / 2, p.pos[1]);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(w + SLAB_EXTRA, WALL_H, WALL_T), wallMat);
-    slab.position.set(0, WALL_H / 2, -WALL_T / 2 - 0.005);
-    slab.name = 'Wall behind ' + p.name;
-    g.add(slab);
+    const N = new THREE.Vector3(...p.normal), U = new THREE.Vector3(...p.up), R = U.clone().cross(N).normalize();
+    const w = Math.max(0.05, p.w), h = Math.max(0.05, p.h);
     const face = mat(p.name, 0xc9b48a, pictureTexture(images.get(p.name)));
     const side = frameMat.clone(); side.name = p.name;   // the whole picture has the image's name, so it is found and lights up
     const pic = new THREE.Mesh(new THREE.BoxGeometry(w, h, PIC_D), [side, side, side, side, face, side]);
-    pic.position.set(0, y, PIC_D / 2);
     pic.name = p.name;
-    g.add(pic);
-    root.add(g);
+    pic.userData.exhibit = true;   // its facing is read back by room_view.js (local z = facing, y = top)
+    const basis = new THREE.Matrix4().makeBasis(R, U, N);
+    pic.quaternion.setFromRotationMatrix(basis);
+    // the middle of the picture as marked; its back sits on the surface
+    const c = new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]).addScaledVector(N, PIC_D / 2);
+    const isWall = Math.abs(p.normal[1]) < 0.35;
+    if (isWall) c.y = Math.max(h / 2, c.y);
+    pic.position.copy(c);
+    root.add(pic);
+    if (isWall) {
+      const g = new THREE.Group();
+      g.position.set(p.pos[0], 0, p.pos[2]);
+      g.rotation.y = Math.atan2(p.normal[0], p.normal[2]);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + SLAB_EXTRA, WALL_H, WALL_T), wallMat);
+      slab.position.set(0, WALL_H / 2, -WALL_T / 2 - 0.005);
+      slab.name = 'Wall behind ' + p.name;
+      g.add(slab);
+      root.add(g);
+    } else {
+      // the stand: under the picture's lowest edge, as wide as the picture seen from above
+      pic.updateMatrix();
+      const box = new THREE.Box3().setFromObject(pic);
+      const top = box.min.y - 0.002;
+      if (top > 0.1) {
+        const heading = Math.atan2(U.x, U.z), along = Math.hypot(U.x, U.z) > 0.2;
+        const sz = new THREE.Vector3(), cen = box.getCenter(new THREE.Vector3());
+        // footprint in the picture's own heading, so a turned table is drawn turned
+        const g = new THREE.Group();
+        g.position.set(cen.x, 0, cen.z);
+        g.rotation.y = along ? heading : 0;
+        const inv = new THREE.Matrix4().makeRotationY(-(along ? heading : 0));
+        const local = box.clone().translate(new THREE.Vector3(-cen.x, 0, -cen.z)).applyMatrix4(inv);
+        local.getSize(sz);
+        const stand = new THREE.Mesh(new THREE.BoxGeometry(sz.x + 0.2, top, sz.z + 0.2), standMat);
+        stand.position.y = top / 2;
+        stand.name = 'Stand of ' + p.name;
+        g.add(stand);
+        root.add(g);
+      }
+    }
   }
   root.userData.turnDeg = n.turnDeg;
   return root;

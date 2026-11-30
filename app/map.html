@@ -44,7 +44,8 @@
     <p>Gives a space without a 3D model a simple one, made from where its AR images hang, so the routes of visits can be shown. Needs an <b>Android phone with Chrome</b> (it uses the phone's AR to follow where it is).</p>
     <ol class="steps">
       <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
-      <li>Then, in the order of the AR editor, aim at the <b>middle of each picture</b> and tap <b>Mark</b>. Walk freely between them; Skip any that is not here.</li>
+      <li>Then, in the order of the AR editor, aim at the <b>middle of each picture</b> and tap <b>Mark</b>. Walk freely between them; Skip any that is not here.
+        Pictures on a <b>table</b>, a stand or tilted work too: the angle is taken from the surface the circle is on. If that is not right (glass of a case, a small object), switch <b>Angle: from the phone</b> and hold the phone parallel to the picture, its top toward the picture's top.</li>
       <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
@@ -67,7 +68,7 @@
   <div class="panel bot">
     <div id="hint"></div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
-    <div class="row"><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnAngle">Angle: from the surface</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
   </div>
 </div>
 
@@ -76,7 +77,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom } from './mapped_room.js?v=2026-11-30c';
+import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-11-30d';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -88,6 +89,9 @@ let targets = [], images = new Map(), twinName = '';
 /* ---------- what is measured ---------- */
 // step: 'floor', then 0..n-1 (the pictures), then 'corners'
 let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cornerMode = false;
+// how a picture's angle is found: 'surface' (from the wall or table the circle is on) or 'phone' (the
+// phone is held parallel to the picture, its top toward the picture's top: the phone's own angle)
+let angleMode = 'surface';
 
 async function loadImage(url) {
   return new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
@@ -128,9 +132,9 @@ function drawMarks() {
     const tex = images.get(m.name) ? new THREE.Texture(images.get(m.name)) : null;
     if (tex) { tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace; }
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: tex ? 0xffffff : 0x6fd39b, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
-    p.position.set(...m.pos);
-    p.rotation.y = Math.atan2(m.normal[0], m.normal[1]);
-    p.position.x += m.normal[0] * 0.01; p.position.z += m.normal[1] * 0.01;
+    const f = frameOf(m), N = new THREE.Vector3(...f.n), U = new THREE.Vector3(...f.u);
+    p.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(U.clone().cross(N).normalize(), U, N));
+    p.position.set(...m.pos).addScaledVector(N, 0.01);
     marksGroup.add(p);
   });
   corners.forEach(([x, z], i) => {
@@ -152,6 +156,8 @@ function renderStep() {
   $('btnBack').disabled = step === 'floor';
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnCorners').hidden = cornerMode || floorY === null;
+  $('btnAngle').hidden = typeof step !== 'number' || cornerMode;
+  $('btnAngle').textContent = angleMode === 'phone' ? 'Angle: from the phone' : 'Angle: from the surface';
   if (step === 'floor') {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'The floor';
@@ -165,7 +171,9 @@ function renderStep() {
     $('ovImg').hidden = false;
     $('ovImg').src = db.fileUrl(t.image_path);
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
-    $('ovText').textContent = `Aim the circle at the middle of this picture and tap Mark.${sizeOf(t).real ? '' : ' (No size in the AR editor: drawn 60 cm wide.)'}`;
+    $('ovText').textContent = (angleMode === 'phone'
+      ? 'Hold the phone parallel to the picture, the top of the phone toward its top, the circle on its middle, and tap Mark.'
+      : 'Aim the circle at the middle of this picture (on a wall, a table or a stand) and tap Mark.') + (sizeOf(t).real ? '' : ' (No size in the AR editor: drawn 60 cm wide.)');
   } else {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'All pictures done';
@@ -183,12 +191,19 @@ function onFrame(time, frame) {
       reticle.visible = true;
       const q = pose.transform.orientation, n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
       const vp = frame.getViewerPose(ref), cam = vp ? vp.transform.position : null;
-      lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null };
+      let fwd = null, up = null;
+      if (vp) {   // the phone's own angle: where the camera looks and where the phone's top points
+        const o = vp.transform.orientation, vq = new THREE.Quaternion(o.x, o.y, o.z, o.w);
+        fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(vq); up = new THREE.Vector3(0, 1, 0).applyQuaternion(vq);
+      }
+      lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null,
+        fwd: fwd ? fwd.toArray() : null, up: up ? up.toArray() : null };
     } else { reticle.visible = false; lastHit = null; }
-    const wantWall = typeof step === 'number' && !cornerMode;
-    $('hint').textContent = !lastHit ? (wantWall ? 'Looking for the wall… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
-      : wantWall && Math.abs(lastHit.n[1]) > 0.7 ? 'That is the floor: aim at the picture on the wall.' : '';
-    const can = !!lastHit && (step !== 'done' || cornerMode) && !(wantWall && Math.abs(lastHit.n[1]) > 0.7);
+    const wantPic = typeof step === 'number' && !cornerMode;
+    const onFloor = !!lastHit && floorY !== null && lastHit.n[1] > 0.9 && lastHit.p[1] - floorY < 0.12;
+    $('hint').textContent = !lastHit ? (wantPic ? 'Looking for the surface… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
+      : wantPic && onFloor ? 'The circle is on the floor: aim at the picture (Mark still works for one lying on the floor).' : '';
+    const can = !!lastHit && (step !== 'done' || cornerMode);
     if ($('btnMark').disabled === can) $('btnMark').disabled = !can;
   }
   renderer.render(scene, camera);
@@ -200,13 +215,24 @@ function mark() {
   if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; }
   else if (cornerMode) corners.push([h.p[0], h.p[2]]);
   else if (typeof step === 'number') {
-    // the picture faces out from the wall: the surface's own direction, or else toward where the phone was
-    let nx = h.n[0], nz = h.n[2];
-    if (Math.hypot(nx, nz) < 0.5 && h.cam) { nx = h.cam[0] - h.p[0]; nz = h.cam[2] - h.p[2]; }
-    if (h.cam && nx * (h.cam[0] - h.p[0]) + nz * (h.cam[2] - h.p[2]) < 0) { nx = -nx; nz = -nz; }   // toward the phone
-    const l = Math.hypot(nx, nz) || 1;
+    const toCam = h.cam ? [h.cam[0] - h.p[0], h.cam[1] - h.p[1], h.cam[2] - h.p[2]] : null;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let normal, up;
+    if (angleMode === 'phone' && h.fwd && h.up) {
+      // the phone parallel to the picture: the picture faces the phone, its top as the phone's top
+      normal = h.fwd.map(v => -v);
+      up = h.up;
+    } else {
+      // the surface's own direction, turned toward the phone
+      normal = h.n.slice();
+      if (toCam && dot(normal, toCam) < 0) normal = normal.map(v => -v);
+      if (Math.abs(normal[1]) > 0.9 && toCam) {
+        // lying flat (a table): its top is away from where you stand
+        up = [-toCam[0], 0, -toCam[2]];
+      } else up = [0, 1, 0];   // on a wall or tilted: its top is up
+    }
     const t = targets[step], { w, h: hh } = sizeOf(t);
-    marks[step] = { name: t.name, pos: h.p, normal: [nx / l, nz / l], w, h: hh };
+    marks[step] = { name: t.name, pos: h.p, normal, up, w, h: hh, angle: angleMode };
     step = step + 1 < targets.length ? step + 1 : 'done';
     if (navigator.vibrate) navigator.vibrate(40);
   }
@@ -226,6 +252,7 @@ $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
 $('btnSkip').onclick = () => { if (typeof step !== 'number') return; marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
+$('btnAngle').onclick = () => { angleMode = angleMode === 'phone' ? 'surface' : 'phone'; renderStep(); };
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
 async function start() {

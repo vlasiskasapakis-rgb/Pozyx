@@ -354,6 +354,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     clearRooms();
     clearRoute();
     navGrid = null;
+    exhibitFrames = framesIn(root);
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
@@ -365,6 +366,41 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     limitTextures();
     resetView();
     return result;
+  }
+
+  // Exhibits whose way of facing is known (models from app/map.html: objects with userData.exhibit):
+  // the middle, the direction the image faces (n) and its top (u), in the model's own space. With them a
+  // look's distance and angles put the phone in the right place for any exhibit, also one lying on a
+  // table or tilted, not only an upright painting.
+  let exhibitFrames = new Map();
+  function framesIn(root) {
+    const out = new Map();
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.userData || !o.userData.exhibit || !o.name) return;
+      const e = o.matrixWorld.elements;
+      out.set(imageKey(o.name), {
+        c: new THREE.Vector3(e[12], e[13], e[14]),
+        u: new THREE.Vector3(e[4], e[5], e[6]).normalize(),
+        n: new THREE.Vector3(e[8], e[9], e[10]).normalize(),
+      });
+    });
+    return out;
+  }
+  // the frame in the room's coordinates (after the model's alignment), or null
+  function exhibitFrame(name) {
+    const f = exhibitFrames.get(imageKey(name));
+    if (!f || !model) return null;
+    model.updateMatrixWorld(true);
+    const m = model.matrixWorld, nm = new THREE.Matrix3().getNormalMatrix(m);
+    const c = f.c.clone().applyMatrix4(m), n = f.n.clone().applyMatrix3(nm).normalize(), u = f.u.clone().applyMatrix3(nm).normalize();
+    return { c, n, u, r: u.clone().cross(n).normalize() };   // r: the image's right-hand side
+  }
+  // where the phone was, from a look's distance and angles: h left − / right +, v below − / above +
+  function phoneFrom(f, dist, hDeg, vDeg) {
+    const h = hDeg * Math.PI / 180, v = (vDeg || 0) * Math.PI / 180;
+    const dir = f.n.clone().multiplyScalar(Math.cos(h) * Math.cos(v)).addScaledVector(f.r, Math.sin(h) * Math.cos(v)).addScaledVector(f.u, Math.sin(v));
+    return f.c.clone().addScaledVector(dir.normalize(), dist);
   }
 
   // Objects that share a material are joined into one (in the model's own position), so the
@@ -1065,7 +1101,22 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     return new THREE.Vector3(p.x, d !== null && top.y - d - planFloorY < 0.35 ? top.y - d : planFloorY, p.z);
   }
   // where the visitor stood: on the open side of the poster, about a meter out
-  function standingSpot(box) {
+  function standingSpot(box, frame) {
+    if (frame) {   // known facing: in front of it (for one lying flat: on the side of the image's bottom edge)
+      const f = new THREE.Vector3(frame.n.x, 0, frame.n.z);
+      if (f.length() < 0.3) f.set(-frame.u.x, 0, -frame.u.z);
+      if (f.length() > 1e-3) {
+        f.normalize();
+        const c = frame.c, y = Math.min(Math.max(c.y, planFloorY + 0.8), planFloorY + 2.2);
+        const half = Math.abs(f.x) * box.getSize(new THREE.Vector3()).x / 2 + Math.abs(f.z) * box.getSize(new THREE.Vector3()).z / 2;
+        const o = new THREE.Vector3(c.x, y, c.z).addScaledVector(f, half + 0.05);
+        const hit = firstHit(o, f, 10), room = hit === null ? 10 : hit;
+        if (room > 0.4) {
+          const p = o.addScaledVector(f, Math.max(0.3, Math.min(1.2, room - 0.4)));
+          return { spot: p, poster: c.clone(), face: f, flat: Math.abs(frame.n.y) < 0.35 };
+        }
+      }
+    }
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const flat = Math.min(s.x, s.z) < 0.25 * Math.max(s.x, s.z, 0.01);
     const dirs = flat ? (s.x < s.z ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]])
@@ -1091,7 +1142,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     for (const it of list) {
       const box = partBox(it.name);
       if (!box && !it.pos) { missing.push(it.name); continue; }
-      const est = box ? standingSpot(box) : null;
+      const frame = exhibitFrame(it.name);
+      const est = box ? standingSpot(box, frame) : null;
       // where the visitor stood: measured by Pozyx when there is a recording, otherwise in front of the poster.
       // A Pozyx position is only used when it fits: within 4 m of the poster, with the poster in view
       // (a tag that lost signal or had not settled can report a spot far away)
@@ -1108,7 +1160,11 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       // no (fitting) Pozyx position: the camera's distance and left/right angle put the phone in front of
       // the painting (the painting faces out from its wall; h − from the left, + from the right)
       let cameraSpot = null;
-      if (!pos && est && est.flat && it.dist && it.angleH != null) {   // upright paintings only (not ones lying in a case)
+      if (!pos && est && frame && it.dist && it.angleH != null) {   // any exhibit whose facing is known (mapped)
+        const c = phoneFrom(frame, it.dist, it.angleH, it.angleV), out = c.clone().sub(frame.c), len = out.length();
+        const free = len > 0.06 ? firstHit(frame.c.clone().addScaledVector(out.normalize(), 0.05), out, len - 0.05) : null;
+        if (free === null) cameraSpot = floorAt(c);
+      } else if (!pos && est && est.flat && it.dist && it.angleH != null) {   // upright paintings only (not ones lying in a case)
         const h = it.angleH * Math.PI / 180, v = (it.angleV || 0) * Math.PI / 180;
         const right = new THREE.Vector3(0, 1, 0).cross(est.face).normalize();
         const out = est.face.clone().multiplyScalar(Math.cos(h)).addScaledVector(right, Math.sin(h));
@@ -1119,7 +1175,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       const spot = pos ? floorAt(P(pos.x, pos.y, 0)) : cameraSpot || est.spot;
       const k = navNearest(spot);
       const poster = est ? est.poster : spot.clone().setY(spot.y + 1.5);
-      stops.push({ ...it, poster, k, face: est ? est.face : null, flat: !!(est && est.flat), measured: !!pos, cameraPlaced: !!cameraSpot, rejected, at: pos || cameraSpot || k === null ? floorAt(new THREE.Vector3(spot.x, planFloorY, spot.z)) : navPoint(k) });
+      stops.push({ ...it, poster, k, frame, face: est ? est.face : null, flat: !!(est && est.flat), measured: !!pos, cameraPlaced: !!cameraSpot, rejected, at: pos || cameraSpot || k === null ? floorAt(new THREE.Vector3(spot.x, planFloorY, spot.z)) : navPoint(k) });
     }
     // the walk, stop by stop
     const pts = [], legs = [];
@@ -1254,6 +1310,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   // left/right and up/down angles from the painting's centre (upright paintings on walls), drawn as a
   // small phone at its real height, facing the painting, with a line to it and a dot on the floor
   function lookPhoneSpot(s, lk) {
+    if (s.frame && lk.dist > 0 && lk.h != null) return phoneFrom(s.frame, lk.dist, lk.h, lk.v);
     if (!s.flat || !s.face || !(lk.dist > 0) || lk.h == null) return null;
     const h = lk.h * Math.PI / 180, v = (lk.v || 0) * Math.PI / 180;
     const right = new THREE.Vector3(0, 1, 0).cross(s.face).normalize();
