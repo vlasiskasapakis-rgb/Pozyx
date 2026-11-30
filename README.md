@@ -405,8 +405,10 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
   - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
     placed at each look from the camera's distance and angle.
     No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
-    follows where it is while you aim at the floor, then at the middle of each AR image in the editor's
-    order (optionally the room's corners). From that it builds a simple model without walls: a floor and
+    follows where it is while you aim at the floor, then at each AR image in the editor's order (optionally
+    the room's corners). On Mark the camera picture is searched for that image with the visitor app's
+    recognition (the twin's published file), which gives its exact place and angle (`app/recognize.js`);
+    "Mark by surface" is the fallback (the surface the circle is on). From that it builds a simple model without walls: a floor and
     each picture at its real size, named like the AR image, so routes work as with a full model. The size
     can be typed in at each Mark (or afterwards in "Sizes"); it is saved to the AR editor's "Painting
     sizes" too, so the visitor app's distance uses it. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or

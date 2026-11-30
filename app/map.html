@@ -50,13 +50,14 @@
     <p>Gives a space without a 3D model a simple one, made from where its AR images hang, so the routes of visits can be shown. Needs an <b>Android phone with Chrome</b> (it uses the phone's AR to follow where it is).</p>
     <ol class="steps">
       <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
-      <li>Then, in the order of the AR editor, aim at the <b>middle of each picture</b> and tap <b>Mark</b>. Walk freely between them; Skip any that is not here.
-        Pictures on a <b>table</b>, a stand or tilted work too: the angle is taken from the surface the circle is on. If that is not right (glass of a case, a small object), switch <b>Angle: from the phone</b> and hold the phone parallel to the picture, its top toward the picture's top.</li>
+      <li>Then, in the order of the AR editor, point the camera at <b>each picture</b> and tap <b>Mark</b>: it is recognised (as in the visitor app) and placed with its exact angle, on a wall, a table or tilted. Walk freely between them; Skip any that is not here.
+        If one is not recognised, <b>Mark by surface</b> places it where the circle is: its angle from the surface, or with <b>Angle: from the phone</b> from the phone held parallel to it.</li>
       <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
     <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. Type each picture's real size at Mark (or later under "Sizes"); it is also saved to the AR editor's "Painting sizes". Without a size a picture is drawn 60 cm wide. No walls are drawn.</p>
     <div class="imgs" id="imgs"></div>
+    <p id="recInfo" class="muted small">Loading the recognition…</p>
     <div class="row"><button id="btnStart" class="primary" disabled>Start</button></div>
   </section>
 
@@ -77,7 +78,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
-    <div class="row"><button id="btnAngle">Angle: from the surface</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnSurface" hidden>Mark by surface</button><button id="btnAngle">Angle: from the surface</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
   </div>
 </div>
 
@@ -87,6 +88,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-11-30e';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture } from './recognize.js?v=2026-11-30f';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -101,6 +103,11 @@ let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cor
 // how a picture's angle is found: 'surface' (from the wall or table the circle is on) or 'phone' (the
 // phone is held parallel to the picture, its top toward the picture's top: the phone's own angle)
 let angleMode = 'surface';
+// Recognition: on Mark the camera picture is searched for the picture of this step (as in the visitor
+// app), which gives its exact place and angle. Needs the twin published to phones and "camera-access".
+let recog = null, published = null, recogState = 'loading', camAccess = false, busy = false, surfaceFor = -1;
+const recIndex = (t) => published ? published.target_ids.indexOf(t.id) : -1;
+const canRecognise = (t) => !!recog && camAccess && recIndex(t) >= 0;
 
 async function loadImage(url) {
   return new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
@@ -201,7 +208,10 @@ function renderStep() {
   $('btnBack').disabled = step === 'floor';
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnCorners').hidden = cornerMode || floorY === null;
-  $('btnAngle').hidden = typeof step !== 'number' || cornerMode;
+  const pic = typeof step === 'number' && !cornerMode, byRec = pic && canRecognise(targets[step]) && surfaceFor !== step;
+  $('btnAngle').hidden = !pic || byRec;
+  $('btnSurface').hidden = !pic || !canRecognise(targets[step]);
+  $('btnSurface').textContent = surfaceFor === step ? 'Mark by recognition' : 'Mark by surface';
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
     const t = targets[step];
@@ -223,7 +233,8 @@ function renderStep() {
     const src = thumbs.get(t.name) || db.fileUrl(t.image_path);
     if ($('ovImg').getAttribute('src') !== src) $('ovImg').src = src;
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
-    $('ovText').textContent = (angleMode === 'phone'
+    $('ovText').textContent = byRec ? 'Point the camera at this picture so it fills a good part of the screen, hold still and tap Mark: it is recognised and placed exactly.' + (sizeOf(t).real ? '' : ' Type its size below, or aim the circle at its middle so the size can be measured.')
+      : (!canRecognise(t) && pic ? (recIndex(t) < 0 && published ? '(Not in the published images, so it cannot be recognised: Publish to phone in the AR editor.) ' : !camAccess && recog ? '(This phone does not give the camera picture, so no recognition.) ' : '') : '') + (angleMode === 'phone'
       ? 'Hold the phone parallel to the picture, the top of the phone toward its top, the circle on its middle, and tap Mark.'
       : 'Aim the circle at the middle of this picture (on a wall, a table or a stand) and tap Mark.') + (sizeOf(t).real ? '' : ' Type its size below (otherwise it is drawn 60 cm wide).');
   } else {
@@ -231,12 +242,120 @@ function renderStep() {
     $('ovTitle').textContent = 'All pictures done';
     $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
   }
-  markEnabled = !!lastHit && (step !== 'done' || cornerMode);
+  markEnabled = (!!lastHit || byRec) && (step !== 'done' || cornerMode) && !busy;
   $('btnMark').disabled = !markEnabled;
 }
 
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), Q1 = new THREE.Quaternion();
-let uiAt = -1e9, lastHintText = null, markEnabled = null;
+let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
+
+/* ---------- the camera picture (WebXR "camera-access"), copied small on the graphics chip ---------- */
+const CAM_W = 480;
+let camWanted = null, camGl = null;
+function nextCamera() { return new Promise((resolve) => { camWanted = resolve; }); }
+function grabCamera(frame, ref) {
+  const done = camWanted;
+  camWanted = null;
+  try {
+    const vp = frame.getViewerPose(ref), view = vp && vp.views[0];
+    if (!view || !view.camera || typeof XRWebGLBinding === 'undefined') { done(null); return; }
+    const gl = renderer.getContext(), session = renderer.xr.getSession();
+    const W = CAM_W, H = Math.round(CAM_W * view.camera.height / view.camera.width);
+    if (!camGl || camGl.W !== W || camGl.H !== H || camGl.session !== session) {
+      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }'));
+      gl.linkProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      camGl = { W, H, prog, buf, fbo, session, binding: new XRWebGLBinding(session, gl), pix: new Uint8Array(W * H * 4) };
+    }
+    const camTex = camGl.binding.getCameraImage(view.camera);
+    if (!camTex) { renderer.resetState(); done(null); return; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, camGl.fbo);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(camGl.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, camGl.buf);
+    const loc = gl.getAttribLocation(camGl.prog, 'p');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+    gl.uniform1i(gl.getUniformLocation(camGl.prog, 't'), 0);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, camGl.pix);
+    renderer.resetState();   // three.js takes over the GL state again
+    done({ pix: camGl.pix.slice(), W, H, K: intrinsicsFrom(view.projectionMatrix, W, H), view: Array.from(view.transform.matrix), hit: lastHit });
+  } catch (e) { try { renderer.resetState(); } catch (e2) {} done(null); }
+}
+// the copied rows as a picture; which way up the camera picture comes is learnt on the first success
+let flipOrder = [true, false];
+function pictureOf(shot, flip) {
+  const c = document.createElement('canvas');
+  c.width = shot.W; c.height = shot.H;
+  const ctx = c.getContext('2d'), img = ctx.createImageData(shot.W, shot.H), row = shot.W * 4;
+  for (let y = 0; y < shot.H; y++) img.data.set(shot.pix.subarray((flip ? shot.H - 1 - y : y) * row, (flip ? shot.H - y : y + 1) * row), y * row);
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// Mark by recognition: a few camera pictures are searched for this step's picture
+async function markByRecognition() {
+  const t = targets[step], idx = recIndex(t), at = step;
+  busy = true; markEnabled = null;
+  busyText = 'Looking for the picture… hold still.';
+  let found = null, shot = null;
+  for (let attempt = 0; attempt < 6 && !found; attempt++) {
+    shot = await nextCamera();
+    if (!shot) { busyText = ''; busy = false; camAccess = false; renderStep(); return failRecognition('This phone does not give the camera picture: use Mark by surface.'); }
+    for (const flip of flipOrder) {
+      try { found = await recog.find(pictureOf(shot, flip), shot.K, idx); } catch (e) { found = null; }
+      if (found) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; break; }
+    }
+  }
+  busy = false; busyText = ''; markEnabled = null;
+  if (step !== at) return;
+  if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again, or use Mark by surface.');
+  // its real width: as typed in, or measured from where the circle hit it (when the circle is on it)
+  let widthM = +t.width_m, measured = false;
+  if (!widthM) {
+    const [u, v] = centreOnPicture(found, shot.K), h = shot.hit;
+    const nearAim = Math.abs(u - shot.W / 2) < shot.W * 0.15 && Math.abs(v - shot.H / 2) < shot.H * 0.15;
+    if (h && h.cam && nearAim) {
+      const unit = poseInWorld(found, found.dims[0], shot.view);   // 1 image pixel = 1 m: distance in image pixels
+      const d = Math.hypot(h.p[0] - h.cam[0], h.p[1] - h.cam[1], h.p[2] - h.cam[2]);
+      widthM = found.dims[0] * d / unit.distance;
+      measured = widthM > 0.03 && widthM < 15;
+    }
+    if (!measured) return failRecognition('Recognised, but its size is needed to know how far it is: type the size below, or aim the circle at its middle and tap Mark again.');
+    setSize(t, String(widthM * 100), '');
+  }
+  const pose = poseInWorld(found, widthM, shot.view), { w, h: hh } = sizeOf(t);
+  marks[at] = { name: t.name, pos: pose.pos, normal: pose.normal, up: pose.up, w, h: hh, angle: 'recognised' };
+  step = at + 1 < targets.length ? at + 1 : 'done';
+  if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+  drawMarks();
+  renderStep();
+  flash(`${t.name}: recognised ${pose.distance.toFixed(1)} m away${measured ? `, size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
+}
+// the first recognition builds its graphics programs (a second or two): done once, right after the floor
+let warmed = false;
+async function warmRecognition() {
+  if (warmed || !recog || !camAccess) return;
+  warmed = true;
+  const shot = await nextCamera();
+  if (shot) try { await recog.warm(shot.W, shot.H, shot.K); } catch (e) {}
+}
+let flashTimer = null;
+function flash(text) { busyText = text; lastHintText = null; clearTimeout(flashTimer); flashTimer = setTimeout(() => { busyText = ''; }, 3500); }
+function failRecognition(text) { flash(text); renderStep(); }
 function onFrame(time, frame) {
   if (frame && hitSource) {
     const ref = renderer.xr.getReferenceSpace(), hits = frame.getHitTestResults(hitSource);
@@ -262,18 +381,23 @@ function onFrame(time, frame) {
       const onFloor = !!lastHit && floorY !== null && lastHit.n[1] > 0.9 && lastHit.p[1] - floorY < 0.12;
       const hint = !lastHit ? (wantPic ? 'Looking for the surface… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
         : wantPic && onFloor ? 'The circle is on the floor: aim at the picture (Mark still works for one lying on the floor).' : '';
-      if (hint !== lastHintText) { lastHintText = hint; $('hint').textContent = hint; }
+      const shown = busyText || hint;
+      if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
-    const can = !!lastHit && (step !== 'done' || cornerMode);
+    const byRec = typeof step === 'number' && !cornerMode && canRecognise(targets[step]) && surfaceFor !== step;
+    const can = !busy && (!!lastHit || byRec) && (step !== 'done' || cornerMode);
+    if (camWanted) grabCamera(frame, ref);
     if (can !== markEnabled) { markEnabled = can; $('btnMark').disabled = !can; }
   }
   renderer.render(scene, camera);
 }
 
 function mark() {
+  if (busy) return;
+  if (typeof step === 'number' && !cornerMode && canRecognise(targets[step]) && surfaceFor !== step) { markByRecognition(); return; }
   if (!lastHit) return;
   const h = lastHit;
-  if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; }
+  if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; warmRecognition(); }
   else if (cornerMode) corners.push([h.p[0], h.p[2]]);
   else if (typeof step === 'number') {
     const toCam = h.cam ? [h.cam[0] - h.p[0], h.cam[1] - h.p[1], h.cam[2] - h.p[2]] : null;
@@ -313,6 +437,7 @@ $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
 $('btnSkip').onclick = () => { if (typeof step !== 'number') return; marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
+$('btnSurface').onclick = () => { surfaceFor = surfaceFor === step ? -1 : step; renderStep(); };
 $('btnAngle').onclick = () => { angleMode = angleMode === 'phone' ? 'surface' : 'phone'; renderStep(); };
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
@@ -323,9 +448,11 @@ async function start() {
   }
   let session;
   try {
-    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') } });
+    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('overlay') } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
-  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false;
+  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false; surfaceFor = -1; busy = false; busyText = '';
+  warmed = false;
+  camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
   // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
   // shows it on its own), and the phone has more time left for following where it is
   renderer.xr.setFramebufferScaleFactor(0.7);
@@ -339,6 +466,8 @@ async function start() {
   renderStep();
   renderer.setAnimationLoop(onFrame);
   session.addEventListener('end', () => {
+    if (camWanted) { camWanted(null); camWanted = null; }
+    camGl = null;
     renderer.setAnimationLoop(null);
     hitSource = null;
     $('overlay').hidden = true;
@@ -438,6 +567,21 @@ $('btnSave').onclick = async () => {
   $('btnSave').disabled = false;
 };
 
+/* ---------- recognition (the twin's published images, as the visitor app has them) ---------- */
+async function loadRecognition() {
+  const say = (t, k) => { $('recInfo').textContent = t; $('recInfo').className = 'small ' + (k === 'err' ? 'msg err' : 'muted'); };
+  try {
+    published = (await db.request('ar_published?select=*'))[0] || null;
+    if (!published) { recogState = 'none'; say('Not published yet: in the AR editor tap "Publish to phone" so the pictures can be recognised while mapping (otherwise they are marked by the surface).', 'err'); return; }
+    const res = await fetch(db.fileUrl(published.mind_path));
+    if (!res.ok) throw new Error(res.status);
+    recog = await createRecognizer(await res.arrayBuffer());
+    recogState = 'ready';
+    const missing = targets.filter(t => recIndex(t) < 0).length;
+    say(`Recognition ready: each picture is found by the camera when you tap Mark.${missing ? ` ${missing} added after the last publishing cannot be: Publish to phone again.` : ''}`);
+  } catch (e) { recogState = 'error'; say(`Recognition not available (${e.message}): pictures are marked by the surface.`, 'err'); }
+}
+
 /* ---------- start ---------- */
 (async () => {
   $('back').href = `twin.html?id=${encodeURIComponent(twinId)}#space`;
@@ -455,6 +599,7 @@ $('btnSave').onclick = async () => {
   $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" src="${esc(db.fileUrl(t.image_path))}">${i + 1}. ${esc(t.name)}</figure>`).join('');
   $('intro').hidden = false;
   $('btnStart').disabled = false;
+  loadRecognition();
   // a small copy of each photograph (at most 512 px): for the marks in AR, the thumbnail and the model
   for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => {
     if (!img) return;
@@ -465,6 +610,16 @@ $('btnSave').onclick = async () => {
     try { thumbs.set(t.name, c.toDataURL('image/jpeg', 0.8)); } catch (e) {}
   });
 })();
+// for testing without a phone: the camera picture and the recognition, with a made-up frame
+window.__map_test = {
+  setup(st) { Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; surfaceFor = -1; },
+  get waiting() { return !!camWanted; },
+  grab(frame) { if (camWanted) grabCamera(frame, null); },
+  mark: () => markByRecognition(),
+  get marks() { return marks; }, get step() { return step; }, get hint() { return busyText; },
+  gl: () => renderer.getContext(),
+  get ready() { return !!recog; },
+};
 window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, glbBlob };   // for testing
 </script>
 </body>
