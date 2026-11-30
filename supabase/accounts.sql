@@ -1,0 +1,115 @@
+-- Accounts and Digital Twins (app/). Run this once in Supabase → SQL Editor, AFTER schema.sql.
+-- Running it again is safe.
+--
+-- Every user signs in with email and password (Supabase Auth) and sees only their own twins.
+-- A twin has its own AR images, their content, the published recognition file, an optional 3D model
+-- and the looks recorded by visitors' phones. The older pages (live map, AR editor and app without
+-- ?twin=) keep using the older tables and are not affected.
+--
+-- Who can do what:
+--   the owner (signed in):  everything on their own twins
+--   visitors (not signed in): read a twin's published AR content and add looks to it
+--   nobody else: cannot see or change another user's twins, looks or 3D model
+
+create table if not exists twins (
+  id          uuid primary key default gen_random_uuid(),
+  owner       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name        text not null,
+  description text,
+  created_at  timestamptz not null default now()
+);
+
+-- true when the signed-in user owns this twin (security definer: it can look at twins whatever the
+-- policies of the table that asks)
+create or replace function owns_twin(t uuid) returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from twins where id = t and owner = auth.uid()) $$;
+create or replace function owns_twin_text(t text) returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from twins where id::text = t and owner = auth.uid()) $$;
+create or replace function twin_exists(t uuid) returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from twins where id = t) $$;
+-- The visitor app shows the twin's name without being allowed to list twins
+create or replace function twin_name(t uuid) returns text
+language sql stable security definer set search_path = public as
+$$ select name from twins where id = t $$;
+grant execute on function owns_twin(uuid), owns_twin_text(text), twin_exists(uuid), twin_name(uuid) to anon, authenticated;
+
+-- The same columns as the older tables, plus the twin they belong to
+create table if not exists tw_targets (like ar_targets including all);
+alter table tw_targets add column if not exists twin_id uuid not null references twins (id) on delete cascade;
+create index if not exists tw_targets_twin on tw_targets (twin_id);
+
+create table if not exists tw_overlays (like ar_overlays including all);
+alter table tw_overlays add column if not exists twin_id uuid not null references twins (id) on delete cascade;
+alter table tw_overlays drop constraint if exists tw_overlays_target_fk;
+alter table tw_overlays add constraint tw_overlays_target_fk foreign key (target_id) references tw_targets (id) on delete cascade;
+create index if not exists tw_overlays_twin on tw_overlays (twin_id);
+
+create table if not exists tw_published (
+  twin_id              uuid primary key references twins (id) on delete cascade,
+  id                   text not null default 'current',
+  mind_path            text not null,
+  target_ids           text[] not null,
+  published_at_unix_ms bigint not null
+);
+
+-- Looks: session_id is the visit (one visitor's phone, from opening the app until 2 hours without use)
+create table if not exists tw_looks (like looks including all);
+alter table tw_looks add column if not exists twin_id uuid not null references twins (id) on delete cascade;
+create index if not exists tw_looks_twin on tw_looks (twin_id, start_unix_ms);
+
+-- The optional 3D model of the space (one per twin)
+create table if not exists tw_room (like room_model including defaults including generated);
+alter table tw_room add column if not exists twin_id uuid references twins (id) on delete cascade;
+alter table tw_room alter column twin_id set not null;
+alter table tw_room drop constraint if exists tw_room_pkey;
+alter table tw_room add constraint tw_room_pkey primary key (twin_id);
+
+alter table twins        enable row level security;
+alter table tw_targets   enable row level security;
+alter table tw_overlays  enable row level security;
+alter table tw_published enable row level security;
+alter table tw_looks     enable row level security;
+alter table tw_room      enable row level security;
+
+drop policy if exists "own twins" on twins;
+create policy "own twins" on twins for all to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
+
+do $$
+declare t text;
+begin
+  foreach t in array array['tw_targets', 'tw_overlays', 'tw_published', 'tw_room'] loop
+    execute format('drop policy if exists "owner" on %I', t);
+    execute format('drop policy if exists "visitors read" on %I', t);
+    execute format('create policy "owner" on %I for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id))', t);
+  end loop;
+  -- the visitor app reads the AR content (it is shown to anyone who opens the twin's link anyway)
+  foreach t in array array['tw_targets', 'tw_overlays', 'tw_published'] loop
+    execute format('create policy "visitors read" on %I for select to anon using (true)', t);
+  end loop;
+end $$;
+
+drop policy if exists "owner"       on tw_looks;
+drop policy if exists "visitors add" on tw_looks;
+create policy "owner" on tw_looks for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id));
+create policy "visitors add" on tw_looks for insert to anon with check (twin_exists(twin_id));
+
+-- Files: twins/<twin id>/... in the "ar" bucket (public to read). Only the owner can add, replace or
+-- delete files of a twin.
+drop policy if exists "twin files read"   on storage.objects;
+drop policy if exists "twin files add"    on storage.objects;
+drop policy if exists "twin files update" on storage.objects;
+drop policy if exists "twin files delete" on storage.objects;
+create policy "twin files read" on storage.objects for select to authenticated using (bucket_id = 'ar');
+create policy "twin files add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'ar' and (storage.foldername(name))[1] = 'twins' and owns_twin_text((storage.foldername(name))[2]));
+create policy "twin files update" on storage.objects for update to authenticated
+  using (bucket_id = 'ar' and (storage.foldername(name))[1] = 'twins' and owns_twin_text((storage.foldername(name))[2]))
+  with check (bucket_id = 'ar' and (storage.foldername(name))[1] = 'twins' and owns_twin_text((storage.foldername(name))[2]));
+create policy "twin files delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'ar' and (storage.foldername(name))[1] = 'twins' and owns_twin_text((storage.foldername(name))[2]));
+
+-- Make the API notice the new tables straight away
+notify pgrst, 'reload schema';

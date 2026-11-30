@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Digital Twin</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
+} }
+</script>
+<link rel="stylesheet" href="app.css?v=1">
+<style>
+  :root { --grid: #ebe9e2; }
+  @media (prefers-color-scheme: dark) { :root { --grid: #1d2227; } }
+  main { max-width: 1180px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+  .tabs button { border: 0; border-radius: 10px 10px 0 0; background: none; color: var(--muted); padding: 10px 14px; }
+  .tabs button[aria-selected=true] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+  #editorFrame { width: 100%; height: calc(100vh - 170px); min-height: 520px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  .qr { background: #fff; padding: 12px; border-radius: 12px; width: max-content; }
+  .qr svg { display: block; width: 220px; height: 220px; }
+  code.url { word-break: break-all; background: var(--soft); padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+  .grid3d { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; }
+  @media (max-width: 900px) { .grid3d { grid-template-columns: 1fr; } }
+  .roomview { position: relative; width: 100%; height: 70vh; min-height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
+  .roomview canvas { display: block; }
+  .roomlabel { position: absolute; transform: translate(-50%, -100%); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .planlabel { border-color: #e8812a; color: #b85d10; }
+  .routelabel { border-color: #3567d6; color: #2a52ad; }
+  .routelabel.now { background: #3567d6; color: #fff; }
+  .roomtag { pointer-events: auto; cursor: pointer; transform: translate(-50%, -50%); border-width: 2px; font-weight: 500; }
+  #routeList table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #routeList td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  #routeList td.walk { color: var(--muted); font-size: 12px; }
+  label.chk { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+  .empty { color: var(--muted); padding: 18px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <a href="index.html" class="muted small">← My Digital Twins</a>
+    <span class="spacer"></span>
+    <span id="who" class="muted small"></span>
+  </div>
+  <h1 id="title">Loading…</h1>
+  <p id="pageMsg" class="msg err" hidden></p>
+
+  <div id="page" hidden class="list" style="gap:14px">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="ar" aria-selected="true">AR content</button>
+      <button role="tab" data-tab="app" aria-selected="false">Visitor app</button>
+      <button role="tab" data-tab="visitors" aria-selected="false">Visitor behaviour</button>
+      <button role="tab" data-tab="space" aria-selected="false">3D space</button>
+      <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </div>
+
+    <section data-panel="ar" class="list">
+      <p class="muted small">The images visitors point their phone at, and what appears on them. Publish to send changes to the phones. <a id="editorOwn" target="_blank" rel="noopener">Open in its own tab</a></p>
+      <iframe id="editorFrame" title="AR editor"></iframe>
+    </section>
+
+    <section data-panel="app" class="card" hidden>
+      <h2>Visitor app</h2>
+      <p class="muted">Visitors open this link (or scan the QR code) on their phone, start the camera and point it at the images. Each visitor's phone is a separate visit; what they look at, for how long and from how far is saved to this twin. No sign-in is needed for visitors.</p>
+      <code class="url" id="appUrl"></code>
+      <div class="row"><button id="btnCopy">Copy link</button><a class="btn" id="btnOpenApp" target="_blank" rel="noopener">Open</a><button id="btnQrPng">Download QR code</button></div>
+      <div class="qr" id="qr"></div>
+    </section>
+
+    <section data-panel="visitors" class="list" hidden>
+      <div class="card">
+        <div class="row">
+          <select id="visit" aria-label="Visit" style="width:auto; max-width:100%"></select>
+          <button id="btnCsv">Download CSV</button>
+          <button id="btnJson">Export looks (JSON)</button>
+          <button id="btnRoute3d">Route in 3D</button>
+          <span class="spacer"></span>
+          <button id="btnDelVisit" class="danger">Delete this visit</button>
+        </div>
+        <p id="visitInfo" class="muted small"></p>
+      </div>
+      <div id="anBody" class="card"><div class="empty">Loading…</div></div>
+    </section>
+
+    <section data-panel="space" hidden>
+      <div class="grid3d">
+        <div id="room" class="roomview"></div>
+        <div class="list">
+          <div class="card">
+            <h2>3D model <span class="muted small">(optional)</span></h2>
+            <p id="roomInfo" class="muted small">Loading…</p>
+            <p class="muted small">A GLB of the space in meters, or the folder with an FBX and its textures. Name the painting materials or textures like the AR images, so routes can find them.</p>
+            <div class="row">
+              <button id="btnGlb">Upload GLB</button>
+              <button id="btnFbx">Upload FBX folder</button>
+              <button id="btnNoModel" class="danger" hidden>Remove</button>
+            </div>
+            <input type="file" id="glbFile" accept=".glb,.gltf" hidden>
+            <input type="file" id="fbxDir" webkitdirectory multiple hidden>
+          </div>
+          <div class="card">
+            <h2>Route of a visit</h2>
+            <p class="muted small">Where the visitor went, rebuilt from the images they looked at; the phone is placed from the camera's distance and angle.</p>
+            <select id="routeVisit" aria-label="Visit"></select>
+            <div class="row"><button id="routeShow" class="primary">Show route</button><button id="routePlay" disabled>▶ Play</button><button id="routeHide" disabled>Hide</button></div>
+            <label class="chk"><input type="checkbox" id="routePhones" checked> Phone at each look</label>
+            <label class="chk"><input type="checkbox" id="routeLabelsOn" checked> Labels</label>
+            <p id="routeInfo" class="muted small"></p>
+            <div id="routeList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="settings" class="card" hidden>
+      <h2>Settings</h2>
+      <label class="f">Name <input type="text" id="twName"></label>
+      <div class="row"><button id="btnRename" class="primary">Save name</button><span id="setMsg" class="msg"></span></div>
+      <hr style="border:0; border-top:1px solid var(--border); width:100%">
+      <p class="muted small">Deleting removes this twin with its images, content, 3D model and every recorded look. It cannot be undone.</p>
+      <div class="row"><button id="btnDelete" class="danger">Delete this Digital Twin</button></div>
+    </section>
+  </div>
+</main>
+<script src="../pozyx_db.js?v=2026-11-30a"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module">
+const V = '2026-11-30a';
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb, auth = db.auth;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const twinId = new URLSearchParams(location.search).get('id') || '';
+let twin = null, visits = [], looksCache = null;
+
+function fail(text) { $('pageMsg').textContent = text; $('pageMsg').hidden = false; $('title').textContent = 'Digital Twin'; }
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const safeName = (v) => String(v).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'twin';
+
+/* ---------- tabs ---------- */
+let tab = '';
+function setTab(t) {
+  if (t === tab) return;
+  tab = t;
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== t; });
+  history.replaceState(null, '', `?id=${encodeURIComponent(twinId)}#${t}`);
+  if (t === 'ar' && !$('editorFrame').src) $('editorFrame').src = editorUrl();
+  if (t === 'visitors') { loadVisits().then(runAnalysis); }
+  if (t === 'space') openSpace();
+  if (room) { if (t === 'space') room.show(); else room.hide(); }
+}
+document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+const editorUrl = () => `../ar_editor.html?twin=${encodeURIComponent(twinId)}`;
+const appUrl = () => new URL(`../ar_viewer.html?twin=${encodeURIComponent(twinId)}`, location.href).href;
+
+/* ---------- visitor app link and QR ---------- */
+function renderApp() {
+  const url = appUrl();
+  $('appUrl').textContent = url;
+  $('btnOpenApp').href = url;
+  if (window.qrcode) {
+    const q = window.qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    $('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  } else $('qr').innerHTML = '<p class="muted small" style="color:#333">QR code not available offline.</p>';
+}
+$('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(appUrl()); $('btnCopy').textContent = 'Copied'; setTimeout(() => { $('btnCopy').textContent = 'Copy link'; }, 1500); } catch (e) {} };
+$('btnQrPng').onclick = () => {
+  const svg = $('qr').querySelector('svg');
+  if (!svg) return;
+  const img = new Image(), c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  img.onload = () => {
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1024, 1024);
+    ctx.drawImage(img, 0, 0, 1024, 1024);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = safeName(twin.name) + '_QR.png';
+    a.click();
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+};
+
+/* ---------- visits and looks ---------- */
+async function allLooks() {
+  if (looksCache) return looksCache;
+  const rows = [];
+  for (let off = 0; ; off += 1000) {
+    const page = await db.request(`looks?select=*&order=start_unix_ms.asc&limit=1000&offset=${off}`);
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return (looksCache = rows);
+}
+const visitName = (v) => `${new Date(v.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${v.count} look${v.count === 1 ? '' : 's'}`;
+async function loadVisits() {
+  const rows = await allLooks();
+  const by = new Map();
+  for (const r of rows) {
+    const id = r.session_id || '';
+    const v = by.get(id) || { id, name: r.session_name || '', start: +r.start_unix_ms, end: +r.end_unix_ms, count: 0 };
+    v.count++; v.end = Math.max(v.end, +r.end_unix_ms);
+    by.set(id, v);
+  }
+  visits = [...by.values()].sort((a, b) => b.start - a.start);
+  const keep = $('visit').value, keepR = $('routeVisit').value;
+  const opts = visits.map(v => `<option value="${esc(v.id)}">${esc(visitName(v))}</option>`).join('');
+  $('visit').innerHTML = `<option value="*">All visits (${visits.length})</option>` + opts;
+  $('routeVisit').innerHTML = opts || '<option value="">No visits yet</option>';
+  if (keep && [...$('visit').options].some(o => o.value === keep)) $('visit').value = keep;
+  if (keepR && [...$('routeVisit').options].some(o => o.value === keepR)) $('routeVisit').value = keepR;
+  return visits;
+}
+const looksOf = async (vid) => (await allLooks()).filter(r => vid === '*' || (r.session_id || '') === vid);
+
+let anMod = null, anResult = null, anRun = 0;
+async function runAnalysis() {
+  const run = ++anRun, vid = $('visit').value || '*';
+  $('anBody').innerHTML = '<div class="empty">Loading the looks…</div>';
+  try {
+    anMod = anMod || await import('../analysis.js?v=' + V);
+    const rows = await looksOf(vid);
+    let totalPaintings = null;
+    try { totalPaintings = (await db.request('ar_published?select=target_ids'))[0]?.target_ids?.length ?? null; } catch (e) {}
+    if (run !== anRun) return;
+    anResult = anMod.analyzeLooks(rows, { totalPaintings });
+    if (anResult.empty) { $('anBody').innerHTML = `<div class="empty">No looks yet. Share the visitor app (tab "Visitor app") and they appear here.</div>`; return; }
+    anMod.renderAnalysis($('anBody'), anResult);
+    $('visitInfo').textContent = vid === '*' ? `${visits.length} visit${visits.length === 1 ? '' : 's'}: a visit is one phone, from opening the app until 2 hours without use.` : '';
+  } catch (e) {
+    if (run === anRun) $('anBody').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`;
+  }
+  $('btnDelVisit').disabled = $('visit').value === '*';
+}
+$('visit').onchange = runAnalysis;
+$('btnCsv').onclick = () => {
+  if (!anMod || !anResult || anResult.empty) return;
+  download(`${safeName(twin.name)}_${$('visit').value === '*' ? 'all' : 'visit'}_paintings.csv`, anMod.analysisCsv(anResult), 'text/csv');
+};
+const isoLocal = (ms) => { const d = new Date(ms), p = (n, w = 2) => String(n).padStart(w, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`; };
+$('btnJson').onclick = async () => {
+  const vid = $('visit').value || '*', rows = await looksOf(vid);
+  const num = (v) => v == null || !Number.isFinite(+v) ? -1 : +v;
+  const out = {
+    format: 'pozyx-looks', version: 1, exportedAtUnixMs: Date.now(),
+    twin: { id: twinId, name: twin.name },
+    session: { id: vid === '*' ? '' : vid, name: vid === '*' ? 'All visits' : visitName(visits.find(v => v.id === vid) || { start: 0, count: rows.length }) },
+    angles: 'viewAngleHDeg: negative = phone to the left of the painting, positive = to the right (as you face it); viewAngleVDeg: positive = phone above the painting centre, negative = below; viewAngleDeg: total angle off straight on',
+    looks: rows.map(r => ({
+      visit: r.session_id || '', image: r.target_name || '', imageId: r.target_id || '', mode: r.mode || 'generic',
+      startUnixMs: +r.start_unix_ms, endUnixMs: +r.end_unix_ms, start: isoLocal(+r.start_unix_ms),
+      duration: Math.round(+r.end_unix_ms - +r.start_unix_ms) / 1000,
+      distanceAvgM: num(r.distance_avg_m), distanceMinM: num(r.distance_min_m), distanceMaxM: num(r.distance_max_m),
+      viewAngleDeg: num(r.view_angle_deg),
+      hasViewAngles: r.view_angle_h_deg != null, viewAngleHDeg: r.view_angle_h_deg != null ? +r.view_angle_h_deg : 0, viewAngleVDeg: r.view_angle_v_deg != null ? +r.view_angle_v_deg : 0,
+      path: Array.isArray(r.path) ? r.path.map(q => ({ t: q.t / 1000, distanceM: q.d, angleHDeg: q.h, angleVDeg: q.v })) : [],
+    })),
+  };
+  download(`${safeName(twin.name)}_${vid === '*' ? 'all' : 'visit'}_looks.json`, JSON.stringify(out, null, 1), 'application/json');
+};
+$('btnDelVisit').onclick = async () => {
+  const vid = $('visit').value;
+  if (vid === '*' || !confirm('Delete every look of this visit? This cannot be undone.')) return;
+  try {
+    await db.request(vid ? `looks?session_id=eq.${encodeURIComponent(vid)}` : 'looks?session_id=is.null', { method: 'DELETE', prefer: 'return=minimal' });
+    looksCache = null;
+    $('visit').value = '*';
+    await loadVisits();
+    runAnalysis();
+  } catch (e) { alert('Could not delete: ' + e.message); }
+};
+$('btnRoute3d').onclick = () => {
+  const vid = $('visit').value;
+  setTab('space');
+  if (vid && vid !== '*') $('routeVisit').value = vid;
+  whenModel(() => showRoute());
+};
+
+/* ---------- 3D space (room_view.js) ---------- */
+let room = null, roomCfg = null, roomLoading = null, spaceOpened = false;
+const roomInfo = (t, err) => { $('roomInfo').textContent = t; $('roomInfo').className = 'small ' + (err ? 'msg err' : 'muted'); };
+const alignOf = (c) => ({ ox: c.offset_x || 0, oy: c.offset_y || 0, oz: c.offset_z || 0, rot: c.rotation_deg || 0, scale: c.scale || 1 });
+const roomState = () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null });
+async function openSpace() {
+  if (spaceOpened) return;
+  spaceOpened = true;
+  loadVisits().catch(() => {});
+  try {
+    const { createRoomView } = await import('../room_view.js?v=' + V);
+    room = createRoomView($('room'), roomState, 'balanced');
+    if (tab === 'space') room.show();
+  } catch (e) { roomInfo(`Could not start the 3D view: ${e.message}`, true); return; }
+  roomLoading = loadRoomConfig();
+}
+function whenModel(fn) { (roomLoading || Promise.resolve()).then(fn); }
+async function loadRoomConfig() {
+  try { roomCfg = (await db.request('room_model?select=*'))[0] || null; }
+  catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
+  $('btnNoModel').hidden = !(roomCfg && roomCfg.model_path);
+  if (!roomCfg || !roomCfg.model_path) { room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
+  room.setAlign(alignOf(roomCfg));
+  roomInfo(`Loading ${roomCfg.model_name}…`);
+  try {
+    const isFbx = roomCfg.model_type === 'fbx';
+    const files = {};
+    for (const [name, path] of Object.entries(roomCfg.model_files || {})) if (name !== ':parts') files[name] = db.fileUrl(path);
+    const parts = ((roomCfg.model_files || {})[':parts'] || []).map(p => db.fileUrl(p));
+    const res = await room.loadModel(db.fileUrl(roomCfg.model_path), (p) => roomInfo(`Loading ${roomCfg.model_name}… ${Math.round(p * 100)}%`),
+      isFbx ? { type: 'fbx', files, parts, zUp: roomCfg.z_up } : { parts });
+    if (isFbx && roomCfg.z_up == null && res && res.zUp != null) { roomCfg.z_up = res.zUp; db.upsert('room_model', [roomCfg], 'id').catch(() => {}); }
+    room.resetView();
+    roomInfo(`Model: ${roomCfg.model_name}${isFbx ? ` with ${Object.keys(files).length} texture files` : ''}.`);
+  } catch (e) { roomInfo(`Could not load the model: ${e.message}`, true); }
+}
+// Supabase's free plan takes files up to 50 MB: bigger ones are compressed, then sent in pieces
+const MAX_FILE = 50 * 1024 * 1024, PIECE = 45 * 1024 * 1024;
+async function packModel(file) {
+  if (file.size <= MAX_FILE * 0.95) return { blob: file, ext: '' };
+  roomInfo(`Compressing ${file.name} (${(file.size / 1e6).toFixed(0)} MB)…`);
+  const blob = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  return blob.size < file.size * 0.9 ? { blob, ext: '.gz' } : { blob: file, ext: '' };
+}
+async function uploadModelFile(path, packed, label) {
+  const type = packed.ext ? 'application/gzip' : 'application/octet-stream';
+  if (packed.blob.size <= MAX_FILE) { await db.uploadFile(path, packed.blob, type); return null; }
+  const count = Math.ceil(packed.blob.size / PIECE), parts = [];
+  for (let i = 0; i < count; i++) {
+    roomInfo(`Uploading ${label} in ${count} pieces… piece ${i + 1} of ${count}`);
+    const part = `${path}.part${i + 1}`;
+    await db.uploadFile(part, packed.blob.slice(i * PIECE, (i + 1) * PIECE), 'application/octet-stream');
+    parts.push(part);
+  }
+  return parts;
+}
+const roomFiles = () => roomCfg ? [roomCfg.model_path, ...Object.values(roomCfg.model_files || {}).flat()].filter(Boolean) : [];
+const safeFile = (n) => n.replace(/[^A-Za-z0-9._-]+/g, '_');
+async function saveModel(cfg) {
+  const old = roomFiles();
+  roomCfg = { offset_x: 0, offset_y: 0, offset_z: 0, rotation_deg: 0, scale: 1, id: 'current', z_up: null, ...cfg, updated_at_unix_ms: Date.now() };
+  await db.upsert('room_model', [roomCfg], 'id');
+  db.removeFiles(old.filter(p => !roomFiles().includes(p))).catch(() => {});
+  roomLoading = loadRoomConfig();
+  await roomLoading;
+}
+$('btnGlb').onclick = () => $('glbFile').click();
+$('btnFbx').onclick = () => $('fbxDir').click();
+$('glbFile').onchange = async () => {
+  const file = $('glbFile').files[0];
+  $('glbFile').value = '';
+  if (!file) return;
+  try {
+    roomInfo(`Uploading ${file.name} (${(file.size / 1e6).toFixed(1)} MB)…`);
+    const packed = await packModel(file);
+    const path = `room/${Date.now().toString(36)}_${safeFile(file.name)}${packed.ext}`;
+    const parts = await uploadModelFile(path, packed, file.name);
+    await saveModel({ model_path: path, model_name: file.name, model_type: 'glb', model_files: parts ? { ':parts': parts } : null });
+  } catch (e) { roomInfo(`Could not upload: ${e.message}`, true); }
+};
+const IMAGE_FILE = /\.(jpe?g|png|tga|bmp|gif|webp)$/i;
+$('fbxDir').onchange = async () => {
+  const all = [...$('fbxDir').files];
+  $('fbxDir').value = '';
+  const fbx = all.find(f => /\.fbx$/i.test(f.name));
+  if (!fbx) { roomInfo('No .fbx file in that folder. Pick the folder that holds the FBX and its textures.', true); return; }
+  const textures = all.filter(f => IMAGE_FILE.test(f.name) && f.size <= MAX_FILE);
+  const stamp = Date.now().toString(36), files = {};
+  let done = 0, failed = 0;
+  try {
+    const packed = await packModel(fbx);
+    const fbxPath = `room/${stamp}/${safeFile(fbx.name)}${packed.ext}`;
+    roomInfo(`Uploading ${fbx.name} and ${textures.length} textures…`);
+    const parts = await uploadModelFile(fbxPath, packed, fbx.name);
+    if (parts) files[':parts'] = parts;
+    const queue = [...textures];
+    const worker = async () => {
+      while (queue.length) {
+        const f = queue.shift(), path = `room/${stamp}/textures/${safeFile(f.name)}`;
+        try { await db.uploadFile(path, f, f.type || 'application/octet-stream'); files[f.name.toLowerCase()] = path; } catch (e) { failed++; }
+        done++;
+        roomInfo(`Uploading textures… ${done} of ${textures.length}${failed ? ` (${failed} failed)` : ''}`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    await saveModel({ model_path: fbxPath, model_name: fbx.name, model_type: 'fbx', model_files: files });
+    if (failed) roomInfo(`${$('roomInfo').textContent} ${failed} textures could not be uploaded: upload the folder again.`, true);
+  } catch (e) { roomInfo(`Could not upload: ${e.message}`, true); }
+};
+$('btnNoModel').onclick = async () => {
+  if (!roomCfg || !confirm('Remove the 3D model of this twin?')) return;
+  const old = roomFiles();
+  try {
+    await db.request('room_model', { method: 'DELETE', prefer: 'return=minimal' });
+    db.removeFiles(old).catch(() => {});
+    roomCfg = null;
+    if (room) { room.clearRoute(); room.removeModel(); room.resetView(); }
+    $('btnNoModel').hidden = true;
+    roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.');
+  } catch (e) { roomInfo(`Could not remove: ${e.message}`, true); }
+};
+
+/* ---------- route of a visit ---------- */
+function sideText(h, v) {
+  const lr = Math.abs(h) < 5 ? 'straight on' : `${Math.round(Math.abs(h))}° from the ${h < 0 ? 'left' : 'right'}`;
+  return lr + (v != null && Math.abs(v) >= 5 ? ` · ${Math.round(Math.abs(v))}° ${v > 0 ? 'above' : 'below'}` : '');
+}
+// Looks in time order; the same image looked at again within 15 s is one stop; glances under 1 s are left out
+function routeStopsFrom(rows) {
+  const stops = [];
+  for (const r of rows) {
+    const a = +r.start_unix_ms, b = +r.end_unix_ms, name = r.target_name || '';
+    if (!name || !(b > a)) continue;
+    const d = r.distance_avg_m != null ? { avg: +r.distance_avg_m, min: +r.distance_min_m, max: +r.distance_max_m, w: (b - a) / 1000,
+      path: Array.isArray(r.path) && r.path.length >= 2 ? r.path : null,
+      h: r.view_angle_h_deg != null ? +r.view_angle_h_deg : null, v: r.view_angle_v_deg != null ? +r.view_angle_v_deg : null } : null;
+    const last = stops[stops.length - 1];
+    if (last && last.name === name && a - last.end < 15000) { last.end = Math.max(last.end, b); last.seconds += (b - a) / 1000; if (d) last.dists.push(d); continue; }
+    stops.push({ name, start: a, end: b, seconds: (b - a) / 1000, dists: d ? [d] : [] });
+  }
+  return stops.filter(x => x.seconds >= 1);
+}
+const hms = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+async function showRoute() {
+  if (!room || !room.hasModel) { $('routeInfo').textContent = 'Upload a 3D model first: the route is drawn in it.'; return; }
+  const vid = $('routeVisit').value;
+  if (!visits.length) { $('routeInfo').textContent = 'No visits yet.'; return; }
+  const stops = routeStopsFrom(await looksOf(vid));
+  if (!stops.length) { $('routeInfo').textContent = 'No looks in this visit (looks under a second are left out).'; $('routeList').innerHTML = ''; return; }
+  for (const x of stops) {
+    const tw = x.dists.reduce((t, d) => t + d.w, 0), wa = x.dists.filter(d => d.h != null), aw = wa.reduce((t, d) => t + d.w, 0);
+    x.dist = tw ? { avg: x.dists.reduce((t, d) => t + d.avg * d.w, 0) / tw, min: Math.min(...x.dists.map(d => d.min)), max: Math.max(...x.dists.map(d => d.max)),
+      h: aw ? wa.reduce((t, d) => t + d.h * d.w, 0) / aw : null, v: aw ? wa.reduce((t, d) => t + (d.v || 0) * d.w, 0) / aw : null } : null;
+  }
+  const items = stops.map(x => ({ name: x.name, seconds: x.seconds, dist: x.dist ? x.dist.avg : null, distRange: x.dist ? [x.dist.min, x.dist.max] : null,
+    looks: x.dists.filter(d => d.h != null).map(d => ({ dist: d.avg, h: d.h, v: d.v, path: d.path })),
+    angleH: x.dist ? x.dist.h : null, angleV: x.dist ? x.dist.v : null, label: hms(x.start) }));
+  const res = await room.showRoute(items, (m) => { $('routeInfo').textContent = m; });
+  if (!res) return;
+  room.setLookPhones($('routePhones').checked);
+  room.setRouteLabels($('routeLabelsOn').checked);
+  $('routePlay').disabled = $('routeHide').disabled = !res.stops.length;
+  $('routePlay').textContent = '▶ Play';
+  const mins = (stops[stops.length - 1].end - stops[0].start) / 60000;
+  $('routeInfo').textContent = res.stops.length
+    ? `${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, about ${res.total.toFixed(0)} m of walking in ${mins < 1 ? '<1' : Math.round(mins)} min.` +
+      (res.missing.length ? ` Not found in the model: ${[...new Set(res.missing)].join(', ')}.` : '') +
+      (res.lookPhones ? ` ${res.lookPhones} look${res.lookPhones === 1 ? '' : 's'} shown as a phone where the camera put it.` : '')
+    : `None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`;
+  $('routeList').innerHTML = res.stops.length ? '<table>' + res.stops.map((x, i) =>
+    `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b><br><span class="muted">${esc(x.label)} · looked ${Math.round(x.seconds)} s${x.dist ? ` · ${x.dist.toFixed(1)} m away${x.angleH != null ? `, ${sideText(x.angleH, x.angleV)}` : ''}` : ''}${x.sameSpotAs ? ` · same spot as ${esc(x.sameSpotAs)}` : ''}</span></td>` +
+    `<td class="walk">${i < res.stops.length - 1 ? `→ ≈ ${x.walk.toFixed(1)} m` : 'end'}</td></tr>`).join('') + '</table>' : '';
+}
+$('routeShow').onclick = () => whenModel(showRoute);
+$('routePlay').onclick = () => {
+  if (!room) return;
+  room.onRouteEnd = () => { $('routePlay').textContent = '▶ Play'; };
+  $('routePlay').textContent = room.playRoute(!room.routePlaying) ? '■ Stop' : '▶ Play';
+};
+$('routeHide').onclick = () => { if (!room) return; room.clearRoute(); $('routeList').innerHTML = ''; $('routeInfo').textContent = ''; $('routePlay').disabled = $('routeHide').disabled = true; $('routePlay').textContent = '▶ Play'; };
+$('routePhones').onchange = () => room && room.setLookPhones($('routePhones').checked);
+$('routeLabelsOn').onchange = () => room && room.setRouteLabels($('routeLabelsOn').checked);
+
+/* ---------- settings ---------- */
+$('btnRename').onclick = async () => {
+  const name = $('twName').value.trim();
+  if (!name) return;
+  try {
+    await db.request(`twins?id=eq.${encodeURIComponent(twinId)}`, { method: 'PATCH', body: { name }, prefer: 'return=minimal' });
+    twin.name = name; $('title').textContent = name; document.title = name;
+    $('setMsg').textContent = 'Saved.'; $('setMsg').className = 'msg ok';
+  } catch (e) { $('setMsg').textContent = e.message; $('setMsg').className = 'msg err'; }
+};
+$('btnDelete').onclick = async () => {
+  if (prompt(`To delete "${twin.name}" and everything in it, write its name:`) !== twin.name) return;
+  try {
+    // its files first (the rows that name them go with the twin)
+    const t = await db.request('ar_targets?select=image_path').catch(() => []);
+    const o = await db.request('ar_overlays?select=asset_path').catch(() => []);
+    const p = await db.request('ar_published?select=mind_path').catch(() => []);
+    const paths = [...t.map(x => x.image_path), ...o.map(x => x.asset_path), ...p.map(x => x.mind_path), ...roomFiles()].filter(Boolean);
+    if (!roomCfg) { try { const r = (await db.request('room_model?select=*'))[0]; if (r) paths.push(r.model_path, ...Object.values(r.model_files || {}).flat()); } catch (e) {} }
+    for (let i = 0; i < paths.length; i += 200) await db.removeFiles(paths.filter(Boolean).slice(i, i + 200));
+    await db.request(`twins?id=eq.${encodeURIComponent(twinId)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    location.href = 'index.html';
+  } catch (e) { alert('Could not delete: ' + e.message); }
+};
+
+/* ---------- start ---------- */
+(async () => {
+  if (!db.configured()) { fail('No database set in pozyx_db.js.'); return; }
+  if (!auth.user) { location.href = 'index.html'; return; }
+  $('who').textContent = auth.user.email || '';
+  db.setTwin(twinId);
+  try { twin = (await db.request(`twins?select=*&id=eq.${encodeURIComponent(twinId)}`))[0] || null; }
+  catch (e) { fail(`Could not load: ${e.message}`); return; }
+  if (!twin) { fail('This Digital Twin does not exist or is not yours.'); return; }
+  $('title').textContent = twin.name;
+  document.title = twin.name;
+  $('twName').value = twin.name;
+  $('editorOwn').href = editorUrl();
+  $('page').hidden = false;
+  renderApp();
+  const start = location.hash.slice(1);
+  setTab(['ar', 'app', 'visitors', 'space', 'settings'].includes(start) ? start : 'ar');
+})();
+</script>
+</body>
+</html>

@@ -14,6 +14,7 @@ other apps.
 | `unity/PozyxReplay.cs` | Unity script: replays an exported session and turns looked-at images green (see `unity/README.md`). |
 | `room_view.js` | The live map's Room view: the real space as a 3D model with the visitor as a figure. |
 | `ar_scene.js` | Shared code that builds the AR overlays (used by the editor preview and the viewer). |
+| `app/` | Digital Twins with accounts: each user signs in with email and sees only their own twins (AR images, visitor app, visitor behaviour, optional 3D model). See "Digital Twins (accounts)". |
 
 ## 1. Arduino sketch
 
@@ -387,6 +388,36 @@ arrow the other way (**Turns the other way**, saved with the setup).
 Exports include `xAxisHeading`, `compassReversed` and `orientation`; Unity
 uses them (see `unity/README.md`).
 Indoor compasses can be off by 10-30° near metal and electronics.
+
+## Digital Twins (accounts)
+
+`app/index.html` (on GitHub Pages: `https://<user>.github.io/Pozyx/app/`) is the version for several
+users, without Pozyx: positions come only from the AR camera (distance and angle to each painting).
+
+- **Sign in with email and password.** Each user sees only the Digital Twins they made; the database
+  enforces it (row-level security), not just the page.
+- **A Digital Twin** is a space with its own AR images and content. Its page has:
+  - **AR content**: the AR editor, inside the twin (`ar_editor.html?twin=<id>`).
+  - **Visitor app**: the link and a QR code for visitors' phones (`ar_viewer.html?twin=<id>`). Visitors
+    need no account. Each phone is a *visit*, from opening the app until 2 hours without use. The live
+    map, sessions and phone direction (Pozyx) are not used.
+  - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit.
+  - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
+    placed at each look from the camera's distance and angle.
+  - **Settings**: rename or delete the twin.
+- **Bring in the existing data** (on the twins list) copies the first version's AR images, content,
+  published file, looks and 3D model into a new twin. The older pages keep working on their own data.
+
+**Set up once in Supabase:**
+
+1. SQL Editor: run `supabase/accounts.sql` (after `schema.sql`). It adds the tables `twins`, `tw_targets`,
+   `tw_overlays`, `tw_published`, `tw_looks`, `tw_room`, their access rules, and the rules for the files
+   under `twins/<twin id>/` in the `ar` bucket.
+2. Authentication → Sign In / Providers → Email: on. Either turn **Confirm email** off (accounts work
+   right away), or keep it on: Supabase's built-in email sends only a few emails an hour, which is fine for
+   a handful of users (for more, add your own SMTP under Authentication → Emails).
+3. Authentication → URL Configuration: **Site URL** `https://<user>.github.io/Pozyx/app/` and the same
+   under **Redirect URLs**, so the confirmation and password emails come back to the app.
 
 ## Syncing tips
 

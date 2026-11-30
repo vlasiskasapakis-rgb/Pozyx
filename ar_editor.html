@@ -133,7 +133,7 @@
   <button id="btnPublish">Publish to phone</button>
   <span id="pubState" class="chip">–</span>
   <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes</button>
-  <a class="btn" href="ar_viewer.html" target="_blank">Open AR viewer</a>
+  <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer</a>
   <div id="status" class="status">Loading…</div>
 </header>
 
@@ -199,7 +199,7 @@
 <input type="file" id="fileAudio" accept="audio/*" hidden>
 <input type="file" id="fileVideo" accept="video/mp4,video/webm,video/*" hidden>
 
-<script src="pozyx_db.js"></script>
+<script src="pozyx_db.js?v=2026-11-30a"></script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -207,6 +207,12 @@ import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCan
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
+// ?twin=<id>: the images and content of one Digital Twin (app/), for its signed-in owner
+const TWIN = new URLSearchParams(location.search).get('twin') || '';
+if (TWIN && db) {
+  db.setTwin(TWIN);
+  $('viewerLink').href = 'ar_viewer.html?twin=' + encodeURIComponent(TWIN);
+}
 const fileUrl = (p) => db.fileUrl(p);
 const MINDAR = 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
 
@@ -314,6 +320,7 @@ $('sizesRows').addEventListener('keydown', (e) => {
 /* ---------- loading ---------- */
 async function loadAll() {
   if (!db || !db.configured()) { setStatus('No database set in pozyx_db.js.', true); return; }
+  if (TWIN && !db.auth.user) { setStatus('Sign in first: open app/index.html (Digital Twins) and pick this twin.', true); return; }
   try {
     targets = await db.request('ar_targets?select=*&order=created_at_unix_ms.asc');
     const ovs = await db.request('ar_overlays?select=*');

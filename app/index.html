@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Digital Twins</title>
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Digital Twins</h1>
+    <span class="spacer"></span>
+    <span id="who" class="muted small"></span>
+    <button id="btnOut" hidden>Sign out</button>
+  </div>
+
+  <!-- signed out -->
+  <section id="signedOut" class="card" hidden>
+    <p class="muted">A Digital Twin is a space (a room, an exhibition) with its own AR images and content. Visitors open its link on their phone; you see what they looked at, for how long and from where. A 3D model of the space is optional.</p>
+    <div class="seg" role="group" aria-label="Account">
+      <button data-tab="in" aria-pressed="true">Sign in</button>
+      <button data-tab="up" aria-pressed="false">Create account</button>
+    </div>
+    <form id="authForm" class="list" style="max-width:380px">
+      <label class="f">Email <input type="email" id="email" autocomplete="email" required></label>
+      <label class="f" id="pwField">Password <input type="password" id="password" autocomplete="current-password" minlength="6" required></label>
+      <div class="row"><button class="primary" id="btnAuth" type="submit">Sign in</button><button type="button" class="link" id="btnForgot">Forgot the password?</button></div>
+      <p id="authMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- new password after the link in the email -->
+  <section id="newPw" class="card" hidden>
+    <h2>Choose a new password</h2>
+    <form id="pwForm" class="list" style="max-width:380px">
+      <label class="f">New password <input type="password" id="pw1" autocomplete="new-password" minlength="6" required></label>
+      <div class="row"><button class="primary" type="submit">Save</button></div>
+      <p id="pwMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- signed in -->
+  <section id="signedIn" hidden class="list" style="gap:16px">
+    <form id="newForm" class="card">
+      <h2>New Digital Twin</h2>
+      <div class="row"><input type="text" id="newName" placeholder="Name, e.g. Tériade Museum – Room 2" required style="flex:1; min-width:200px"><button class="primary" type="submit">Create</button></div>
+      <p id="newMsg" class="msg"></p>
+    </form>
+    <div class="card">
+      <h2>My Digital Twins</h2>
+      <div id="list" class="list"><p class="muted">Loading…</p></div>
+    </div>
+    <details class="card" id="importCard">
+      <summary><b>Bring in the existing data</b> <span class="muted small">(the AR images, content, looks and 3D model of the first version)</span></summary>
+      <p class="muted small">Copies everything from the older pages (AR editor, AR app and live map without a twin) into a new Digital Twin of yours. The older pages keep working as they are; the copy is independent. Pozyx recordings are not copied.</p>
+      <div class="row"><input type="text" id="impName" value="Tériade Museum" style="flex:1; min-width:200px"><button id="btnImport">Copy into a new twin</button></div>
+      <p id="impMsg" class="msg"></p>
+    </details>
+  </section>
+  <p id="cfgMsg" class="msg err" hidden>No database set in pozyx_db.js.</p>
+</main>
+<script src="../pozyx_db.js?v=2026-11-30a"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb, auth = db.auth;
+db.useAuth = true;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const here = location.href.split('#')[0].split('?')[0];
+let tab = 'in';
+
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === t)));
+  $('btnAuth').textContent = t === 'in' ? 'Sign in' : 'Create account';
+  $('password').autocomplete = t === 'in' ? 'current-password' : 'new-password';
+  $('btnForgot').hidden = t !== 'in';
+  msg('authMsg', '');
+}
+function msg(id, text, kind) { $(id).textContent = text; $(id).className = 'msg' + (kind ? ' ' + kind : ''); }
+
+function show() {
+  const u = auth.user;
+  $('signedOut').hidden = !!u;
+  $('signedIn').hidden = !u;
+  $('btnOut').hidden = !u;
+  $('who').textContent = u ? u.email || '' : '';
+  if (u) loadTwins();
+}
+
+async function loadTwins() {
+  try {
+    const twins = await db.request('twins?select=id,name,created_at&order=created_at.desc');
+    if (!twins.length) { $('list').innerHTML = '<p class="muted">No Digital Twins yet: create one above.</p>'; return; }
+    // how many images and looks each has (counted in two small requests)
+    const ids = twins.map(t => t.id).join(',');
+    const [targets, looks] = await Promise.all([
+      db.request(`tw_targets?select=twin_id,image_path&twin_id=in.(${ids})&order=created_at_unix_ms.asc`).catch(() => []),
+      db.request(`tw_looks?select=twin_id,session_id&twin_id=in.(${ids})&limit=20000`).catch(() => []),
+    ]);
+    $('list').innerHTML = twins.map(t => {
+      const imgs = targets.filter(x => x.twin_id === t.id), lk = looks.filter(x => x.twin_id === t.id);
+      const visits = new Set(lk.map(x => x.session_id)).size;
+      const thumb = imgs[0] ? `<img class="thumb" alt="" loading="lazy" src="${esc(db.fileUrl(`twins/${t.id}/${imgs[0].image_path}`))}">` : '<span class="thumb" aria-hidden="true">◫</span>';
+      return `<a class="item" href="twin.html?id=${encodeURIComponent(t.id)}">${thumb}<div><b>${esc(t.name)}</b>` +
+        `<span>${imgs.length} image${imgs.length === 1 ? '' : 's'} · ${lk.length} look${lk.length === 1 ? '' : 's'} in ${visits} visit${visits === 1 ? '' : 's'} · created ${new Date(t.created_at).toLocaleDateString()}</span></div></a>`;
+    }).join('');
+  } catch (e) {
+    $('list').innerHTML = `<p class="msg err">${/twins/.test(e.message) && /exist|find|schema/i.test(e.message) ? 'Run supabase/accounts.sql in Supabase first (SQL Editor).' : 'Could not load: ' + esc(e.message)}</p>`;
+    if (/JWT|token|auth/i.test(e.message)) { await auth.signOut(); show(); }
+  }
+}
+
+$('authForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const email = $('email').value.trim(), pw = $('password').value;
+  $('btnAuth').disabled = true;
+  try {
+    if (tab === 'in') {
+      await auth.signIn(email, pw);
+      show();
+    } else {
+      const s = await auth.signUp(email, pw, here);
+      if (s) show();
+      else msg('authMsg', `Almost done: open the email sent to ${email} and click its link to confirm the account.`, 'ok');
+    }
+  } catch (err) {
+    const m = err.message || String(err);
+    msg('authMsg', /Invalid login/i.test(m) ? 'Wrong email or password.' : /not confirmed/i.test(m) ? 'Confirm the account first with the link in your email.' : /registered|exists/i.test(m) ? 'This email already has an account: sign in instead.' : m, 'err');
+  }
+  $('btnAuth').disabled = false;
+};
+$('btnForgot').onclick = async () => {
+  const email = $('email').value.trim();
+  if (!email) { msg('authMsg', 'Write your email first.', 'err'); return; }
+  try { await auth.resetPassword(email, here); msg('authMsg', `If ${email} has an account, an email with a link to choose a new password is on its way.`, 'ok'); }
+  catch (err) { msg('authMsg', err.message, 'err'); }
+};
+document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+$('btnOut').onclick = async () => { await auth.signOut(); show(); };
+$('pwForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try { await auth.setPassword($('pw1').value); $('newPw').hidden = true; show(); }
+  catch (err) { msg('pwMsg', err.message, 'err'); }
+};
+
+$('newForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('newName').value.trim();
+  if (!name) return;
+  try {
+    const [t] = await db.request('twins?select=id', { method: 'POST', body: [{ name }], prefer: 'return=representation' });
+    location.href = 'twin.html?id=' + encodeURIComponent(t.id);
+  } catch (err) { msg('newMsg', /twins/.test(err.message) ? 'Run supabase/accounts.sql in Supabase first (SQL Editor).' : err.message, 'err'); }
+};
+
+/* ---------- copy the first version's data into a new twin ---------- */
+async function importLegacy() {
+  const name = $('impName').value.trim() || 'Imported';
+  const say = (t, k) => msg('impMsg', t, k);
+  $('btnImport').disabled = true;
+  try {
+    say('Reading the existing data…');
+    const anon = { anon: true };   // the older tables are open to the pages, not to signed-in users
+    const all = async (table, order) => {
+      const out = [];
+      for (let off = 0; ; off += 1000) {
+        const page = await db.request(`${table}?select=*${order ? '&order=' + order : ''}&limit=1000&offset=${off}`, anon);
+        out.push(...page);
+        if (page.length < 1000) return out;
+      }
+    };
+    const targets = await all('ar_targets', 'created_at_unix_ms.asc');
+    const overlays = await all('ar_overlays');
+    const published = (await db.request('ar_published?select=*&id=eq.current', anon))[0] || null;
+    const looks = await all('looks', 'start_unix_ms.asc');
+    let room = null;
+    try { room = (await db.request('room_model?select=*&id=eq.current', anon))[0] || null; } catch (e) {}
+    const [twin] = await db.request('twins?select=id', { method: 'POST', body: [{ name }], prefer: 'return=representation' });
+    const tid = twin.id;
+    // files: copied under twins/<twin>/ with the same names
+    const files = new Set();
+    targets.forEach(t => files.add(t.image_path));
+    overlays.forEach(o => o.asset_path && files.add(o.asset_path));
+    if (published) files.add(published.mind_path);
+    if (room) { if (room.model_path) files.add(room.model_path); Object.values(room.model_files || {}).flat().forEach(p => p && files.add(p)); }
+    const list = [...files].filter(Boolean);
+    let done = 0, failed = 0;
+    const queue = [...list];
+    const worker = async () => {
+      while (queue.length) {
+        const p = queue.shift();
+        try {
+          const res = await fetch(db.fileUrl(p));   // public address of the older file
+          if (!res.ok) throw new Error(res.status);
+          const blob = await res.blob();
+          await db.uploadFile(`twins/${tid}/${p}`, blob, blob.type || 'application/octet-stream');
+        } catch (e) { failed++; }
+        done++;
+        say(`Copying files… ${done} of ${list.length}${failed ? ` (${failed} failed)` : ''}`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    say('Copying the database rows…');
+    const put = async (table, rows, conflict) => {
+      for (let i = 0; i < rows.length; i += 500) {
+        await db.request(`${table}?on_conflict=${conflict}`, { method: 'POST', body: rows.slice(i, i + 500), prefer: 'resolution=merge-duplicates,return=minimal' });
+      }
+    };
+    const strip = (r, ...drop) => { const o = { ...r }; for (const k of drop) delete o[k]; return o; };
+    // ids are kept: the same ids in a different table cannot clash with the older ones
+    await put('tw_targets', targets.map(t => ({ ...t, twin_id: tid })), 'id');
+    await put('tw_overlays', overlays.map(o => ({ ...o, twin_id: tid })), 'id');
+    if (published) await put('tw_published', [{ ...published, twin_id: tid }], 'twin_id');
+    // looks: generated columns are left for the database to fill in; looks without a session form one visit per day
+    const lk = looks.map(l => {
+      const o = strip(l, 'duration_ms', 'start_time', 'uploaded_at');
+      if (!o.session_id) { const d = new Date(+o.start_unix_ms); o.session_id = 'day-' + d.toISOString().slice(0, 10); o.session_name = 'Looks of ' + d.toLocaleDateString(); }
+      return { ...o, twin_id: tid };
+    });
+    await put('tw_looks', lk, 'id');
+    if (room && room.model_path) await put('tw_room', [{ ...room, twin_id: tid }], 'twin_id');
+    say(`Done: ${targets.length} images, ${overlays.length} items, ${looks.length} looks${room && room.model_path ? ', the 3D model' : ''}${failed ? `. ${failed} files could not be copied` : ''}.`, failed ? 'err' : 'ok');
+    loadTwins();
+  } catch (e) {
+    say(`Could not copy: ${e.message}`, 'err');
+  }
+  $('btnImport').disabled = false;
+}
+$('btnImport').onclick = importLegacy;
+
+(async () => {
+  if (!db.configured()) { $('cfgMsg').hidden = false; return; }
+  const back = auth.fromAddress();   // returning from a confirmation or password email
+  setTab('in');
+  if (back && back.error) msg('authMsg', back.error, 'err');
+  if (back && back.type === 'recovery') { $('newPw').hidden = false; return; }
+  show();
+})();
+</script>
+</body>
+</html>

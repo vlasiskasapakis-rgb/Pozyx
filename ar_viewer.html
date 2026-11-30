@@ -101,7 +101,7 @@
   <p id="clockInfo" style="font-size:13px"></p>
 </div>
 
-<script src="pozyx_db.js"></script>
+<script src="pozyx_db.js?v=2026-11-30a"></script>
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
@@ -109,7 +109,11 @@ import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
-const KEY = 'arviewer.v1';
+// ?twin=<id>: a Digital Twin's visitor app (app/). No sign-in; each phone is a visit, no Pozyx.
+const TWIN = new URLSearchParams(location.search).get('twin') || '';
+if (TWIN && db) db.setTwin(TWIN, { auth: false });
+const KEY = 'arviewer.v1' + (TWIN ? '.' + TWIN : '');
+const VISIT_GAP_MS = 2 * 60 * 60 * 1000;   // a phone unused for 2 hours starts a new visit
 const MIN_LOOK_MS = 300;   // shorter glances are not saved
 const GRACE_MS = 400;      // a look survives the image being lost for this long (tracking flicker)
 
@@ -161,10 +165,23 @@ function saveLocal() {
   try { localStorage.setItem(KEY, JSON.stringify({ dbSessions, current, outbox, recent: recent.slice(0, 20), clockFix, mode })); } catch (e) {}
 }
 
+/* ---------- visits (Digital Twin): one phone from opening the app until 2 hours without use ---------- */
+function touchVisit() {
+  if (!TWIN) return;
+  const k = 'arviewer.visit.' + TWIN;
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {}
+  if (!v || !v.id || Date.now() - v.last > VISIT_GAP_MS) v = { id: newId(), started: Date.now() };
+  v.last = Date.now();
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  current = v.id;
+  dbSessions = [{ id: v.id, name: 'Visit ' + new Date(v.started).toLocaleString() }];
+}
+
 /* ---------- sessions (created in the Pozyx live map) ---------- */
 function nameOf(id) { const x = dbSessions.find(q => q.id === id); return x ? x.name : id; }
 async function loadSessions(manual) {
-  if (!hasDb()) return;
+  if (!hasDb() || TWIN) return;
   try {
     const before = new Set(dbSessions.map(x => x.id));
     dbSessions = await db.request('sessions?select=id,name,created_at_unix_ms&order=created_at_unix_ms.desc&limit=100');
@@ -251,7 +268,7 @@ function renderStatus() {
   else if (outbox.length) {
     text = retrying ? `${outbox.length} look${outbox.length === 1 ? '' : 's'} not uploaded yet (${problem}). Retrying…` : 'Uploading…';
     cls = 'wait';
-  } else { text = `Saving looks to "${current ? nameOf(current) : 'No session'}"`; cls = 'ok'; }
+  } else { text = TWIN ? (twinName ? `${twinName}: point the circle at an image` : 'Point the circle at an image') : `Saving looks to "${current ? nameOf(current) : 'No session'}"`; cls = 'ok'; }
   el.textContent = text;
   el.className = 'status ' + cls;
 }
@@ -296,6 +313,7 @@ function addDistanceSample() {
 }
 function finishLook(l, end) {
   if (end - l.start < MIN_LOOK_MS) return;
+  touchVisit();
   const target = targetsById.get(published.target_ids[l.idx]);
   const row = {
     id: newId(), session_id: current || null, session_name: current ? nameOf(current) : null,
@@ -335,7 +353,7 @@ const DEVICE = (() => {
 let liveKey = '', liveAt = 0;
 let livePose = null, liveHasPose = true;   // false when the database has no heading columns yet
 function reportLive(force) {
-  if (!hasDb() || !published) return;
+  if (!hasDb() || !published || TWIN) return;   // the live map (Pozyx) is not part of a Digital Twin
   const target = look ? targetsById.get(published.target_ids[look.idx]) : null;
   const key = `${target ? target.id : ''}|${mode}|${current}`;
   const t = now();
@@ -401,7 +419,7 @@ function startOrientation() {
 }
 function samplePose() {
   const t = now();
-  if (!pose || !hasDb() || !poseHasTable || t - poseAt < 200) return;   // about 5 a second
+  if (!pose || !hasDb() || !poseHasTable || TWIN || t - poseAt < 200) return;   // about 5 a second
   poseAt = t;
   poseQueue.push({ id: newId(), device_id: DEVICE, session_id: current || null, unix_ms: Math.round(t), ...pose });
   if (poseQueue.length > 6000) poseQueue.splice(0, poseQueue.length - 6000);   // offline for long: keep the last 20 minutes
@@ -558,8 +576,13 @@ function setMode(m) {
 }
 
 /* ---------- AR ---------- */
+let twinName = '';
 async function loadContent() {
   if (!hasDb()) { $('startInfo').textContent = 'No database set in pozyx_db.js.'; return; }
+  if (TWIN) {
+    try { twinName = (await db.request('rpc/twin_name', { method: 'POST', body: { t: TWIN } })) || ''; } catch (e) {}
+    if (twinName) document.title = twinName;
+  }
   try {
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
     if (!published) { $('startInfo').textContent = 'Nothing published yet. In the AR editor, upload images and click "Publish to phone".'; return; }
@@ -575,7 +598,8 @@ async function loadContent() {
     return;
   }
   const n = published.target_ids.filter(id => targetsById.has(id)).length;
-  $('startInfo').textContent = `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
+  $('startInfo').textContent = TWIN ? `${twinName ? twinName + ': ' : ''}${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
+    : `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
   $('btnStart').disabled = false;
 }
 
@@ -695,13 +719,14 @@ $('btnRefresh').onclick = () => loadSessions(true);
 $('session').onchange = () => { current = $('session').value; saveLocal(); renderStatus(); };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { stopAll(); if (look) { finishLook(look, look.last); look = null; } reportLive(true); send(); }
-  else { keepAwake(); send(); loadSessions(); syncClock(); }
+  else { keepAwake(); touchVisit(); send(); loadSessions(); syncClock(); }
 });
 window.addEventListener('online', send);
 window.addEventListener('pagehide', send);
 window.addEventListener('pagehide', sendPose);
 
 loadLocal();
+if (TWIN) { touchVisit(); document.querySelector('.bar').hidden = true; }
 setMode(mode);
 renderSessions();
 renderRecent();
