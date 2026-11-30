@@ -404,6 +404,11 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
   - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit.
   - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
     placed at each look from the camera's distance and angle.
+    No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
+    follows where it is while you aim at the floor, then at the middle of each AR image in the editor's
+    order (optionally the room's corners). From that it builds a simple model: a floor, each picture at its
+    real size (from "Painting sizes") on a piece of wall, named like the AR image, so routes work as with
+    a full model. Walls are lined up with the x and z axes automatically.
   - **Settings**: rename or delete the twin.
 - **Bring in the existing data** (on the twins list) copies the first version's AR images, content,
   published file, looks and 3D model into a new twin. The older pages keep working on their own data.

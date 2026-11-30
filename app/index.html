@@ -86,6 +86,9 @@ function show() {
   $('signedIn').hidden = !u;
   $('btnOut').hidden = !u;
   $('who').textContent = u ? u.email || '' : '';
+  // back to the page that asked for the sign-in (only pages of this app)
+  const next = new URLSearchParams(location.search).get('next') || '';
+  if (u && /^[a-z_]+\.html(\?[A-Za-z0-9=&%._-]*)?(#[a-z]*)?$/.test(next)) { location.href = next; return; }
   if (u) loadTwins();
 }
 

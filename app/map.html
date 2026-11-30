@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Map the images</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<link rel="stylesheet" href="app.css?v=1">
+<style>
+  #preview { position: relative; height: 56vh; min-height: 300px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: #ebe9e2; }
+  #preview canvas { display: block; }
+  ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+  .imgs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .imgs figure { margin: 0; width: 84px; font-size: 12px; color: var(--muted); text-align: center; }
+  .imgs img { width: 84px; height: 64px; object-fit: cover; border-radius: 6px; display: block; background: var(--soft); }
+  .imgs figure.done img { outline: 3px solid var(--ok); }
+  .imgs figure.skip img { opacity: 0.35; }
+  /* while in AR: the camera fills the screen, these sit on top */
+  #overlay { position: fixed; inset: 0; pointer-events: none; font: 15px/1.4 system-ui, sans-serif; color: #fff; }
+  #overlay .panel { pointer-events: auto; position: absolute; left: 10px; right: 10px; background: rgba(15, 18, 22, 0.78); border-radius: 14px; padding: 12px; }
+  #overlay .topp { top: max(10px, env(safe-area-inset-top)); display: flex; gap: 10px; align-items: center; }
+  #overlay .topp img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; background: #333; }
+  #overlay .bot { bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+  #overlay .bot .row { justify-content: center; }
+  #overlay button { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.3); font-size: 15px; padding: 11px 16px; }
+  #overlay button.primary { background: #f2a541; border-color: #f2a541; color: #1b1206; font-size: 17px; padding: 13px 28px; }
+  #overlay button:disabled { opacity: 0.4; }
+  #hint { font-size: 14px; color: #ffd28a; min-height: 1.4em; text-align: center; }
+  #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a id="back" class="muted small" href="index.html">← Back to the twin</a></div>
+  <h1>Map the images</h1>
+  <p id="msg" class="msg"></p>
+
+  <section id="intro" class="card" hidden>
+    <p>Gives a space without a 3D model a simple one, made from where its AR images hang, so the routes of visits can be shown. Needs an <b>Android phone with Chrome</b> (it uses the phone's AR to follow where it is).</p>
+    <ol class="steps">
+      <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
+      <li>Then, in the order of the AR editor, aim at the <b>middle of each picture</b> and tap <b>Mark</b>. Walk freely between them; Skip any that is not here.</li>
+      <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round.</li>
+      <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
+    </ol>
+    <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. The picture sizes come from "Painting sizes" in the AR editor; pictures without a size are drawn 60 cm wide.</p>
+    <div class="imgs" id="imgs"></div>
+    <div class="row"><button id="btnStart" class="primary" disabled>Start</button></div>
+  </section>
+
+  <section id="result" class="list" hidden>
+    <div id="preview"></div>
+    <p id="resInfo" class="muted small"></p>
+    <div class="row"><button id="btnSave" class="primary">Save as this twin's 3D model</button><button id="btnGlb">Download GLB</button><button id="btnAgain">Map again</button></div>
+    <p id="saveMsg" class="msg"></p>
+  </section>
+</main>
+
+<div id="overlay" hidden>
+  <div class="panel topp"><img id="ovImg" alt=""><div><b id="ovTitle"></b><div id="ovText" style="font-size:14px; opacity:0.85"></div></div></div>
+  <div id="aim"></div>
+  <div class="panel bot">
+    <div id="hint"></div>
+    <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
+    <div class="row"><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+  </div>
+</div>
+
+<script src="../pozyx_db.js?v=2026-11-30b"></script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { buildMappedRoom } from './mapped_room.js?v=2026-11-30c';
+
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const twinId = new URLSearchParams(location.search).get('id') || '';
+const msg = (t, k) => { $('msg').textContent = t; $('msg').className = 'msg' + (k ? ' ' + k : ''); };
+let targets = [], images = new Map(), twinName = '';
+
+/* ---------- what is measured ---------- */
+// step: 'floor', then 0..n-1 (the pictures), then 'corners'
+let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cornerMode = false;
+
+async function loadImage(url) {
+  return new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
+}
+
+/* ---------- AR session ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.xr.enabled = true;
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.5));
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 50);
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2a541 }));
+reticle.matrixAutoUpdate = false;
+reticle.visible = false;
+scene.add(reticle);
+const marksGroup = new THREE.Group();
+scene.add(marksGroup);
+let hitSource = null;
+
+function sizeOf(t) {
+  const aspect = t.height_px && t.width_px ? t.height_px / t.width_px : 0.75;
+  const w = +t.width_m || 0.6, h = +t.height_m || w * aspect;
+  return { w, h, real: !!+t.width_m };
+}
+// show what is marked so far, where it was marked
+function drawMarks() {
+  marksGroup.clear();
+  if (floorY !== null) {
+    const f = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fd39b }));
+    f.position.y = floorY;
+    if (marks.length || corners.length) f.visible = false;
+    marksGroup.add(f);
+  }
+  marks.forEach((m) => {
+    if (!m || !m.pos) return;
+    const t = targets.find(x => x.name === m.name), { w, h } = sizeOf(t);
+    const tex = images.get(m.name) ? new THREE.Texture(images.get(m.name)) : null;
+    if (tex) { tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace; }
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: tex ? 0xffffff : 0x6fd39b, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    p.position.set(...m.pos);
+    p.rotation.y = Math.atan2(m.normal[0], m.normal[1]);
+    p.position.x += m.normal[0] * 0.01; p.position.z += m.normal[1] * 0.01;
+    marksGroup.add(p);
+  });
+  corners.forEach(([x, z], i) => {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.3), new THREE.MeshBasicMaterial({ color: 0x3987e5 }));
+    c.position.set(x, (floorY || 0) + 0.15, z);
+    marksGroup.add(c);
+    if (i) {
+      const [px, pz] = corners[i - 1], len = Math.hypot(x - px, z - pz);
+      const l = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.02), new THREE.MeshBasicMaterial({ color: 0x3987e5 }));
+      l.position.set((x + px) / 2, (floorY || 0) + 0.01, (z + pz) / 2);
+      l.rotation.y = -Math.atan2(z - pz, x - px);
+      marksGroup.add(l);
+    }
+  });
+}
+
+function renderStep() {
+  const n = targets.length;
+  $('btnBack').disabled = step === 'floor';
+  $('btnSkip').hidden = typeof step !== 'number';
+  $('btnCorners').hidden = cornerMode || floorY === null;
+  if (step === 'floor') {
+    $('ovImg').hidden = true;
+    $('ovTitle').textContent = 'The floor';
+    $('ovText').textContent = 'Aim the circle at the floor near you and tap Mark.';
+  } else if (cornerMode) {
+    $('ovImg').hidden = true;
+    $('ovTitle').textContent = `Room corners: ${corners.length} marked`;
+    $('ovText').textContent = 'Aim at each corner of the room on the floor, going round, and tap Mark. Finish when done.';
+  } else if (typeof step === 'number') {
+    const t = targets[step];
+    $('ovImg').hidden = false;
+    $('ovImg').src = db.fileUrl(t.image_path);
+    $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
+    $('ovText').textContent = `Aim the circle at the middle of this picture and tap Mark.${sizeOf(t).real ? '' : ' (No size in the AR editor: drawn 60 cm wide.)'}`;
+  } else {
+    $('ovImg').hidden = true;
+    $('ovTitle').textContent = 'All pictures done';
+    $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
+  }
+  $('btnMark').disabled = !lastHit || (step === 'done' && !cornerMode);
+}
+
+function onFrame(time, frame) {
+  if (frame && hitSource) {
+    const ref = renderer.xr.getReferenceSpace(), hits = frame.getHitTestResults(hitSource);
+    if (hits.length) {
+      const pose = hits[0].getPose(ref);
+      reticle.matrix.fromArray(pose.transform.matrix);
+      reticle.visible = true;
+      const q = pose.transform.orientation, n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+      const vp = frame.getViewerPose(ref), cam = vp ? vp.transform.position : null;
+      lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null };
+    } else { reticle.visible = false; lastHit = null; }
+    const wantWall = typeof step === 'number' && !cornerMode;
+    $('hint').textContent = !lastHit ? (wantWall ? 'Looking for the wall… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
+      : wantWall && Math.abs(lastHit.n[1]) > 0.7 ? 'That is the floor: aim at the picture on the wall.' : '';
+    const can = !!lastHit && (step !== 'done' || cornerMode) && !(wantWall && Math.abs(lastHit.n[1]) > 0.7);
+    if ($('btnMark').disabled === can) $('btnMark').disabled = !can;
+  }
+  renderer.render(scene, camera);
+}
+
+function mark() {
+  if (!lastHit) return;
+  const h = lastHit;
+  if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; }
+  else if (cornerMode) corners.push([h.p[0], h.p[2]]);
+  else if (typeof step === 'number') {
+    // the picture faces out from the wall: the surface's own direction, or else toward where the phone was
+    let nx = h.n[0], nz = h.n[2];
+    if (Math.hypot(nx, nz) < 0.5 && h.cam) { nx = h.cam[0] - h.p[0]; nz = h.cam[2] - h.p[2]; }
+    if (h.cam && nx * (h.cam[0] - h.p[0]) + nz * (h.cam[2] - h.p[2]) < 0) { nx = -nx; nz = -nz; }   // toward the phone
+    const l = Math.hypot(nx, nz) || 1;
+    const t = targets[step], { w, h: hh } = sizeOf(t);
+    marks[step] = { name: t.name, pos: h.p, normal: [nx / l, nz / l], w, h: hh };
+    step = step + 1 < targets.length ? step + 1 : 'done';
+    if (navigator.vibrate) navigator.vibrate(40);
+  }
+  drawMarks();
+  renderStep();
+}
+function back() {
+  if (cornerMode) { if (corners.length) corners.pop(); else cornerMode = false; }
+  else if (step === 'done') step = targets.length ? targets.length - 1 : 'floor';
+  else if (step === 0) step = 'floor';
+  else if (typeof step === 'number') step -= 1;
+  if (typeof step === 'number') marks[step] = undefined;
+  drawMarks();
+  renderStep();
+}
+$('btnMark').onclick = mark;
+$('btnBack').onclick = back;
+$('btnSkip').onclick = () => { if (typeof step !== 'number') return; marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
+$('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
+$('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
+
+async function start() {
+  if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-ar').catch(() => false))) {
+    msg('This phone or browser cannot do AR from a web page. Use an Android phone with Chrome and Google Play Services for AR.', 'err');
+    return;
+  }
+  let session;
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') } });
+  } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
+  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false;
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  const viewer = await session.requestReferenceSpace('viewer');
+  try { hitSource = await session.requestHitTestSource({ space: viewer, entityTypes: ['plane', 'point'] }); }
+  catch (e) { hitSource = await session.requestHitTestSource({ space: viewer }); }
+  $('overlay').hidden = false;
+  drawMarks();
+  renderStep();
+  renderer.setAnimationLoop(onFrame);
+  session.addEventListener('end', () => {
+    renderer.setAnimationLoop(null);
+    hitSource = null;
+    $('overlay').hidden = true;
+    finish();
+  });
+}
+$('btnStart').onclick = start;
+
+/* ---------- the model ---------- */
+let model = null, preview = null;
+function currentMap() {
+  return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: corners.length >= 3 ? corners : [] };
+}
+function showModel(map) {
+  model = buildMappedRoom(map, images);
+  if (!preview) {
+    const r = new THREE.WebGLRenderer({ antialias: true });
+    r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    $('preview').appendChild(r.domElement);
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color(0xebe9e2);
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(4, 10, 6); sc.add(sun);
+    const cam = new THREE.PerspectiveCamera(50, 1, 0.05, 200), ctl = new OrbitControls(cam, r.domElement);
+    preview = { r, sc, cam, ctl, holder: new THREE.Group() };
+    sc.add(preview.holder);
+    const size = () => { const w = $('preview').clientWidth, h = $('preview').clientHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+    new ResizeObserver(size).observe($('preview'));
+    r.setAnimationLoop(() => { ctl.update(); r.render(sc, cam); });
+  }
+  preview.holder.clear();
+  preview.holder.add(model);
+  const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+  preview.ctl.target.copy(c);
+  preview.cam.position.set(c.x + s * 0.4, c.y + s * 0.7, c.z + s * 0.6);
+  const placed = map.paintings.length, skipped = targets.length - placed;
+  const sz = box.getSize(new THREE.Vector3());
+  $('resInfo').textContent = `${placed} picture${placed === 1 ? '' : 's'} placed${skipped ? `, ${skipped} not marked` : ''}${map.corners.length >= 3 ? `, room outline from ${map.corners.length} corners` : ''}. About ${sz.x.toFixed(1)} × ${sz.z.toFixed(1)} m.`;
+  $('result').hidden = false;
+  $('intro').hidden = true;
+}
+function finish() {
+  const map = currentMap();
+  if (!map.paintings.length) { msg('No picture was marked, so there is nothing to build. Start again.', 'err'); $('intro').hidden = false; return; }
+  msg('');
+  showModel(map);
+  lastMap = map;
+}
+let lastMap = null;
+async function glbBlob() {
+  const data = await new GLTFExporter().parseAsync(model, { binary: true });
+  return new Blob([data], { type: 'model/gltf-binary' });
+}
+$('btnGlb').onclick = async () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await glbBlob());
+  a.download = (twinName || 'space').replace(/[^A-Za-z0-9._-]+/g, '_') + '_mapped.glb';
+  a.click();
+};
+$('btnAgain').onclick = () => { $('result').hidden = true; $('intro').hidden = false; msg(''); };
+$('btnSave').onclick = async () => {
+  const say = (t, k) => { $('saveMsg').textContent = t; $('saveMsg').className = 'msg' + (k ? ' ' + k : ''); };
+  let old = null;
+  try { old = (await db.request('room_model?select=*'))[0] || null; } catch (e) {}
+  if (old && old.model_path && !confirm(`This twin already has a 3D model (${old.model_name}). Replace it with the mapped one?`)) return;
+  $('btnSave').disabled = true;
+  try {
+    say('Saving…');
+    const stamp = Date.now().toString(36), path = `room/${stamp}_mapped.glb`, mapPath = `room/${stamp}_map.json`;
+    await db.uploadFile(path, await glbBlob(), 'model/gltf-binary');
+    await db.uploadFile(mapPath, new Blob([JSON.stringify({ format: 'mapped-space', version: 1, map: lastMap })], { type: 'application/json' }), 'application/json');
+    const cfg = { id: 'current', offset_x: 0, offset_y: 0, offset_z: 0, rotation_deg: 0, scale: 1, z_up: null,
+      model_path: path, model_name: `Mapped space (${lastMap.paintings.length} pictures)`, model_type: 'glb', model_files: { ':map': mapPath }, updated_at_unix_ms: Date.now() };
+    await db.upsert('room_model', [cfg], 'id');
+    if (old) db.removeFiles([old.model_path, ...Object.values(old.model_files || {}).flat()].filter(Boolean)).catch(() => {});
+    say('Saved. The twin\'s "3D space" now shows it, with the routes of visits.', 'ok');
+    $('back').href = `twin.html?id=${encodeURIComponent(twinId)}#space`;
+  } catch (e) { say(`Could not save: ${e.message}`, 'err'); }
+  $('btnSave').disabled = false;
+};
+
+/* ---------- start ---------- */
+(async () => {
+  $('back').href = `twin.html?id=${encodeURIComponent(twinId)}#space`;
+  if (!db.configured()) { msg('No database set in pozyx_db.js.', 'err'); return; }
+  if (!db.auth.user) { location.href = 'index.html?next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search); return; }
+  db.setTwin(twinId);
+  try {
+    const tw = (await db.request(`twins?select=name&id=eq.${encodeURIComponent(twinId)}`))[0];
+    if (!tw) { msg('This Digital Twin does not exist or is not yours.', 'err'); return; }
+    twinName = tw.name;
+    $('back').textContent = `← ${tw.name}`;
+    targets = await db.request('ar_targets?select=*&order=created_at_unix_ms.asc');
+  } catch (e) { msg(`Could not load: ${e.message}`, 'err'); return; }
+  if (!targets.length) { msg('This twin has no AR images yet: add them in the AR editor first.', 'err'); return; }
+  $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" src="${esc(db.fileUrl(t.image_path))}">${i + 1}. ${esc(t.name)}</figure>`).join('');
+  $('intro').hidden = false;
+  $('btnStart').disabled = false;
+  for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => { if (img) images.set(t.name, img); });
+})();
+window.__map = { showModel: (m) => { lastMap = m; showModel(m); }, get model() { return model; }, glbBlob };   // for testing
+</script>
+</body>
+</html>
