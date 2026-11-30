@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Room From The Middle</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --accent: #f2a541; --ok: #3ccf82; --border: #2c343c; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, select, input { font: 600 15px system-ui, sans-serif; }
+  button { padding: 11px 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; }
+  button:disabled { opacity: .45; }
+  input[type=text], input[type=number] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); min-width: 0; }
+  .page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 20px) max(18px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 24px) max(18px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 24px; margin: 0; }
+  .muted { color: var(--muted); }
+  ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+  .note { background: var(--panel); border-radius: 12px; padding: 12px 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .progress { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+  /* camera screens */
+  #cam { position: fixed; inset: 0; background: #000; }
+  #cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #guide { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .bar { position: absolute; left: 0; right: 0; display: flex; gap: 10px; align-items: center; padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px)); }
+  .top { top: 0; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); background: linear-gradient(#000c, #0000); flex-direction: column; align-items: stretch; gap: 4px; }
+  .bottom { bottom: 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); background: linear-gradient(#0000, #000d); flex-wrap: wrap; }
+  #step { font-size: 12px; color: var(--accent); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  #hint { font-weight: 600; text-shadow: 0 1px 3px #000; }
+  #plan { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 84px); width: 130px; height: 130px; border-radius: 10px; background: #000a; border: 1px solid #fff4; }
+  #view3d { width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: #1b2025; }
+  #view3d canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="intro" class="page">
+  <h1>A room from its middle</h1>
+  <p class="muted">Stand in the middle of the room and make a simple 3D model of it with the phone's camera: you aim at the corners, then take a 360° photo that gives the walls and floor their look. Works on any phone (Android or iPhone).</p>
+  <ol>
+    <li><b>Corners:</b> stand still in the middle. Aim the circle at each corner <b>on the floor</b> (where two walls meet the floor) and tap <b>Corner</b>. Any order.</li>
+    <li><b>Height:</b> aim at the top of a wall, where it meets the ceiling, and tap.</li>
+    <li><b>Photo:</b> turn on the spot following the dots; photos are taken by themselves.</li>
+  </ol>
+  <label class="row">Hold the phone at <input type="number" id="eye" value="1.40" step="0.05" min="0.5" max="2.2" style="width:90px"> m from the floor</label>
+  <div class="note muted">The height you hold the phone at sets the scale: measure it once (e.g. chest height 1.40 m) and keep the phone there, at the same spot, for the whole scan.</div>
+  <button id="btnStart" class="primary">Start</button>
+  <p id="startInfo" class="muted"></p>
+  <a href="index.html" class="muted">Back to the scans</a>
+</div>
+
+<div id="cam" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="guide"></canvas>
+  <div id="flash"></div>
+  <div class="bar top"><span id="step">Step 1 of 3 · Corners</span><span id="hint">Aim the circle at a corner on the floor</span></div>
+  <canvas id="plan" width="260" height="260" aria-label="The room so far, seen from above"></canvas>
+  <div class="bar bottom" id="barCorners">
+    <button id="btnCorner" class="primary" style="flex:1">Corner</button><button id="btnUndo">Undo</button><button id="btnNext" disabled>Next</button>
+  </div>
+  <div class="bar bottom" id="barHeight" hidden>
+    <button id="btnTop" class="primary" style="flex:1">Top of the wall</button><button id="btnSkipH">Skip (3 m)</button>
+  </div>
+  <div class="bar bottom" id="barPhoto" hidden>
+    <span id="count" style="font-weight:700">0 / 30</span><span style="flex:1"></span><button id="btnSkipPhoto">No photo</button><button id="btnPhotoDone" class="primary" disabled>Finish</button>
+  </div>
+</div>
+
+<div id="done" class="page" hidden>
+  <h1 id="doneTitle">Building the room…</h1>
+  <div class="progress"><i id="prog"></i></div>
+  <p id="doneInfo" class="muted"></p>
+  <div id="result" hidden style="display:flex; flex-direction:column; gap:12px">
+    <div id="view3d"></div>
+    <label class="row">Name <input type="text" id="scanName" placeholder="e.g. Tériade, room 2" style="flex:1"></label>
+    <div class="row"><button id="btnSave" class="primary">Save</button><button id="btnDownload">Download GLB</button></div>
+    <p id="saveInfo" class="muted"></p>
+    <div class="row"><a id="viewLink" href="#" hidden>Open it in the viewer</a><span style="flex:1"></span><a href="index.html" class="muted">Back to the scans</a></div>
+  </div>
+</div>
+
+<script src="../pozyx_db.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { floorPoint, heightFrom, sortCorners, area, buildRoom } from './center.js';
+import { captureTargets, stitch, estimateFov } from '../pano.js';
+import { deviceQuaternion, screenAngle } from '../pano_viewer.js';
+
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb;
+const hasDb = () => !!(db && db.configured && db.configured());
+const targets = captureTargets();
+let step = 'corners', corners = [], height = null, eye = 1.4;
+let q = null, qPrev = null, yaw0 = null, rate = 0, lastT = 0, steadySince = 0, stream = null, fov = 66, shots = [];
+const qn = new THREE.Quaternion(), qYaw0 = new THREE.Quaternion(), v3 = new THREE.Vector3();
+let glb = null, info = null;
+
+/* ---------- start: camera and motion sensors ---------- */
+$('btnStart').onclick = async () => {
+  eye = +$('eye').value || 1.4;
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') throw new Error('motion sensors are needed');
+    }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) { $('startInfo').textContent = `Could not start: ${e.message}. Allow the camera and motion sensors for this page.`; return; }
+  $('video').srcObject = stream;
+  window.addEventListener('deviceorientation', onOri);
+  $('intro').hidden = true; $('cam').hidden = false;
+  requestAnimationFrame(frame);
+};
+function onOri(e) {
+  if (e.alpha == null) return;
+  q = deviceQuaternion(e.alpha, e.beta, e.gamma, screenAngle(), q || new THREE.Quaternion());
+  if (yaw0 === null) {   // the direction the phone first points is "ahead" for the whole scan
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    yaw0 = Math.atan2(-f.x, -f.z);
+    qYaw0.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
+  }
+}
+const cur = () => [qn.x, qn.y, qn.z, qn.w];
+
+/* ---------- drawing over the camera ---------- */
+const guide = $('guide'), g = guide.getContext('2d');
+function frame(t) {
+  if ($('cam').hidden) return;
+  requestAnimationFrame(frame);
+  const W = guide.clientWidth, H = guide.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (guide.width !== W * dpr) { guide.width = W * dpr; guide.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!q || yaw0 === null) { $('hint').textContent = 'Waiting for the motion sensors…'; return; }
+  qn.copy(qYaw0).multiply(q);
+  const dt = Math.max(1, t - lastT) / 1000; lastT = t;
+  if (qPrev) rate = rate * 0.7 + 0.3 * (qPrev.angleTo(qn) * 180 / Math.PI / dt);
+  qPrev = (qPrev || new THREE.Quaternion()).copy(qn);
+  const cx = W / 2, cy = H / 2;
+  if (step === 'photo') { photoFrame(t, W, H); return; }
+  // aiming circle with a cross
+  g.lineWidth = 3; g.strokeStyle = '#fff';
+  g.beginPath(); g.arc(cx, cy, 22, 0, Math.PI * 2); g.moveTo(cx - 34, cy); g.lineTo(cx + 34, cy); g.moveTo(cx, cy - 34); g.lineTo(cx, cy + 34); g.stroke();
+  if (step === 'corners') {
+    const p = floorPoint(cur(), eye);
+    $('hint').textContent = p ? `Corner ${corners.length + 1}: ${Math.hypot(p[0], p[1]).toFixed(1)} m away. Tap Corner when the circle is on it.` : 'Tilt down: aim at a corner on the floor';
+    $('btnCorner').disabled = !p;
+  } else if (step === 'height') {
+    const h = heightFrom(cur(), eye, sortCorners(corners));
+    $('hint').textContent = h ? `Top of the wall: ${h.toFixed(2)} m. Tap when the circle is where the wall meets the ceiling.` : 'Tilt up: aim where a wall meets the ceiling';
+    $('btnTop').disabled = !h;
+  }
+  drawPlan();
+}
+function drawPlan() {
+  const c = $('plan'), x = c.getContext('2d'), pts = sortCorners(corners);
+  x.clearRect(0, 0, c.width, c.height);
+  const r = Math.max(3, ...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])))) * 1.15, s = (c.width / 2) / r;
+  if (pts.length) {
+    x.beginPath(); pts.forEach(([px, pz], i) => (i ? x.lineTo : x.moveTo).call(x, c.width / 2 + px * s, c.height / 2 + pz * s));
+    if (pts.length > 2) x.closePath();
+    x.fillStyle = 'rgba(242,165,65,0.25)'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#f2a541'; x.stroke();
+    pts.forEach(([px, pz]) => { x.beginPath(); x.arc(c.width / 2 + px * s, c.height / 2 + pz * s, 6, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); });
+  }
+  x.beginPath(); x.arc(c.width / 2, c.height / 2, 7, 0, Math.PI * 2); x.fillStyle = '#3ccf82'; x.fill();   // you
+}
+
+/* ---------- step 1: corners ---------- */
+$('btnCorner').onclick = () => {
+  const p = floorPoint(cur(), eye);
+  if (!p) return;
+  corners.push(p);
+  flash();
+  $('btnNext').disabled = corners.length < 3;
+};
+$('btnUndo').onclick = () => { corners.pop(); $('btnNext').disabled = corners.length < 3; };
+$('btnNext').onclick = () => {
+  step = 'height';
+  $('step').textContent = 'Step 2 of 3 · Height';
+  $('barCorners').hidden = true; $('barHeight').hidden = false;
+};
+/* ---------- step 2: height ---------- */
+$('btnTop').onclick = () => { const h = heightFrom(cur(), eye, sortCorners(corners)); if (h) { height = h; flash(); toPhoto(); } };
+$('btnSkipH').onclick = () => { height = 3; toPhoto(); };
+function toPhoto() {
+  step = 'photo';
+  $('step').textContent = 'Step 3 of 3 · 360° photo';
+  $('barHeight').hidden = true; $('barPhoto').hidden = false; $('plan').hidden = true;
+}
+
+/* ---------- step 3: the 360° photo (as in capture360.html) ---------- */
+function photoFrame(t, W, H) {
+  const video = $('video'), vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const cover = Math.max(W / vw, H / vh), f = (Math.max(vw, vh) / 2) / Math.tan(fov * Math.PI / 360) * cover;
+  const inv = qn.clone().invert();
+  let best = null;
+  for (const tg of targets) {
+    if (shots.some(s => s.target === tg.id)) continue;
+    v3.set(...tg.dir).applyQuaternion(inv);
+    const ang = Math.acos(Math.max(-1, Math.min(1, -v3.z))) * 180 / Math.PI;
+    if (!best || ang < best.ang) best = { tg, ang, x: v3.x, y: v3.y };
+    if (v3.z < -0.05) {
+      g.beginPath(); g.arc(W / 2 + f * v3.x / -v3.z, H / 2 - f * v3.y / -v3.z, 14, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(242,165,65,0.9)'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+    }
+  }
+  const cx = W / 2, cy = H / 2;
+  if (!best) { finish(); return; }
+  if (best.ang > 25) {
+    const a = Math.atan2(-best.y, best.x);
+    g.save(); g.translate(cx + Math.cos(a) * 90, cy + Math.sin(a) * 90); g.rotate(a);
+    g.beginPath(); g.moveTo(22, 0); g.lineTo(-10, -16); g.lineTo(-10, 16); g.closePath(); g.fillStyle = '#f2a541'; g.fill(); g.restore();
+  }
+  const near = best.ang < 4.5, still = rate < 12;
+  if (near && still) { if (!steadySince) steadySince = t; } else steadySince = 0;
+  const ready = near && still ? Math.min(1, (t - steadySince) / 400) : 0;
+  g.beginPath(); g.arc(cx, cy, 30, 0, Math.PI * 2); g.lineWidth = 4; g.strokeStyle = near ? '#3ccf82' : '#fff'; g.stroke();
+  if (ready > 0) { g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 30, -Math.PI / 2, -Math.PI / 2 + ready * Math.PI * 2); g.fillStyle = 'rgba(60,207,130,0.5)'; g.fill(); }
+  $('hint').textContent = near ? 'Hold still…' : 'Turn on the spot: aim the circle at the orange dot';
+  if (ready >= 1) { takePhoto(best.tg); steadySince = 0; }
+}
+function takePhoto(tg) {
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const grab = (long) => { const k = long / Math.max(vw, vh), c = document.createElement('canvas'); c.width = Math.round(vw * k); c.height = Math.round(vh * k); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); return c; };
+  const big = grab(1280), small = grab(240);
+  const shot = { target: tg.id, q: cur(), small: small.getContext('2d').getImageData(0, 0, small.width, small.height), blob: null };
+  big.toBlob(b => { shot.blob = b; }, 'image/jpeg', 0.92);
+  shots.push(shot);
+  flash();
+  $('count').textContent = `${shots.length} / ${targets.length}`;
+  $('btnPhotoDone').disabled = shots.length < 8;
+}
+function flash() { $('flash').style.opacity = 0.6; setTimeout(() => { $('flash').style.opacity = 0; }, 80); if (navigator.vibrate) navigator.vibrate(30); }
+$('btnPhotoDone').onclick = () => finish();
+$('btnSkipPhoto').onclick = () => { shots = []; finish(); };
+
+/* ---------- building the model ---------- */
+async function finish() {
+  if ($('cam').hidden) return;
+  $('cam').hidden = true; $('done').hidden = false;
+  window.removeEventListener('deviceorientation', onOri);
+  if (stream) stream.getTracks().forEach(tk => tk.stop());
+  let pano = null;
+  if (shots.length) {
+    while (shots.some(s => !s.blob)) await new Promise(r => setTimeout(r, 50));
+    $('doneInfo').textContent = 'Joining the photos…';
+    fov = await estimateFov(shots.map(s => ({ q: s.q, data: s.small })), { onProgress: p => { $('prog').style.width = (p * 25) + '%'; } });
+    const full = [];
+    for (const s of shots) {
+      const bmp = await createImageBitmap(s.blob), c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const cx = c.getContext('2d'); cx.drawImage(bmp, 0, 0);
+      full.push({ q: s.q, data: cx.getImageData(0, 0, c.width, c.height) });
+    }
+    pano = await stitch(full, { width: 2048, fovDeg: fov, onProgress: p => { $('prog').style.width = (25 + p * 55) + '%'; } });
+  }
+  await makeModel(pano);
+}
+async function makeModel(pano) {
+  $('doneInfo').textContent = 'Painting the walls…';
+  const room = buildRoom({ corners, height: height || 3, eye, pano });
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  glb = new Blob([await new GLTFExporter().parseAsync(room, { binary: true })], { type: 'model/gltf-binary' });
+  const c = sortCorners(corners);
+  const xs = c.map(p => p[0]), zs = c.map(p => p[1]);
+  info = { type: 'center', eye, height: +(height || 3).toFixed(2), corners: c.map(p => p.map(v => +v.toFixed(3))), shots: shots.length, fov,
+    size: [Math.max(...xs) - Math.min(...xs), height || 3, Math.max(...zs) - Math.min(...zs)].map(v => Math.round(v * 100) / 100), area: Math.round(area(c) * 10) / 10 };
+  $('prog').style.width = '100%';
+  $('doneTitle').textContent = 'Your room';
+  $('doneInfo').textContent = `${c.length} corners, about ${info.size[0]} × ${info.size[2]} m (${info.area} m²), ${info.height} m high` +
+    (pano ? `, walls painted from ${shots.length} photos.` : ', plain walls (no photo).') + ` ${(glb.size / 1e6).toFixed(1)} MB.`;
+  $('result').hidden = false;
+  $('btnSave').disabled = !hasDb();
+  if (!hasDb()) $('saveInfo').textContent = 'No database set in pozyx_db.js: use Download.';
+  show3d(room);
+}
+function show3d(room) {
+  const el = $('view3d'), renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1b2025);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.6), room);
+  const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.05, 200), controls = new OrbitControls(camera, renderer.domElement);
+  const box = new THREE.Box3().setFromObject(room), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+  controls.target.copy(c);
+  camera.position.set(c.x + s * 0.4, c.y + s * 0.85, c.z + s * 0.7);
+  const resize = () => { renderer.setSize(el.clientWidth, el.clientHeight, false); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(el);
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+}
+$('btnDownload').onclick = () => {
+  if (!glb) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(glb);
+  a.download = (($('scanName').value || 'room').replace(/[^A-Za-z0-9._-]+/g, '_')) + '.glb';
+  a.click();
+};
+$('btnSave').onclick = async () => {
+  if (!glb || !hasDb()) return;
+  const id = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const name = $('scanName').value.trim() || `Room ${new Date().toLocaleString()}`;
+  const infoPath = `scans/${id}/scan.json`, glbPath = `scans/${id}/model.glb`;
+  $('btnSave').disabled = true; $('saveInfo').textContent = 'Saving…';
+  try {
+    await db.uploadFile(glbPath, glb, 'model/gltf-binary');
+    await db.uploadFile(infoPath, new Blob([JSON.stringify({ name, ...info })], { type: 'application/json' }), 'application/json');
+    await db.upsert('room_scans', [{ id, name, plan_path: infoPath, glb_path: glbPath, rooms: 1, paintings: null, cases: null, area_m2: info.area, created_at_unix_ms: Date.now() }], 'id');
+    $('saveInfo').textContent = `Saved as "${name}".`;
+    $('viewLink').href = `view.html?id=${encodeURIComponent(id)}`; $('viewLink').hidden = false;
+  } catch (e) {
+    $('btnSave').disabled = false;
+    $('saveInfo').textContent = /room_scans/.test(e.message) ? 'Could not save: run the updated supabase/schema.sql in Supabase first.' : `Could not save: ${e.message}`;
+  }
+};
+// for testing: measured corners and a 360° photo given directly
+window.__center = { get corners() { return corners; }, set height(h) { height = h; }, makeModel: async (pano) => { $('cam').hidden = true; $('done').hidden = false; await makeModel(pano); } };
+</script>
+</body>
+</html>

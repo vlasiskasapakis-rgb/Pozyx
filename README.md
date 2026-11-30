@@ -239,6 +239,12 @@ the other pages.
   (2.5 m by default) is left out, so the room is open from above like a
   dollhouse. **Save** keeps it (table `room_scans`, files under `scans/<id>/`;
   run the updated `supabase/schema.sql`); **Download GLB** gives the file.
+- `scan/center.html` (any phone, iPhone too): stand in the middle of the room,
+  hold the phone at a known height (e.g. 1.40 m), aim at each floor corner
+  (the downward tilt gives the distance, the heading the direction) and at the
+  top of a wall (gives the height), then take a guided 360° photo from the
+  same spot. The page builds a simple room (floor and walls, open from above)
+  with the photo painted onto the walls and floor (`scan/center.js`).
 - The viewer shows it in 3D with a height slider to look inside.
 
 The scanned mesh has no named paintings yet, so the glow and routes from looks
