@@ -67,7 +67,13 @@ window.pozyxDb = {
     if (this.twin && TWIN_TABLES[table]) {
       rows = rows.map(r => ({ ...r, twin_id: this.twin }));
       if (ONE_PER_TWIN.has(TWIN_TABLES[table])) onConflict = 'twin_id';
-      // visitors may add looks but not change them; a look is only sent when it is finished
+      // visitors (not signed in) add looks through add_looks() in accounts.sql: they may add looks but
+      // not read or change them. A look is only sent when it is finished, so a repeat is just skipped.
+      if (table === 'looks' && !this.useAuth) {
+        return this.request('rpc/add_looks', { method: 'POST', body: { rows }, keepalive }).catch((e) => {
+          throw /add_looks/.test(e.message) ? new Error('run the updated supabase/accounts.sql in Supabase') : e;
+        });
+      }
       if (table === 'looks') prefer = 'resolution=ignore-duplicates,return=minimal';
     }
     return this.request(`${table}?on_conflict=${onConflict}`, { method: 'POST', body: rows, prefer, keepalive });

@@ -96,6 +96,26 @@ drop policy if exists "visitors add" on tw_looks;
 create policy "owner" on tw_looks for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id));
 create policy "visitors add" on tw_looks for insert to anon with check (twin_exists(twin_id));
 
+-- Visitors add looks through this function. (A plain insert is not enough: the API reads the new rows
+-- back, and visitors are rightly not allowed to read looks.) It only adds looks to twins that exist,
+-- never changes or shows any; at most 500 per call.
+create or replace function add_looks(rows jsonb) returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  if jsonb_typeof(rows) <> 'array' or jsonb_array_length(rows) > 500 then raise exception 'send 1 to 500 looks'; end if;
+  insert into tw_looks (id, twin_id, session_id, session_name, target_id, target_name, mode, start_unix_ms, end_unix_ms,
+                        clock_offset_ms, distance_avg_m, distance_min_m, distance_max_m, view_angle_deg, view_angle_h_deg, view_angle_v_deg, path)
+  select r.id, r.twin_id, r.session_id, r.session_name, r.target_id, r.target_name, r.mode, r.start_unix_ms, r.end_unix_ms,
+         r.clock_offset_ms, r.distance_avg_m, r.distance_min_m, r.distance_max_m, r.view_angle_deg, r.view_angle_h_deg, r.view_angle_v_deg, r.path
+  from jsonb_populate_recordset(null::tw_looks, rows) r
+  where r.id is not null and twin_exists(r.twin_id)
+  on conflict (id) do nothing;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+grant execute on function add_looks(jsonb) to anon, authenticated;
+
 -- Files: twins/<twin id>/... in the "ar" bucket (public to read). Only the owner can add, replace or
 -- delete files of a twin.
 drop policy if exists "twin files read"   on storage.objects;
