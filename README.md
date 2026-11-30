@@ -408,12 +408,11 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     follows where it is while you aim at the floor, then at each AR image in the editor's order (optionally
     the room's corners). On Mark the camera picture is searched for that image with the visitor app's
     recognition (the twin's published file), which gives its exact place and angle (`app/recognize.js`);
-    "Mark by surface" is the fallback (the surface the circle is on). From that it builds a simple model without walls: a floor and
+    Pictures that are not published to phones cannot be marked (Skip them). From that it builds a simple model without walls: a floor and
     each picture at its real size, named like the AR image, so routes work as with a full model. The size
     can be typed in at each Mark (or afterwards in "Sizes"); it is saved to the AR editor's "Painting
     sizes" too, so the visitor app's distance uses it. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or
-    tilted keep their angle (from the surface the phone aims at, or "Angle: from the phone": the phone held
-    parallel to the exhibit) and are drawn on a stand; the phone of each look is then placed correctly for
+    tilted keep their angle (from the recognition) and are drawn on a stand; the phone of each look is then placed correctly for
     them too, not only for upright paintings.
   - **Settings**: rename or delete the twin.
 - **Bring in the existing data** (on the twins list) copies the first version's AR images, content,

@@ -50,8 +50,7 @@
     <p>Gives a space without a 3D model a simple one, made from where its AR images hang, so the routes of visits can be shown. Needs an <b>Android phone with Chrome</b> (it uses the phone's AR to follow where it is).</p>
     <ol class="steps">
       <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
-      <li>Then, in the order of the AR editor, point the camera at <b>each picture</b> and tap <b>Mark</b>: it is recognised (as in the visitor app) and placed with its exact angle, on a wall, a table or tilted. Walk freely between them; Skip any that is not here.
-        If one is not recognised, <b>Mark by surface</b> places it where the circle is: its angle from the surface, or with <b>Angle: from the phone</b> from the phone held parallel to it.</li>
+      <li>Then, in the order of the AR editor, point the camera at <b>each picture</b> and tap <b>Mark</b>: it is recognised (as in the visitor app) and placed with its exact angle, on a wall, a table or tilted. Walk freely between them; Skip any that is not here.</li>
       <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
@@ -78,7 +77,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
-    <div class="row"><button id="btnSurface" hidden>Mark by surface</button><button id="btnAngle">Angle: from the surface</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
   </div>
 </div>
 
@@ -100,12 +99,9 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 /* ---------- what is measured ---------- */
 // step: 'floor', then 0..n-1 (the pictures), then 'corners'
 let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cornerMode = false;
-// how a picture's angle is found: 'surface' (from the wall or table the circle is on) or 'phone' (the
-// phone is held parallel to the picture, its top toward the picture's top: the phone's own angle)
-let angleMode = 'surface';
 // Recognition: on Mark the camera picture is searched for the picture of this step (as in the visitor
 // app), which gives its exact place and angle. Needs the twin published to phones and "camera-access".
-let recog = null, published = null, recogState = 'loading', camAccess = false, busy = false, surfaceFor = -1;
+let recog = null, published = null, recogState = 'loading', camAccess = false, busy = false;
 const recIndex = (t) => published ? published.target_ids.indexOf(t.id) : -1;
 const canRecognise = (t) => !!recog && camAccess && recIndex(t) >= 0;
 
@@ -208,17 +204,13 @@ function renderStep() {
   $('btnBack').disabled = step === 'floor';
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnCorners').hidden = cornerMode || floorY === null;
-  const pic = typeof step === 'number' && !cornerMode, byRec = pic && canRecognise(targets[step]) && surfaceFor !== step;
-  $('btnAngle').hidden = !pic || byRec;
-  $('btnSurface').hidden = !pic || !canRecognise(targets[step]);
-  $('btnSurface').textContent = surfaceFor === step ? 'Mark by recognition' : 'Mark by surface';
+  const pic = typeof step === 'number' && !cornerMode, byRec = pic && canRecognise(targets[step]);
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
     const t = targets[step];
     $('sizeW').value = cm(+t.width_m); $('sizeH').value = cm(+t.height_m);
     $('sizeH').placeholder = 'height';
   }
-  $('btnAngle').textContent = angleMode === 'phone' ? 'Angle: from the phone' : 'Angle: from the surface';
   if (step === 'floor') {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'The floor';
@@ -234,15 +226,15 @@ function renderStep() {
     if ($('ovImg').getAttribute('src') !== src) $('ovImg').src = src;
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
     $('ovText').textContent = byRec ? 'Point the camera at this picture so it fills a good part of the screen, hold still and tap Mark: it is recognised and placed exactly.' + (sizeOf(t).real ? '' : ' Type its size below, or aim the circle at its middle so the size can be measured.')
-      : (!canRecognise(t) && pic ? (recIndex(t) < 0 && published ? '(Not in the published images, so it cannot be recognised: Publish to phone in the AR editor.) ' : !camAccess && recog ? '(This phone does not give the camera picture, so no recognition.) ' : '') : '') + (angleMode === 'phone'
-      ? 'Hold the phone parallel to the picture, the top of the phone toward its top, the circle on its middle, and tap Mark.'
-      : 'Aim the circle at the middle of this picture (on a wall, a table or a stand) and tap Mark.') + (sizeOf(t).real ? '' : ' Type its size below (otherwise it is drawn 60 cm wide).');
+      : recIndex(t) < 0 && published ? 'This picture is not in the published images, so it cannot be recognised: Publish to phone in the AR editor, or Skip it.'
+      : !camAccess && recog ? 'This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'
+      : !published ? 'Nothing published yet: tap "Publish to phone" in the AR editor first.' : 'The recognition is still loading…';
   } else {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'All pictures done';
     $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
   }
-  markEnabled = (!!lastHit || byRec) && (step !== 'done' || cornerMode) && !busy;
+  markEnabled = (pic ? byRec : !!lastHit) && (step !== 'done' || cornerMode) && !busy;
   $('btnMark').disabled = !markEnabled;
 }
 
@@ -314,7 +306,7 @@ async function markByRecognition() {
   let found = null, shot = null;
   for (let attempt = 0; attempt < 6 && !found; attempt++) {
     shot = await nextCamera();
-    if (!shot) { busyText = ''; busy = false; camAccess = false; renderStep(); return failRecognition('This phone does not give the camera picture: use Mark by surface.'); }
+    if (!shot) { busyText = ''; busy = false; camAccess = false; renderStep(); return failRecognition('This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'); }
     for (const flip of flipOrder) {
       try { found = await recog.find(pictureOf(shot, flip), shot.K, idx); } catch (e) { found = null; }
       if (found) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; break; }
@@ -322,7 +314,7 @@ async function markByRecognition() {
   }
   busy = false; busyText = ''; markEnabled = null;
   if (step !== at) return;
-  if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again, or use Mark by surface.');
+  if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again (or Skip it).');
   // its real width: as typed in, or measured from where the circle hit it (when the circle is on it)
   let widthM = +t.width_m, measured = false;
   if (!widthM) {
@@ -377,15 +369,13 @@ function onFrame(time, frame) {
     // page on every camera frame slows the AR view down)
     if (time - uiAt > 250) {
       uiAt = time;
-      const wantPic = typeof step === 'number' && !cornerMode;
-      const onFloor = !!lastHit && floorY !== null && lastHit.n[1] > 0.9 && lastHit.p[1] - floorY < 0.12;
-      const hint = !lastHit ? (wantPic ? 'Looking for the surface… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
-        : wantPic && onFloor ? 'The circle is on the floor: aim at the picture (Mark still works for one lying on the floor).' : '';
+      const wantPic = typeof step === 'number' && !cornerMode;   // pictures are recognised: no surface needed
+      const hint = !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
       const shown = busyText || hint;
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
-    const byRec = typeof step === 'number' && !cornerMode && canRecognise(targets[step]) && surfaceFor !== step;
-    const can = !busy && (!!lastHit || byRec) && (step !== 'done' || cornerMode);
+    const isPic = typeof step === 'number' && !cornerMode;
+    const can = !busy && (isPic ? canRecognise(targets[step]) : !!lastHit) && (step !== 'done' || cornerMode);
     if (camWanted) grabCamera(frame, ref);
     if (can !== markEnabled) { markEnabled = can; $('btnMark').disabled = !can; }
   }
@@ -394,33 +384,11 @@ function onFrame(time, frame) {
 
 function mark() {
   if (busy) return;
-  if (typeof step === 'number' && !cornerMode && canRecognise(targets[step]) && surfaceFor !== step) { markByRecognition(); return; }
+  if (typeof step === 'number' && !cornerMode) { if (canRecognise(targets[step])) markByRecognition(); return; }
   if (!lastHit) return;
   const h = lastHit;
   if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; warmRecognition(); }
   else if (cornerMode) corners.push([h.p[0], h.p[2]]);
-  else if (typeof step === 'number') {
-    const toCam = h.cam ? [h.cam[0] - h.p[0], h.cam[1] - h.p[1], h.cam[2] - h.p[2]] : null;
-    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let normal, up;
-    if (angleMode === 'phone' && h.fwd && h.up) {
-      // the phone parallel to the picture: the picture faces the phone, its top as the phone's top
-      normal = h.fwd.map(v => -v);
-      up = h.up;
-    } else {
-      // the surface's own direction, turned toward the phone
-      normal = h.n.slice();
-      if (toCam && dot(normal, toCam) < 0) normal = normal.map(v => -v);
-      if (Math.abs(normal[1]) > 0.9 && toCam) {
-        // lying flat (a table): its top is away from where you stand
-        up = [-toCam[0], 0, -toCam[2]];
-      } else up = [0, 1, 0];   // on a wall or tilted: its top is up
-    }
-    const t = targets[step], { w, h: hh } = sizeOf(t);
-    marks[step] = { name: t.name, pos: h.p, normal, up, w, h: hh, angle: angleMode };
-    step = step + 1 < targets.length ? step + 1 : 'done';
-    if (navigator.vibrate) navigator.vibrate(40);
-  }
   drawMarks();
   renderStep();
 }
@@ -437,8 +405,6 @@ $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
 $('btnSkip').onclick = () => { if (typeof step !== 'number') return; marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
-$('btnSurface').onclick = () => { surfaceFor = surfaceFor === step ? -1 : step; renderStep(); };
-$('btnAngle').onclick = () => { angleMode = angleMode === 'phone' ? 'surface' : 'phone'; renderStep(); };
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
 async function start() {
@@ -450,7 +416,7 @@ async function start() {
   try {
     session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('overlay') } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
-  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false; surfaceFor = -1; busy = false; busyText = '';
+  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false; busy = false; busyText = '';
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
   // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
@@ -572,14 +538,14 @@ async function loadRecognition() {
   const say = (t, k) => { $('recInfo').textContent = t; $('recInfo').className = 'small ' + (k === 'err' ? 'msg err' : 'muted'); };
   try {
     published = (await db.request('ar_published?select=*'))[0] || null;
-    if (!published) { recogState = 'none'; say('Not published yet: in the AR editor tap "Publish to phone" so the pictures can be recognised while mapping (otherwise they are marked by the surface).', 'err'); return; }
+    if (!published) { recogState = 'none'; say('Not published yet: in the AR editor tap "Publish to phone" so the pictures can be recognised while mapping (needed to place them).', 'err'); return; }
     const res = await fetch(db.fileUrl(published.mind_path));
     if (!res.ok) throw new Error(res.status);
     recog = await createRecognizer(await res.arrayBuffer());
     recogState = 'ready';
     const missing = targets.filter(t => recIndex(t) < 0).length;
     say(`Recognition ready: each picture is found by the camera when you tap Mark.${missing ? ` ${missing} added after the last publishing cannot be: Publish to phone again.` : ''}`);
-  } catch (e) { recogState = 'error'; say(`Recognition not available (${e.message}): pictures are marked by the surface.`, 'err'); }
+  } catch (e) { recogState = 'error'; say(`Recognition not available (${e.message}): reload the page to try again.`, 'err'); }
 }
 
 /* ---------- start ---------- */
@@ -612,7 +578,7 @@ async function loadRecognition() {
 })();
 // for testing without a phone: the camera picture and the recognition, with a made-up frame
 window.__map_test = {
-  setup(st) { Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; surfaceFor = -1; },
+  setup(st) { Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
   get waiting() { return !!camWanted; },
   grab(frame) { if (camWanted) grabCamera(frame, null); },
   mark: () => markByRecognition(),
