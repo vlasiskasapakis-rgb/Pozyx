@@ -54,7 +54,8 @@
     <details class="card" id="importCard">
       <summary><b>Bring in the existing data</b> <span class="muted small">(the AR images, content, looks and 3D model of the first version)</span></summary>
       <p class="muted small">Copies everything from the older pages (AR editor, AR app and live map without a twin) into a new Digital Twin of yours. The older pages keep working as they are; the copy is independent. Pozyx recordings are not copied.</p>
-      <div class="row"><input type="text" id="impName" value="Tériade Museum" style="flex:1; min-width:200px"><button id="btnImport">Copy into a new twin</button></div>
+      <div class="row"><select id="impInto" aria-label="Copy into" style="width:auto"><option value="">into a new twin named</option></select><input type="text" id="impName" value="Tériade Museum" style="flex:1; min-width:180px"><button id="btnImport">Copy</button></div>
+      <p class="muted small">Copying again into the same twin is safe: it only adds what is missing (e.g. files that failed because the server was busy).</p>
       <p id="impMsg" class="msg"></p>
     </details>
   </section>
@@ -91,6 +92,11 @@ function show() {
 async function loadTwins() {
   try {
     const twins = await db.request('twins?select=id,name,created_at&order=created_at.desc');
+    const into = importedInto || $('impInto').value;
+    importedInto = '';
+    $('impInto').innerHTML = '<option value="">into a new twin named</option>' + twins.map(t => `<option value="${esc(t.id)}">into "${esc(t.name)}"</option>`).join('');
+    if (into && twins.some(t => t.id === into)) $('impInto').value = into;
+    $('impName').hidden = !!$('impInto').value;
     if (!twins.length) { $('list').innerHTML = '<p class="muted">No Digital Twins yet: create one above.</p>'; return; }
     // how many images and looks each has (counted in two small requests)
     const ids = twins.map(t => t.id).join(',');
@@ -155,6 +161,7 @@ $('newForm').onsubmit = async (e) => {
 };
 
 /* ---------- copy the first version's data into a new twin ---------- */
+let importedInto = '';   // after a copy, the list offers that twin for copying again
 async function importLegacy() {
   const name = $('impName').value.trim() || 'Imported';
   const say = (t, k) => msg('impMsg', t, k);
@@ -176,8 +183,11 @@ async function importLegacy() {
     const looks = await all('looks', 'start_unix_ms.asc');
     let room = null;
     try { room = (await db.request('room_model?select=*&id=eq.current', anon))[0] || null; } catch (e) {}
-    const [twin] = await db.request('twins?select=id', { method: 'POST', body: [{ name }], prefer: 'return=representation' });
-    const tid = twin.id;
+    let tid = $('impInto').value;
+    if (!tid) {
+      const [twin] = await db.request('twins?select=id', { method: 'POST', body: [{ name }], prefer: 'return=representation' });
+      tid = twin.id;
+    }
     // files: copied under twins/<twin>/ with the same names
     const files = new Set();
     targets.forEach(t => files.add(t.image_path));
@@ -185,22 +195,27 @@ async function importLegacy() {
     if (published) files.add(published.mind_path);
     if (room) { if (room.model_path) files.add(room.model_path); Object.values(room.model_files || {}).flat().forEach(p => p && files.add(p)); }
     const list = [...files].filter(Boolean);
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, skipped = 0;
     const queue = [...list];
     const worker = async () => {
       while (queue.length) {
         const p = queue.shift();
         try {
-          const res = await fetch(db.fileUrl(p));   // public address of the older file
-          if (!res.ok) throw new Error(res.status);
-          const blob = await res.blob();
-          await db.uploadFile(`twins/${tid}/${p}`, blob, blob.type || 'application/octet-stream');
+          // already copied (an earlier copy into this twin)? A small ranged request tells without downloading it
+          const have = await db.fetchPatiently(db.fileUrl(`twins/${tid}/${p}`) + '?t=' + Date.now(), { headers: { Range: 'bytes=0-0' } });
+          if (have.ok) { skipped++; }
+          else {
+            const res = await db.fetchPatiently(db.fileUrl(p));   // public address of the older file
+            if (!res.ok) throw new Error(res.status);
+            const blob = await res.blob();
+            await db.uploadFile(`twins/${tid}/${p}`, blob, blob.type || 'application/octet-stream');
+          }
         } catch (e) { failed++; }
         done++;
-        say(`Copying files… ${done} of ${list.length}${failed ? ` (${failed} failed)` : ''}`);
+        say(`Copying files… ${done} of ${list.length}${skipped ? ` (${skipped} already there)` : ''}${failed ? ` (${failed} failed)` : ''}`);
       }
     };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    await Promise.all([worker(), worker()]);   // two at a time: gentle on the file server
     say('Copying the database rows…');
     const put = async (table, rows, conflict) => {
       for (let i = 0; i < rows.length; i += 500) {
@@ -220,7 +235,8 @@ async function importLegacy() {
     });
     await put('tw_looks', lk, 'id');
     if (room && room.model_path) await put('tw_room', [{ ...room, twin_id: tid }], 'twin_id');
-    say(`Done: ${targets.length} images, ${overlays.length} items, ${looks.length} looks${room && room.model_path ? ', the 3D model' : ''}${failed ? `. ${failed} files could not be copied` : ''}.`, failed ? 'err' : 'ok');
+    importedInto = tid;
+    say(`Done: ${targets.length} images, ${overlays.length} items, ${looks.length} looks${room && room.model_path ? ', the 3D model' : ''}${failed ? `. ${failed} files could not be copied: click Copy again later to add them` : ''}.`, failed ? 'err' : 'ok');
     loadTwins();
   } catch (e) {
     say(`Could not copy: ${e.message}`, 'err');
@@ -228,6 +244,7 @@ async function importLegacy() {
   $('btnImport').disabled = false;
 }
 $('btnImport').onclick = importLegacy;
+$('impInto').onchange = () => { $('impName').hidden = !!$('impInto').value; };
 
 (async () => {
   if (!db.configured()) { $('cfgMsg').hidden = false; return; }

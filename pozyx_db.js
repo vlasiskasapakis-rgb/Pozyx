@@ -160,6 +160,16 @@ window.pozyxDb = {
 
   /* ---------- file storage (bucket "ar") ---------- */
 
+  // fetch, waiting and trying again when the server is busy (429 too many requests, or 5xx)
+  async fetchPatiently(url, init, tries = 5) {
+    for (let k = 0; ; k++) {
+      const res = await fetch(url, init);
+      if (res.ok || !(res.status === 429 || res.status >= 500) || k >= tries) return res;
+      const after = +res.headers.get('retry-after');
+      await new Promise(r => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 60) * 1000 : 2000 * 2 ** k));
+    }
+  },
+
   // Public address of a stored file
   fileUrl(path) {
     path = this.scopeFile(path);
@@ -170,7 +180,7 @@ window.pozyxDb = {
   async uploadFile(path, blob, contentType) {
     const c = window.POZYX_DB;
     const headers = { apikey: c.key, 'Content-Type': contentType || blob.type || 'application/octet-stream', 'x-upsert': 'true', ...(await this.authHeader()) };
-    const res = await fetch(c.url.replace(/\/+$/, '') + '/storage/v1/object/ar/' + this.scopeFile(path).split('/').map(encodeURIComponent).join('/'), {
+    const res = await this.fetchPatiently(c.url.replace(/\/+$/, '') + '/storage/v1/object/ar/' + this.scopeFile(path).split('/').map(encodeURIComponent).join('/'), {
       method: 'POST', headers, body: blob,
     });
     if (!res.ok) {

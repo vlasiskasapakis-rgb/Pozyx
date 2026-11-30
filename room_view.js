@@ -279,12 +279,23 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   // Returns {zUp} for FBX: whether the model was found (or set) to be Z-up.
   // Large model files are stored gzip-compressed (name ending .gz) and/or in pieces (parts):
   // download the pieces, join them and unpack
-  async function fetchModelData(url, parts, onProgress) {
+  // The file server answers 429 (too many requests) or 5xx when busy: wait and try again
+  async function fetchPatiently(u, onWait) {
+    for (let k = 0; ; k++) {
+      const res = await fetch(u);
+      if (res.ok || !(res.status === 429 || res.status >= 500) || k >= 5) return res;
+      const after = +res.headers.get('retry-after');
+      const wait = Number.isFinite(after) && after > 0 ? Math.min(after, 60) * 1000 : 2000 * 2 ** k;
+      if (onWait) onWait(wait);
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+  async function fetchModelData(url, parts, onProgress, onWait) {
     const urls = parts && parts.length ? parts : [url];
     const blobs = [];
     for (let i = 0; i < urls.length; i++) {
-      const res = await fetch(urls[i]);
-      if (!res.ok) throw new Error(`could not download the model (${res.status})`);
+      const res = await fetchPatiently(urls[i], onWait);
+      if (!res.ok) throw new Error(`could not download the model (${res.status}${res.status === 429 ? ': the file server says too many requests; check Usage in Supabase, then try again in a few minutes' : res.status === 404 || res.status === 400 ? ': the file is missing' : ''})`);
       const total = +res.headers.get('content-length') || 0;
       const reader = res.body.getReader(), chunks = [];
       let loaded = 0;
@@ -316,7 +327,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       });
       const texturesDone = new Promise((res) => { manager.onLoad = res; });
       const fbxLoader = new FBXLoader(manager);
-      root = packed ? fbxLoader.parse(await fetchModelData(url, opts.parts, progress), '') : await fbxLoader.loadAsync(url, progress);
+      root = packed ? fbxLoader.parse(await fetchModelData(url, opts.parts, progress, opts.onWait), '') : await fbxLoader.loadAsync(url, progress);
       // some exporters leave out surface normals, which makes everything black: work them out
       root.traverse((o) => { if (o.isMesh && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); });
       // FBX units: UnitScaleFactor = centimeters per unit (1 = cm, 100 = m); assume cm when missing
@@ -336,7 +347,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
         if (opts.onTextures) opts.onTextures();
       });
     } else {
-      root = (packed ? await loader.parseAsync(await fetchModelData(url, opts.parts, progress), '') : await loader.loadAsync(url, progress)).scene;
+      root = (packed ? await loader.parseAsync(await fetchModelData(url, opts.parts, progress, opts.onWait), '') : await loader.loadAsync(url, progress)).scene;
       setUpright(false);
     }
     planMeshes = [];

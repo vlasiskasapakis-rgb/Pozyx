@@ -312,13 +312,14 @@ async function loadRoomConfig() {
   if (!roomCfg || !roomCfg.model_path) { room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
   room.setAlign(alignOf(roomCfg));
   roomInfo(`Loading ${roomCfg.model_name}…`);
+  const onWait = (ms) => roomInfo(`The file server is busy (too many requests): trying again in ${Math.round(ms / 1000)} s…`);
   try {
     const isFbx = roomCfg.model_type === 'fbx';
     const files = {};
     for (const [name, path] of Object.entries(roomCfg.model_files || {})) if (name !== ':parts') files[name] = db.fileUrl(path);
     const parts = ((roomCfg.model_files || {})[':parts'] || []).map(p => db.fileUrl(p));
     const res = await room.loadModel(db.fileUrl(roomCfg.model_path), (p) => roomInfo(`Loading ${roomCfg.model_name}… ${Math.round(p * 100)}%`),
-      isFbx ? { type: 'fbx', files, parts, zUp: roomCfg.z_up } : { parts });
+      isFbx ? { type: 'fbx', files, parts, zUp: roomCfg.z_up, onWait } : { parts, onWait });
     if (isFbx && roomCfg.z_up == null && res && res.zUp != null) { roomCfg.z_up = res.zUp; db.upsert('room_model', [roomCfg], 'id').catch(() => {}); }
     room.resetView();
     roomInfo(`Model: ${roomCfg.model_name}${isFbx ? ` with ${Object.keys(files).length} texture files` : ''}.`);
