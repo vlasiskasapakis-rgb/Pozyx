@@ -108,7 +108,7 @@ async function loadImage(url) {
 
 /* ---------- AR session ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });   // no smoothing: lighter for the phone in AR
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setPixelRatio(1);
 renderer.xr.enabled = true;
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.5));
@@ -326,6 +326,9 @@ async function start() {
     session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
   step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false;
+  // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
+  // shows it on its own), and the phone has more time left for following where it is
+  renderer.xr.setFramebufferScaleFactor(0.7);
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   const viewer = await session.requestReferenceSpace('viewer');
