@@ -93,7 +93,7 @@ const db = window.pozyxDb;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const twinId = new URLSearchParams(location.search).get('id') || '';
 const msg = (t, k) => { $('msg').textContent = t; $('msg').className = 'msg' + (k ? ' ' + k : ''); };
-let targets = [], images = new Map(), twinName = '';
+let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 
 /* ---------- what is measured ---------- */
 // step: 'floor', then 0..n-1 (the pictures), then 'corners'
@@ -107,7 +107,7 @@ async function loadImage(url) {
 }
 
 /* ---------- AR session ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });   // no smoothing: lighter for the phone in AR
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.xr.enabled = true;
 const scene = new THREE.Scene();
@@ -151,7 +151,20 @@ $('sizeW').addEventListener('input', onSizeInput);
 $('sizeH').addEventListener('input', onSizeInput);
 
 // show what is marked so far, where it was marked
+// one small texture per picture, made once (the photographs are large: uploading them again at every
+// Mark made the camera view stutter)
+const texCache = new Map();
+function smallTexture(name) {
+  if (texCache.has(name)) return texCache.get(name);
+  const img = images.get(name);
+  if (!img) return null;
+  const t = new THREE.CanvasTexture(img);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(name, t);
+  return t;
+}
 function drawMarks() {
+  for (const o of marksGroup.children) { o.geometry.dispose(); o.material.dispose(); }   // the textures stay cached
   marksGroup.clear();
   if (floorY !== null) {
     const f = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fd39b }));
@@ -162,8 +175,7 @@ function drawMarks() {
   marks.forEach((m) => {
     if (!m || !m.pos) return;
     const t = targets.find(x => x.name === m.name), { w, h } = sizeOf(t);
-    const tex = images.get(m.name) ? new THREE.Texture(images.get(m.name)) : null;
-    if (tex) { tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace; }
+    const tex = smallTexture(m.name);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: tex ? 0xffffff : 0x6fd39b, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
     const f = frameOf(m), N = new THREE.Vector3(...f.n), U = new THREE.Vector3(...f.u);
     p.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(U.clone().cross(N).normalize(), U, N));
@@ -208,7 +220,8 @@ function renderStep() {
   } else if (typeof step === 'number') {
     const t = targets[step];
     $('ovImg').hidden = false;
-    $('ovImg').src = db.fileUrl(t.image_path);
+    const src = thumbs.get(t.name) || db.fileUrl(t.image_path);
+    if ($('ovImg').getAttribute('src') !== src) $('ovImg').src = src;
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
     $('ovText').textContent = (angleMode === 'phone'
       ? 'Hold the phone parallel to the picture, the top of the phone toward its top, the circle on its middle, and tap Mark.'
@@ -218,9 +231,12 @@ function renderStep() {
     $('ovTitle').textContent = 'All pictures done';
     $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
   }
-  $('btnMark').disabled = !lastHit || (step === 'done' && !cornerMode);
+  markEnabled = !!lastHit && (step !== 'done' || cornerMode);
+  $('btnMark').disabled = !markEnabled;
 }
 
+const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), Q1 = new THREE.Quaternion();
+let uiAt = -1e9, lastHintText = null, markEnabled = null;
 function onFrame(time, frame) {
   if (frame && hitSource) {
     const ref = renderer.xr.getReferenceSpace(), hits = frame.getHitTestResults(hitSource);
@@ -228,22 +244,28 @@ function onFrame(time, frame) {
       const pose = hits[0].getPose(ref);
       reticle.matrix.fromArray(pose.transform.matrix);
       reticle.visible = true;
-      const q = pose.transform.orientation, n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+      const q = pose.transform.orientation, n = V1.set(0, 1, 0).applyQuaternion(Q1.set(q.x, q.y, q.z, q.w));
       const vp = frame.getViewerPose(ref), cam = vp ? vp.transform.position : null;
       let fwd = null, up = null;
       if (vp) {   // the phone's own angle: where the camera looks and where the phone's top points
-        const o = vp.transform.orientation, vq = new THREE.Quaternion(o.x, o.y, o.z, o.w);
-        fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(vq); up = new THREE.Vector3(0, 1, 0).applyQuaternion(vq);
+        const o = vp.transform.orientation;
+        Q1.set(o.x, o.y, o.z, o.w);
+        fwd = V2.set(0, 0, -1).applyQuaternion(Q1).toArray(); up = V2.set(0, 1, 0).applyQuaternion(Q1).toArray();
       }
-      lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null,
-        fwd: fwd ? fwd.toArray() : null, up: up ? up.toArray() : null };
+      lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null, fwd, up };
     } else { reticle.visible = false; lastHit = null; }
-    const wantPic = typeof step === 'number' && !cornerMode;
-    const onFloor = !!lastHit && floorY !== null && lastHit.n[1] > 0.9 && lastHit.p[1] - floorY < 0.12;
-    $('hint').textContent = !lastHit ? (wantPic ? 'Looking for the surface… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
-      : wantPic && onFloor ? 'The circle is on the floor: aim at the picture (Mark still works for one lying on the floor).' : '';
+    // the screen text changes only a few times a second, and only when it is different (writing to the
+    // page on every camera frame slows the AR view down)
+    if (time - uiAt > 250) {
+      uiAt = time;
+      const wantPic = typeof step === 'number' && !cornerMode;
+      const onFloor = !!lastHit && floorY !== null && lastHit.n[1] > 0.9 && lastHit.p[1] - floorY < 0.12;
+      const hint = !lastHit ? (wantPic ? 'Looking for the surface… move the phone slowly from side to side.' : 'Looking for the floor… move the phone slowly.')
+        : wantPic && onFloor ? 'The circle is on the floor: aim at the picture (Mark still works for one lying on the floor).' : '';
+      if (hint !== lastHintText) { lastHintText = hint; $('hint').textContent = hint; }
+    }
     const can = !!lastHit && (step !== 'done' || cornerMode);
-    if ($('btnMark').disabled === can) $('btnMark').disabled = !can;
+    if (can !== markEnabled) { markEnabled = can; $('btnMark').disabled = !can; }
   }
   renderer.render(scene, camera);
 }
@@ -430,7 +452,15 @@ $('btnSave').onclick = async () => {
   $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" src="${esc(db.fileUrl(t.image_path))}">${i + 1}. ${esc(t.name)}</figure>`).join('');
   $('intro').hidden = false;
   $('btnStart').disabled = false;
-  for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => { if (img) images.set(t.name, img); });
+  // a small copy of each photograph (at most 512 px): for the marks in AR, the thumbnail and the model
+  for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => {
+    if (!img) return;
+    const k = Math.min(1, 512 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    images.set(t.name, c);
+    try { thumbs.set(t.name, c.toDataURL('image/jpeg', 0.8)); } catch (e) {}
+  });
 })();
 window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, glbBlob };   // for testing
 </script>
