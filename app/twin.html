@@ -106,7 +106,7 @@
             <h2>Route of a visit</h2>
             <p class="muted small">Where the visitor went, rebuilt from the images they looked at; the phone is placed from the camera's distance and angle.</p>
             <select id="routeVisit" aria-label="Visit"></select>
-            <div class="row"><button id="routeShow" class="primary">Show route</button><button id="routePlay" disabled>▶ Play</button><button id="routeHide" disabled>Hide</button></div>
+            <div class="row"><button id="routeShow" class="primary">Show route</button><button id="routePlay" disabled>▶ Play</button><button id="routeHide" disabled>Hide</button><button id="routeDelete" class="danger">Delete this route</button></div>
             <label class="chk"><input type="checkbox" id="routePhones" checked> Phone at each look</label>
             <label class="chk"><input type="checkbox" id="routeLabelsOn" checked> Labels</label>
             <p id="routeInfo" class="muted small"></p>
@@ -219,6 +219,7 @@ async function loadVisits() {
   const opts = visits.map(v => `<option value="${esc(v.id)}">${esc(visitName(v))}</option>`).join('');
   $('visit').innerHTML = `<option value="*">All visits (${visits.length})</option>` + opts;
   $('routeVisit').innerHTML = opts || '<option value="">No visits yet</option>';
+  $('routeDelete').disabled = !visits.length;
   if (keep && [...$('visit').options].some(o => o.value === keep)) $('visit').value = keep;
   if (keepR && [...$('routeVisit').options].some(o => o.value === keepR)) $('routeVisit').value = keepR;
   return visits;
@@ -270,16 +271,28 @@ $('btnJson').onclick = async () => {
   };
   download(`${safeName(twin.name)}_${vid === '*' ? 'all' : 'visit'}_looks.json`, JSON.stringify(out, null, 1), 'application/json');
 };
-$('btnDelVisit').onclick = async () => {
-  const vid = $('visit').value;
-  if (vid === '*' || !confirm('Delete every look of this visit? This cannot be undone.')) return;
+// A visit's route is made from its looks: deleting the visit deletes them (and its route)
+async function deleteVisit(vid) {
+  const v = visits.find(x => x.id === vid);
+  if (!v || !confirm(`Delete this visit (${visitName(v)}) and its route? This cannot be undone.`)) return false;
   try {
     await db.request(vid ? `looks?session_id=eq.${encodeURIComponent(vid)}` : 'looks?session_id=is.null', { method: 'DELETE', prefer: 'return=minimal' });
-    looksCache = null;
-    $('visit').value = '*';
-    await loadVisits();
-    runAnalysis();
-  } catch (e) { alert('Could not delete: ' + e.message); }
+  } catch (e) { alert('Could not delete: ' + e.message); return false; }
+  looksCache = null;
+  if ($('visit').value === vid) $('visit').value = '*';
+  await loadVisits();
+  if (tab === 'visitors') runAnalysis();
+  return true;
+}
+$('btnDelVisit').onclick = () => { const vid = $('visit').value; if (vid !== '*') deleteVisit(vid); };
+$('routeDelete').onclick = async () => {
+  const vid = $('routeVisit').value;
+  if (!visits.some(x => x.id === vid)) return;
+  if (await deleteVisit(vid)) {
+    $('routeHide').onclick();
+    $('routeInfo').textContent = 'Route deleted.';
+    $('routeDelete').disabled = !visits.length;
+  }
 };
 $('btnRoute3d').onclick = () => {
   const vid = $('visit').value;
@@ -468,7 +481,7 @@ $('routePlay').onclick = () => {
   room.onRouteEnd = () => { $('routePlay').textContent = '▶ Play'; };
   $('routePlay').textContent = room.playRoute(!room.routePlaying) ? '■ Stop' : '▶ Play';
 };
-$('routeHide').onclick = () => { if (!room) return; room.clearRoute(); $('routeList').innerHTML = ''; $('routeInfo').textContent = ''; $('routePlay').disabled = $('routeHide').disabled = true; $('routePlay').textContent = '▶ Play'; };
+$('routeHide').onclick = () => { if (!room) return; if (room.routePlaying) room.playRoute(false); room.clearRoute(); $('routeList').innerHTML = ''; $('routeInfo').textContent = ''; $('routePlay').disabled = $('routeHide').disabled = true; $('routePlay').textContent = '▶ Play'; };
 $('routePhones').onchange = () => room && room.setLookPhones($('routePhones').checked);
 $('routeLabelsOn').onchange = () => room && room.setRouteLabels($('routeLabelsOn').checked);
 
