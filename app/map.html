@@ -58,6 +58,11 @@
     <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. Type each picture's real size at Mark (or later under "Sizes"); it is also saved to the AR editor's "Painting sizes". Without a size a picture is drawn 60 cm wide. No walls are drawn.</p>
     <div class="imgs" id="imgs"></div>
     <p id="recInfo" class="muted small">Loading the recognition…</p>
+    <div class="card" id="contCard" hidden style="background:var(--soft)">
+      <p id="contInfo" class="small"></p>
+      <div class="row"><button id="btnContinue" class="primary">Continue mapping</button></div>
+      <p class="muted small">Starts by recognising a picture you marked before, which ties this session to the earlier one: then go on with the rest, in another room or on another day.</p>
+    </div>
     <div class="row"><button id="btnStart" class="primary" disabled>Start</button></div>
   </section>
 
@@ -77,7 +82,7 @@
   <div class="panel bot">
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
-    <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button></div>
+    <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
     <div class="row"><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
   </div>
 </div>
@@ -98,8 +103,19 @@ const msg = (t, k) => { $('msg').textContent = t; $('msg').className = 'msg' + (
 let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 
 /* ---------- what is measured ---------- */
-// step: 'floor', then 0..n-1 (the pictures), then 'corners'
-let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cornerMode = false;
+// step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
+// earlier mapping it starts with 'anchor': a picture marked before is recognised again.
+let step = 'floor', floorY = null, marks = [], corners = [], lastHit = null, cornerMode = false, anchorIdx = -1;
+// Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
+// this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
+// which way is down). It is worked out from the anchor picture.
+let toMap = new THREE.Matrix4();
+const mapPoint = (p) => new THREE.Vector3(...p).applyMatrix4(toMap).toArray();
+const mapDir = (d) => new THREE.Vector3(...d).transformDirection(toMap).toArray();
+const isPicStep = () => (typeof step === 'number' || step === 'anchor') && !cornerMode;
+const curIndex = () => step === 'anchor' ? anchorIdx : typeof step === 'number' ? step : -1;
+const curTarget = () => targets[curIndex()] || null;
+const stepKey = () => step === 'anchor' ? 'a' + anchorIdx : step;
 // Recognition: on Mark the camera picture is searched for the picture of this step (as in the visitor
 // app), which gives its exact place and angle. Needs the twin published to phones and "camera-access".
 let recog = null, published = null, recogState = 'loading', camAccess = false, busy = false;
@@ -121,8 +137,10 @@ const reticle = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 32).rotateX(-M
 reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 scene.add(reticle);
-const marksGroup = new THREE.Group();
+const marksGroup = new THREE.Group();   // drawn in the map's coordinates, shown in this session's
+marksGroup.matrixAutoUpdate = false;
 scene.add(marksGroup);
+function setToMap(m) { toMap = m; marksGroup.matrix.copy(m).invert(); marksGroup.matrixWorldNeedsUpdate = true; }
 let hitSource = null;
 
 function sizeOf(t) {
@@ -147,7 +165,7 @@ function setSize(t, wCm, hCm) {
 // typing the width fills in the height from the image's shape; the height can then be changed
 function onSizeInput(e) {
   if (typeof step !== 'number' || cornerMode) return;
-  const t = targets[step];
+  const t = curTarget();
   if (e.target === $('sizeW')) { setSize(t, $('sizeW').value, ''); $('sizeH').value = cm(+t.height_m); }
   else setSize(t, $('sizeW').value, $('sizeH').value);
 }
@@ -202,17 +220,26 @@ function drawMarks() {
 
 function renderStep() {
   const n = targets.length;
-  $('btnBack').disabled = step === 'floor';
+  $('btnBack').disabled = step === 'floor' || step === 'anchor';
   $('btnSkip').hidden = typeof step !== 'number';
-  $('btnCorners').hidden = cornerMode || floorY === null;
-  const pic = typeof step === 'number' && !cornerMode, byRec = pic && canRecognise(targets[step]);
+  $('btnOther').hidden = step !== 'anchor' || marks.filter(m => m && m.pos).length < 2;
+  $('btnCorners').hidden = cornerMode || floorY === null || step === 'anchor';
+  const pic = isPicStep(), byRec = pic && canRecognise(curTarget());
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
     const t = targets[step];
     $('sizeW').value = cm(+t.width_m); $('sizeH').value = cm(+t.height_m);
     $('sizeH').placeholder = 'height';
   }
-  if (step === 'floor') {
+  if (step === 'anchor') {
+    const t = curTarget();
+    $('ovImg').hidden = false;
+    const src = thumbs.get(t.name) || db.fileUrl(t.image_path);
+    if ($('ovImg').getAttribute('src') !== src) $('ovImg').src = src;
+    $('ovTitle').textContent = `Join the earlier mapping: ${t.name}`;
+    $('ovText').textContent = byRec ? `Point the camera at ${t.name} (marked before) and tap Mark when it turns green. Not near it? Tap Other picture.`
+      : 'This picture cannot be recognised (not published): tap Other picture.';
+  } else if (step === 'floor') {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = 'The floor';
     $('ovText').textContent = 'Aim the circle at the floor near you and tap Mark.';
@@ -323,13 +350,13 @@ let liveFound = null, scanning = false, testMode = false;
 const LIVE_MS = 1500;   // a find this recent is used by Mark as it is
 async function scanOnce() {
   if (scanning || busy || !(renderer.xr.isPresenting || testMode)) return;
-  if (typeof step !== 'number' || cornerMode || !canRecognise(targets[step])) { if (liveFound) { liveFound = null; showLive(); } return; }
+  if (!isPicStep() || !canRecognise(curTarget())) { if (liveFound) { liveFound = null; showLive(); } return; }
   scanning = true;
-  const at = step, t = targets[at], shot = await nextCamera();
+  const at = stepKey(), t = curTarget(), shot = await nextCamera();
   const found = shot ? await findIn(shot, recIndex(t)) : null;
   scanning = false;
   if (!shot) { camAccess = false; renderStep(); return; }
-  if (step !== at || busy) return;
+  if (stepKey() !== at || busy) return;
   liveFound = found ? { found, shot, step: at, at: performance.now() } : (liveFound && performance.now() - liveFound.at < 700 ? liveFound : null);
   showLive();
 }
@@ -343,12 +370,12 @@ scene.add(liveGroup);
 const liveMat = new THREE.MeshBasicMaterial({ color: 0x3fd47a, depthTest: false, transparent: true, opacity: 0.95 });
 function showLive() {
   liveGroup.clear();
-  const ok = !!liveFound && liveFound.step === step;
+  const ok = !!liveFound && liveFound.step === stepKey();
   $('btnMark').classList.toggle('found', ok);
-  liveText = ok ? `✓ Found ${targets[step].name}: tap Mark` : (typeof step === 'number' && !cornerMode && canRecognise(targets[step]) ? 'Point the camera at the picture…' : '');
+  liveText = ok ? `✓ Found ${curTarget().name}: tap Mark` : (isPicStep() && canRecognise(curTarget()) ? 'Point the camera at the picture…' : '');
   lastHintText = null;
   if (!ok) return;
-  const t = targets[step], widthM = +t.width_m;
+  const t = curTarget(), widthM = widthFor(t);
   if (!widthM) return;   // without its size its distance is not known: only the text and the green button
   const pose = poseInWorld(liveFound.found, widthM, liveFound.shot.view), { w, h } = sizeOf(t);
   const N = new THREE.Vector3(...pose.normal).normalize(), U = new THREE.Vector3(...pose.up).normalize(), R = U.clone().cross(N).normalize();
@@ -367,8 +394,13 @@ function showLive() {
 let liveText = '';
 
 // Mark: the picture found just now, or else a few camera pictures are searched for it
+// the width the picture is measured with: when joining, the one it was mapped with
+function widthFor(t) {
+  if (step === 'anchor' && marks[anchorIdx] && marks[anchorIdx].w) return marks[anchorIdx].w;
+  return +t.width_m;
+}
 async function markByRecognition() {
-  const t = targets[step], idx = recIndex(t), at = step;
+  const t = curTarget(), idx = recIndex(t), at = stepKey();
   if (liveFound && liveFound.step === at && performance.now() - liveFound.at < LIVE_MS) { placeFound(liveFound.found, liveFound.shot, t, at); return; }
   busy = true; markEnabled = null;
   busyText = 'Looking for the picture… hold still.';
@@ -379,11 +411,13 @@ async function markByRecognition() {
     found = await findIn(shot, idx);
   }
   busy = false; busyText = ''; markEnabled = null;
-  if (step !== at) return;
+  if (stepKey() !== at) return;
   if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again (or Skip it).');
   placeFound(found, shot, t, at);
 }
 function placeFound(found, shot, t, at) {
+  if (step === 'anchor') return joinAt(found, shot, t);
+  at = step;
   // its real width: as typed in, or measured from where the circle hit it (when the circle is on it)
   let widthM = +t.width_m, measured = false;
   if (!widthM) {
@@ -399,13 +433,33 @@ function placeFound(found, shot, t, at) {
     setSize(t, String(widthM * 100), '');
   }
   const pose = poseInWorld(found, widthM, shot.view), { w, h: hh } = sizeOf(t);
-  marks[at] = { name: t.name, pos: pose.pos, normal: pose.normal, up: pose.up, w, h: hh, angle: 'recognised' };
+  marks[at] = { name: t.name, pos: mapPoint(pose.pos), normal: mapDir(pose.normal), up: mapDir(pose.up), w, h: hh, angle: 'recognised' };
+  saveProgress();
   step = at + 1 < targets.length ? at + 1 : 'done';
   liveFound = null; showLive();
   if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
   drawMarks();
   renderStep();
   flash(`✓ ${t.name} marked, ${pose.distance.toFixed(1)} m away${measured ? `; size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
+}
+// Joining: the picture marked before is seen again. Its place and facing then (in the map) and now (in
+// this session) give the turn and the shift between the two.
+function joinAt(found, shot, t) {
+  const old = marks[anchorIdx], pose = poseInWorld(found, widthFor(t), shot.view);
+  const heading = (m) => { const f = frameOf(m), v = f.wall ? f.n : f.u; return Math.atan2(v[0], v[2]); };
+  const yaw = heading(old) - heading({ normal: pose.normal, up: pose.up });
+  const R = new THREE.Matrix4().makeRotationY(yaw);
+  const now = new THREE.Vector3(...pose.pos).applyMatrix4(R), then = new THREE.Vector3(...old.pos);
+  setToMap(new THREE.Matrix4().makeTranslation(then.x - now.x, then.y - now.y, then.z - now.z).multiply(R));
+  // go on with the first picture not placed yet
+  const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
+  step = next >= 0 ? next : 'done';
+  liveFound = null; showLive();
+  if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+  drawMarks();
+  renderStep();
+  warmed = true;
+  flash(`✓ Joined to the earlier mapping with ${t.name}. ${next >= 0 ? `Go on with ${targets[next].name}.` : 'All pictures are placed: Finish, or mark room corners.'}`);
 }
 // the first recognition builds its graphics programs (a second or two): done once, right after the floor
 let warmed = false;
@@ -439,13 +493,13 @@ function onFrame(time, frame) {
     // page on every camera frame slows the AR view down)
     if (time - uiAt > 250) {
       uiAt = time;
-      const wantPic = typeof step === 'number' && !cornerMode;   // pictures are recognised: no surface needed
+      const wantPic = isPicStep();   // pictures are recognised: no surface needed
       const hint = !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
       const shown = busyText || liveText || hint;
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
-    const isPic = typeof step === 'number' && !cornerMode;
-    const can = !busy && (isPic ? canRecognise(targets[step]) : !!lastHit) && (step !== 'done' || cornerMode);
+    const isPic = isPicStep();
+    const can = !busy && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
     if (camWanted) grabCamera(frame, ref);
     if (can !== markEnabled) { markEnabled = can; $('btnMark').disabled = !can; }
   }
@@ -454,11 +508,16 @@ function onFrame(time, frame) {
 
 function mark() {
   if (busy) return;
-  if (typeof step === 'number' && !cornerMode) { if (canRecognise(targets[step])) markByRecognition(); return; }
+  if (isPicStep()) { if (canRecognise(curTarget())) markByRecognition(); return; }
   if (!lastHit) return;
-  const h = lastHit;
-  if (step === 'floor') { floorY = h.p[1]; step = targets.length ? 0 : 'done'; warmRecognition(); }
-  else if (cornerMode) corners.push([h.p[0], h.p[2]]);
+  const p = mapPoint(lastHit.p);
+  if (step === 'floor') {
+    floorY = p[1];
+    const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
+    step = next >= 0 ? next : 'done';
+    warmRecognition();
+  } else if (cornerMode) corners.push([p[0], p[2]]);
+  saveProgress();
   drawMarks();
   renderStep();
 }
@@ -469,16 +528,24 @@ function back() {
   else if (step === 0) step = 'floor';
   else if (typeof step === 'number') step -= 1;
   if (typeof step === 'number') marks[step] = undefined;
+  saveProgress();
   drawMarks();
   renderStep();
 }
 $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
-$('btnSkip').onclick = () => { if (typeof step !== 'number') return; liveFound = null; showLive(); marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; renderStep(); };
+$('btnSkip').onclick = () => { if (typeof step !== 'number') return; liveFound = null; showLive(); marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; saveProgress(); renderStep(); };
+// joining: another of the pictures marked before (the one nearest to where you are)
+$('btnOther').onclick = () => {
+  const done = targets.map((x, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+  if (!done.length) return;
+  anchorIdx = done[(done.indexOf(anchorIdx) + 1) % done.length];
+  liveFound = null; showLive(); renderStep();
+};
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
-async function start() {
+async function start(cont) {
   if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-ar').catch(() => false))) {
     msg('This phone or browser cannot do AR from a web page. Use an Android phone with Chrome and Google Play Services for AR.', 'err');
     return;
@@ -487,7 +554,16 @@ async function start() {
   try {
     session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('overlay') } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
-  step = 'floor'; floorY = null; marks = []; corners = []; cornerMode = false; busy = false; busyText = '';
+  cornerMode = false; busy = false; busyText = '';
+  setToMap(new THREE.Matrix4());
+  if (cont && savedMap) {
+    // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]);
+    marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
+    const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+    anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
+    step = anchorIdx >= 0 ? 'anchor' : 'floor';
+  } else { step = 'floor'; floorY = null; marks = []; corners = []; anchorIdx = -1; }
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
   // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
@@ -513,12 +589,52 @@ async function start() {
     finish();
   });
 }
-$('btnStart').onclick = start;
+$('btnStart').onclick = () => {
+  if (savedMap && !confirm('Start a new mapping? The earlier one stays saved until the new one is saved over it.')) return;
+  start(false);
+};
+$('btnContinue').onclick = () => {
+  const ok = savedMap && savedMap.paintings.some(p => { const t = targets.find(x => x.name === p.name); return t && recIndex(t) >= 0; });
+  if (!ok) { msg(recog ? 'None of the pictures marked before can be recognised: Publish to phone in the AR editor, then try again.' : 'The recognition is still loading: try again in a moment.', 'err'); return; }
+  start(true);
+};
+
+/* ---------- progress kept on this phone, and the saved mapping of the twin ---------- */
+const PROGRESS_KEY = () => 'pozyx.mapping.' + twinId;
+let savedMap = null;   // {floorY, paintings, corners, savedAt, from} to continue from
+function saveProgress() {
+  const m = currentMap(true);
+  try { localStorage.setItem(PROGRESS_KEY(), JSON.stringify({ v: 1, savedAt: Date.now(), map: m })); } catch (e) {}
+  savedMap = { ...m, savedAt: Date.now(), from: 'phone' };
+}
+async function findSavedMap() {
+  let local = null, server = null;
+  try { const x = JSON.parse(localStorage.getItem(PROGRESS_KEY()) || 'null'); if (x && x.map && x.map.paintings && x.map.paintings.length) local = { ...x.map, savedAt: x.savedAt, from: 'phone' }; } catch (e) {}
+  try {
+    const room = (await db.request('room_model?select=*'))[0];
+    const mp = room && room.model_files && room.model_files[':map'];
+    if (mp) {
+      const j = await (await fetch(db.fileUrl(mp) + '?t=' + Date.now())).json();
+      if (j && j.map && j.map.paintings && j.map.paintings.length) server = { ...j.map, savedAt: +room.updated_at_unix_ms || 0, from: 'saved model' };
+    }
+  } catch (e) {}
+  // the newer of the two (the phone's progress is newer when it was not saved as the model yet)
+  savedMap = local && (!server || local.savedAt >= server.savedAt) ? local : server;
+  renderContinue();
+}
+function renderContinue() {
+  $('contCard').hidden = !savedMap;
+  if (!savedMap) { $('btnStart').textContent = 'Start'; return; }
+  const n = savedMap.paintings.length, left = targets.filter(t => !savedMap.paintings.some(p => p.name === t.name)).length;
+  $('contInfo').innerHTML = `<b>An earlier mapping</b> (${savedMap.from === 'phone' ? 'on this phone' : 'the saved 3D model'}, ${new Date(savedMap.savedAt).toLocaleString()}): ${n} picture${n === 1 ? '' : 's'} placed${left ? `, ${left} still to do` : ''}.`;
+  $('btnStart').textContent = 'Start a new mapping';
+  $('btnStart').classList.remove('primary');
+}
 
 /* ---------- the model ---------- */
 let model = null, preview = null;
-function currentMap() {
-  return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: corners.length >= 3 ? corners : [] };
+function currentMap(all) {
+  return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [] };
 }
 let viewSet = false;
 function showModel(map) {
@@ -584,7 +700,7 @@ $('btnGlb').onclick = async () => {
   a.download = (twinName || 'space').replace(/[^A-Za-z0-9._-]+/g, '_') + '_mapped.glb';
   a.click();
 };
-$('btnAgain').onclick = () => { $('result').hidden = true; $('intro').hidden = false; msg(''); };
+$('btnAgain').onclick = () => { $('result').hidden = true; $('intro').hidden = false; msg(''); renderContinue(); };
 $('btnSave').onclick = async () => {
   const say = (t, k) => { $('saveMsg').textContent = t; $('saveMsg').className = 'msg' + (k ? ' ' + k : ''); };
   let old = null;
@@ -639,6 +755,7 @@ async function loadRecognition() {
   $('intro').hidden = false;
   $('btnStart').disabled = false;
   loadRecognition();
+  findSavedMap();
   // a small copy of each photograph (at most 512 px): for the marks in AR, the thumbnail and the model
   for (const t of targets) loadImage(db.fileUrl(t.image_path)).then(img => {
     if (!img) return;
@@ -651,6 +768,9 @@ async function loadRecognition() {
 })();
 // for testing without a phone: the camera picture and the recognition, with a made-up frame
 window.__map_test = {
+  joinSetup(map, idx) { testMode = true; camAccess = true; savedMap = map; floorY = map.floorY; corners = []; cornerMode = false;
+    marks = targets.map(t => map.paintings.find(p => p.name === t.name)); anchorIdx = idx; step = 'anchor'; setToMap(new THREE.Matrix4()); },
+  get toMap() { return toMap.elements.slice(); },
   setup(st) { testMode = true; Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
   get waiting() { return !!camWanted; },
   grab(frame) { if (camWanted) grabCamera(frame, null); },

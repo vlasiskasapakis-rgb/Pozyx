@@ -408,7 +408,12 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     follows where it is while you aim at the floor, then at each AR image in the editor's order (optionally
     the room's corners). On Mark the camera picture is searched for that image with the visitor app's
     recognition (the twin's published file), which gives its exact place and angle (`app/recognize.js`);
-    Pictures that are not published to phones cannot be marked (Skip them). From that it builds a simple model without walls: a floor and
+    Pictures that are not published to phones cannot be marked (Skip them).
+    **Continue mapping**: the progress is kept on the phone after every Mark (and the saved model keeps its
+    map). Continuing starts by recognising a picture marked before; its place then and now ties the new AR
+    session to the earlier map (a turn about the vertical and a shift), so the rest can be mapped in another
+    room or on another day. Join with a picture near the ones still to do: a small error in the turn grows
+    with distance. From that it builds a simple model without walls: a floor and
     each picture at its real size, named like the AR image, so routes work as with a full model. The size
     can be typed in at each Mark (or afterwards in "Sizes"); it is saved to the AR editor's "Painting
     sizes" too, so the visitor app's distance uses it. Walls are lined up with the x and z axes automatically. Exhibits on a table, a stand or
