@@ -41,6 +41,8 @@
   .sizes { width: 100%; border-collapse: collapse; font-size: 14px; }
   .sizes td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--border); }
   .sizes input { border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  #panoArrow { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; font-size: 48px; line-height: 60px; text-align: center; color: #ffd23f; text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
+  #aim.hold { border-color: #ffd23f; box-shadow: 0 0 0 4px rgba(255, 210, 63, 0.5); }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
 </head>
@@ -83,6 +85,7 @@
 <div id="overlay" hidden>
   <div class="panel topp"><img id="ovImg" alt=""><div><b id="ovTitle"></b><div id="ovText" style="font-size:14px; opacity:0.85"></div></div></div>
   <div id="aim"></div>
+  <div id="panoArrow" hidden>▲</div>
   <div class="panel bot">
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
@@ -293,7 +296,7 @@ let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
 // photo comes out lined up with the map by itself. One per room; put together on Finish.
 // a picture is kept when the circle is on a dot (within PANO_AIM_DEG) and the phone turns slower than
 // PANO_STEADY_DPS degrees a second; the dots are PANO_R meters away, so stepping a little does not matter
-const PANO_W = 720, PANO_AIM_DEG = 8, PANO_STEADY_DPS = 30, PANO_R = 2.5;
+const PANO_W = 720, PANO_AIM_DEG = 8, PANO_STEADY_DPS = 30, PANO_R = 2.5, PANO_HOLD_MS = 700;
 let panoMode = null, panos = [], pendingPanos = [], flipLearned = false;
 const panoDots = new THREE.Group();
 scene.add(panoDots);
@@ -304,9 +307,9 @@ function startPano(frame, ref) {
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), c = new THREE.Vector3().setFromMatrixPosition(M);
   const f = new THREE.Vector3(0, 0, -1).transformDirection(M);
   const yaw0 = Math.atan2(f.x, -f.z);   // the targets turn with where you face first
-  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), prevT: null, capturing: false, lastAt: -1e9, aimed: null };
+  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), prevT: null, capturing: false, lastAt: -1e9, aimed: null, holdFrom: null, lost: false, arrowAt: 0 };
   panoDots.clear();
-  for (const t of captureTargets()) {
+  for (const t of captureTargets().filter(t => Math.abs(t.pitch) < 80)) {   // not straight up or down: the phone loses its place there
     const d = new THREE.Vector3(...dirFrom(t.yaw, t.pitch)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
     const m = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
     m.position.copy(c).addScaledVector(d, PANO_R);
@@ -319,8 +322,12 @@ function startPano(frame, ref) {
 }
 function panoFrame(frame, ref, time) {
   const pm = panoMode, vp = frame.getViewerPose(ref);
-  if (!vp || pm.capturing) return;
+  // the phone does not know where it is (only which way it turns): no pictures until it finds its place again
+  pm.lost = !vp || !!vp.emulatedPosition;
+  if (pm.lost) { pm.holdFrom = null; setArrow(null); return; }
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), f = new THREE.Vector3(0, 0, -1).transformDirection(M);
+  if (time - pm.arrowAt > 100) { pm.arrowAt = time; pointArrow(pm, M, vp.views[0]); }
+  if (pm.capturing) return;
   const cam = new THREE.Vector3().setFromMatrixPosition(M);
   // how fast the phone turns (degrees a second, on the AR frames' own clock)
   const dt = pm.prevT == null ? 0 : Math.max(1e-3, (time - pm.prevT) / 1000);
@@ -337,8 +344,13 @@ function panoFrame(frame, ref, time) {
     if (pm.aimed && !pm.aimed.done) pm.aimed.mesh.material.color.set(0xffffff);
     if (aimed) aimed.mesh.material.color.set(0xffd23f);
     pm.aimed = aimed;
+    pm.holdFrom = null;
+    $('aim').classList.toggle('hold', !!aimed);
   }
-  if (!aimed || speed > PANO_STEADY_DPS || time - pm.lastAt < 300) return;
+  // held still on the dot for a moment: then the picture is taken
+  if (!aimed || speed > PANO_STEADY_DPS) { pm.holdFrom = null; return; }
+  if (pm.holdFrom == null) pm.holdFrom = time;
+  if (time - pm.holdFrom < PANO_HOLD_MS || time - pm.lastAt < 300) return;
   pm.capturing = true;
   pm.lastAt = time;
   nextCamera(PANO_W).then(async (shot) => {
@@ -359,13 +371,38 @@ function panoFrame(frame, ref, time) {
       renderStep();
     } catch (e) {
       flash(`A picture could not be kept (${e.message}): aim at the dot again.`);
-    } finally { pm.capturing = false; pm.aimed = null; }
+    } finally { pm.capturing = false; pm.aimed = null; pm.holdFrom = null; $('aim').classList.remove('hold'); }
   });
+}
+// The arrow points from the middle of the screen toward the nearest dot still to take, when it is not
+// already on screen
+let arrowShown = null;
+function setArrow(deg) {
+  const key = deg == null ? 'off' : String(Math.round(deg / 5) * 5);
+  if (key === arrowShown) return;
+  arrowShown = key;
+  $('panoArrow').hidden = deg == null;
+  if (deg != null) $('panoArrow').style.transform = `rotate(${Math.round(deg / 5) * 5}deg) translateY(-120px)`;
+}
+function pointArrow(pm, M, view) {
+  const left = pm.targets.filter(t => !t.done);
+  if (!left.length) { setArrow(null); return; }
+  const cam = new THREE.Vector3().setFromMatrixPosition(M), f = new THREE.Vector3(0, 0, -1).transformDirection(M);
+  let best = null, ba = Infinity;
+  for (const t of left) { const a = f.angleTo(t.mesh.position.clone().sub(cam)); if (a < ba) { ba = a; best = t; } }
+  const inv = M.clone().invert(), v = best.mesh.position.clone().applyMatrix4(inv);   // in the camera's axes: x right, y up, -z ahead
+  const P = view && view.projectionMatrix, tx = P ? 1 / P[0] : 0.5, ty = P ? 1 / P[5] : 0.9;
+  const onScreen = v.z < 0 && Math.abs(v.x / -v.z) < tx * 0.85 && Math.abs(v.y / -v.z) < ty * 0.85;
+  if (onScreen) { setArrow(null); return; }
+  let deg = Math.atan2(v.x, v.y) * 180 / Math.PI;   // 0 = up the screen, 90 = right
+  if (Math.hypot(v.x, v.y) < 1e-3) deg = 90;
+  setArrow(deg);
 }
 function endPano(keep) {
   const pm = panoMode;
   panoMode = null;
   panoDots.clear();
+  setArrow(null); $('aim').classList.remove('hold');
   if (keep && pm && pm.shots.length) {
     const c = pm.shots.reduce((a, s) => a.map((v, i) => v + s.pos[i] / pm.shots.length), [0, 0, 0]);
     pendingPanos.push({ id: Date.now().toString(36), name: `Room ${panos.length + pendingPanos.length + 1}`, shots: pm.shots, center: c });
@@ -584,6 +621,29 @@ function joinAt(found, shot, t) {
   warmed = true;
   flash(`✓ Joined to the earlier mapping with ${t.name}. ${next >= 0 ? `Go on with ${targets[next].name}.` : 'All pictures are placed: Finish, or mark room corners.'}`);
 }
+function onTrackingReset(t) {
+  liveFound = null; showLive();
+  if (t) {
+    // new = T⁻¹·old: what is kept in this session's coordinates moves with it; the map stays as it is
+    const T = new THREE.Matrix4().fromArray(t.matrix), Ti = T.clone().invert();
+    setToMap(toMap.clone().multiply(T));
+    if (panoMode) { for (const d of panoMode.targets) d.mesh.position.applyMatrix4(Ti); panoMode.center.applyMatrix4(Ti); }
+    flash('The phone found its place again: carry on.');
+    return;
+  }
+  const placed = targets.map((x, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+  if (panoMode) endPano(true);
+  if (placed.length) {
+    anchorIdx = placed[placed.length - 1];
+    step = 'anchor';
+    renderStep();
+    flash('The phone lost its place: point at a picture marked before to join again, then carry on (a new 360° can be taken after).');
+  } else {
+    floorY = null; corners = []; step = 'floor'; setToMap(new THREE.Matrix4());
+    drawMarks(); renderStep();
+    flash('The phone lost its place: mark the floor again, then the pictures.');
+  }
+}
 // the first recognition builds its graphics programs (a second or two): done once, right after the floor
 let warmed = false;
 async function warmRecognition() {
@@ -617,7 +677,7 @@ function onFrame(time, frame) {
     if (time - uiAt > 250) {
       uiAt = time;
       const wantPic = isPicStep();   // pictures are recognised: no surface needed
-      const hint = panoMode ? (panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot.')
+      const hint = panoMode ? (panoMode.lost ? 'The phone lost its place: point it at something with detail and move slowly.' : panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot (follow the arrow).')
         : !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
       const shown = busyText || (panoMode ? '' : liveText) || hint;
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
@@ -699,6 +759,9 @@ async function start(cont) {
   renderer.xr.setFramebufferScaleFactor(0.7);
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
+  // When the phone loses its place and finds it again, its AR coordinates can start over: the change is
+  // used when the phone gives it, otherwise the session is tied to the map again with a marked picture
+  renderer.xr.getReferenceSpace().addEventListener('reset', (e) => onTrackingReset(e.transform));
   const viewer = await session.requestReferenceSpace('viewer');
   try { hitSource = await session.requestHitTestSource({ space: viewer, entityTypes: ['plane', 'point'] }); }
   catch (e) { hitSource = await session.requestHitTestSource({ space: viewer }); }
@@ -956,7 +1019,7 @@ window.__map_test = {
   get toMap() { return toMap.elements.slice(); },
   setMap(m) { floorY = m.floorY; marks = targets.map(t => m.paintings.find(p => p.name === t.name)); corners = []; },
   panoStart(frame) { camAccess = true; startPano(frame, null); }, panoFrame(frame, t) { panoFrame(frame, null, t); if (camWanted) grabCamera(frame, null); },
-  get pano() { return panoMode; }, panoDone() { endPano(true); }, finishNow() { finish(); }, get panos() { return panos; }, get pending() { return pendingPanos; },
+  get pano() { return panoMode; }, reset(t) { onTrackingReset(t); }, get arrow() { return arrowShown; }, panoDone() { endPano(true); }, finishNow() { finish(); }, get panos() { return panos; }, get pending() { return pendingPanos; },
   setup(st) { testMode = true; Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
   get waiting() { return !!camWanted; },
   grab(frame) { if (camWanted) grabCamera(frame, null); },
