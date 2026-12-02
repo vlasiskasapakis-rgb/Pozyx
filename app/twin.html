@@ -27,6 +27,8 @@
   @media (max-width: 900px) { .grid3d { grid-template-columns: 1fr; } }
   .roomview { position: relative; width: 100%; height: 70vh; min-height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
   .roomview canvas { display: block; }
+  #panoRooms button { padding: 6px 12px; font-size: 13px; }
+  #panoRooms button[aria-pressed=true] { background: var(--text); color: var(--bg); }
   .roomlabel { position: absolute; transform: translate(-50%, -100%); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   .planlabel { border-color: #e8812a; color: #b85d10; }
   .routelabel { border-color: #3567d6; color: #2a52ad; }
@@ -88,7 +90,15 @@
 
     <section data-panel="space" hidden>
       <div class="grid3d">
-        <div id="room" class="roomview"></div>
+        <div class="list" style="gap:8px; min-width:0">
+          <div class="row" id="viewBar" hidden>
+            <div class="seg" role="group" aria-label="View"><button data-view="3d" aria-pressed="true">3D</button><button data-view="360" aria-pressed="false">360°</button></div>
+            <div class="row" id="panoRooms" hidden></div>
+          </div>
+          <div id="room" class="roomview"></div>
+          <div id="pano" class="roomview" hidden></div>
+          <p id="panoHint" class="muted small" hidden>Drag to look around, scroll to zoom. The white rings on the floor are the other rooms' 360° photos: click one to go there. During Play the view follows the visitor from room to room.</p>
+        </div>
         <div class="list">
           <div class="card">
             <h2>3D model <span class="muted small">(optional)</span></h2>
@@ -131,7 +141,7 @@
 <script src="../pozyx_db.js?v=2026-11-30b"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-11-30d';
+const V = '2026-12-02a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -159,7 +169,8 @@ function setTab(t) {
   if (t === 'ar' && !$('editorFrame').src) $('editorFrame').src = editorUrl();
   if (t === 'visitors') { loadVisits().then(runAnalysis); }
   if (t === 'space') openSpace();
-  if (room) { if (t === 'space') room.show(); else room.hide(); }
+  if (room) { if (t === 'space' && viewMode === '3d') room.show(); else room.hide(); }
+  if (panoView) { if (t === 'space' && viewMode === '360') panoView.show(); else panoView.hide(); }
 }
 document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
 const editorUrl = () => `../ar_editor.html?twin=${encodeURIComponent(twinId)}`;
@@ -348,8 +359,58 @@ async function loadRoomConfig() {
     if (isFbx && roomCfg.z_up == null && res && res.zUp != null) { roomCfg.z_up = res.zUp; db.upsert('room_model', [roomCfg], 'id').catch(() => {}); }
     room.resetView();
     roomInfo(`Model: ${roomCfg.model_name}${isFbx ? ` with ${Object.keys(files).length} texture files` : ''}.`);
+    await loadPanos();
   } catch (e) { roomInfo(`Could not load the model: ${e.message}`, true); }
 }
+/* ---------- 360° photos of the rooms (taken while mapping the images: app/map.html) ---------- */
+let panoView = null, panoList = [], viewMode = '3d';
+async function loadPanos() {
+  panoList = [];
+  const mp = roomCfg && roomCfg.model_files && roomCfg.model_files[':map'];
+  if (mp) {
+    try {
+      const j = await (await fetch(db.fileUrl(mp) + '?t=' + (roomCfg.updated_at_unix_ms || Date.now()))).json();
+      const frame = j.frame, list = (j.map && j.map.panos) || [];
+      if (frame && list.length) {
+        const { mapToModel } = await import('./mapped_room.js?v=' + V);
+        panoList = list.filter(p => p.path && p.center).map(p => ({ id: p.id, name: p.name, url: db.fileUrl(p.path), center: mapToModel(p.center, frame), turnDeg: frame.turnDeg }));
+      }
+    } catch (e) {}
+  }
+  $('viewBar').hidden = !panoList.length;
+  if (!panoList.length) { setView('3d'); return; }
+  if (!panoView) {
+    const { createPanoView } = await import('./pano_route.js?v=' + V);
+    panoView = createPanoView($('pano'));
+    panoView.onChange = (i) => renderPanoRooms(i);
+    panoView.onPlayEnd = () => { $('routePlay').textContent = '▶ Play'; };
+  }
+  panoView.setPanos(panoList);
+  panoView.go(0);
+  if (room && room.routeData) panoView.setRoute(room.routeData());
+  renderPanoRooms(panoView.current);
+}
+function renderPanoRooms(cur) {
+  $('panoRooms').hidden = viewMode !== '360' || panoList.length < 2;
+  $('panoRooms').innerHTML = panoList.map((p, i) => `<button data-room="${i}" aria-pressed="${i === cur}">${esc(p.name)}</button>`).join('');
+}
+$('panoRooms').addEventListener('click', (e) => { const b = e.target.closest('[data-room]'); if (b && panoView) panoView.go(+b.dataset.room); });
+function setView(v) {
+  if (v === '360' && !panoView) v = '3d';
+  if (room && room.routePlaying) room.playRoute(false);
+  if (panoView && panoView.playing) panoView.play(false);
+  $('routePlay').textContent = '▶ Play';
+  viewMode = v;
+  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+  $('room').hidden = v !== '3d';
+  $('pano').hidden = v !== '360';
+  $('panoHint').hidden = v !== '360';
+  if (room) { if (v === '3d' && tab === 'space') room.show(); else room.hide(); }
+  if (panoView) { if (v === '360' && tab === 'space') panoView.show(); else panoView.hide(); }
+  renderPanoRooms(panoView ? panoView.current : -1);
+}
+document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => setView(b.dataset.view); });
+
 // Supabase's free plan takes files up to 50 MB: bigger ones are compressed, then sent in pieces
 const MAX_FILE = 50 * 1024 * 1024, PIECE = 45 * 1024 * 1024;
 async function packModel(file) {
@@ -475,6 +536,7 @@ async function showRoute() {
   if (!res) return;
   room.setLookPhones($('routePhones').checked);
   room.setRouteLabels($('routeLabelsOn').checked);
+  if (panoView) panoView.setRoute(room.routeData());
   $('routePlay').disabled = $('routeHide').disabled = !res.stops.length;
   $('routePlay').textContent = '▶ Play';
   const mins = (stops[stops.length - 1].end - stops[0].start) / 60000;
@@ -489,13 +551,16 @@ async function showRoute() {
 }
 $('routeShow').onclick = () => whenModel(showRoute);
 $('routePlay').onclick = () => {
+  if (viewMode === '360' && panoView) { $('routePlay').textContent = panoView.play(!panoView.playing) ? '■ Stop' : '▶ Play'; return; }
   if (!room) return;
   room.onRouteEnd = () => { $('routePlay').textContent = '▶ Play'; };
   $('routePlay').textContent = room.playRoute(!room.routePlaying) ? '■ Stop' : '▶ Play';
 };
-$('routeHide').onclick = () => { if (!room) return; if (room.routePlaying) room.playRoute(false); room.clearRoute(); $('routeList').innerHTML = ''; $('routeInfo').textContent = ''; $('routePlay').disabled = $('routeHide').disabled = true; $('routePlay').textContent = '▶ Play'; };
+$('routeHide').onclick = () => { if (!room) return; if (room.routePlaying) room.playRoute(false); room.clearRoute(); if (panoView) panoView.setRoute(null); $('routeList').innerHTML = ''; $('routeInfo').textContent = ''; $('routePlay').disabled = $('routeHide').disabled = true; $('routePlay').textContent = '▶ Play'; };
 $('routePhones').onchange = () => room && room.setLookPhones($('routePhones').checked);
 $('routeLabelsOn').onchange = () => room && room.setRouteLabels($('routeLabelsOn').checked);
+
+window.__twin = { get panoView() { return panoView; }, get panos() { return panoList; } };   // for testing
 
 /* ---------- settings ---------- */
 $('btnRename').onclick = async () => {

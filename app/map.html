@@ -31,6 +31,9 @@
   #overlay button.primary { background: #f2a541; border-color: #f2a541; color: #1b1206; font-size: 17px; padding: 13px 28px; }
   #overlay button:disabled { opacity: 0.4; }
   #overlay button#btnMark.found { background: #3fd47a; border-color: #3fd47a; color: #062b14; box-shadow: 0 0 0 4px rgba(63, 212, 122, 0.35); }
+  .panorow { display: flex; gap: 10px; align-items: center; }
+  .panorow img { width: 120px; height: 60px; object-fit: cover; border-radius: 6px; background: var(--soft); }
+  .panorow input { max-width: 220px; }
   #hint { font-size: 14px; color: #ffd28a; min-height: 1.4em; text-align: center; }
   #sizeRow { justify-content: center; align-items: center; gap: 6px; font-size: 15px; }
   #sizeRow input, .sizes input { width: 74px; font: 16px system-ui, sans-serif; padding: 8px; border-radius: 8px; text-align: center; }
@@ -69,6 +72,7 @@
   <section id="result" class="list" hidden>
     <div id="preview"></div>
     <p id="resInfo" class="muted small"></p>
+    <div class="card" id="panoCard" hidden><b>360° photos</b><p id="panoInfo" class="muted small"></p><div id="panoList" class="list"></div></div>
     <details class="card"><summary><b>Sizes</b> <span class="muted small">(real width and height in cm; changes update the model and the AR editor)</span></summary>
       <table class="sizes" id="sizes"></table></details>
     <div class="row"><button id="btnSave" class="primary">Save as this twin's 3D model</button><button id="btnGlb">Download GLB</button><button id="btnAgain">Map again</button></div>
@@ -83,7 +87,8 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
-    <div class="row"><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
 
@@ -92,7 +97,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-11-30e';
+import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-12-02a';
+import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture } from './recognize.js?v=2026-11-30f';
 
 const $ = (id) => document.getElementById(id);
@@ -220,6 +226,18 @@ function drawMarks() {
 
 function renderStep() {
   const n = targets.length;
+  const inPano = !!panoMode;
+  $('panoRow').hidden = !inPano;
+  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
+  $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
+  if (inPano) {
+    const done = panoMode.targets.filter(t => t.done).length;
+    $('ovImg').hidden = true;
+    $('sizeRow').hidden = true;
+    $('ovTitle').textContent = `360° of this room: ${done} of ${panoMode.targets.length}`;
+    $('ovText').textContent = 'Stand in one spot in the middle of the room and turn slowly, pointing the circle at each white dot and holding still: it turns green when taken. Tap Done 360° when the dots are green.';
+    return;
+  }
   $('btnBack').disabled = step === 'floor' || step === 'anchor';
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnOther').hidden = step !== 'anchor' || marks.filter(m => m && m.pos).length < 2;
@@ -269,54 +287,138 @@ function renderStep() {
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), Q1 = new THREE.Quaternion();
 let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
 
+/* ---------- 360° photo of a room, taken while mapping ---------- */
+// Stand still in the middle of the room and turn: the camera picture is kept each time the phone points
+// at one of the dots around you. The phone's AR knows exactly where each picture looked, so the 360°
+// photo comes out lined up with the map by itself. One per room; put together on Finish.
+const PANO_W = 720, PANO_AIM_DEG = 7, PANO_STEADY_DEG = 0.7;
+let panoMode = null, panos = [], pendingPanos = [], flipLearned = false;
+const panoDots = new THREE.Group();
+scene.add(panoDots);
+const dotGeo = new THREE.SphereGeometry(0.045, 16, 12);
+function startPano(frame, ref) {
+  const vp = frame.getViewerPose(ref);
+  if (!vp) return;
+  const M = new THREE.Matrix4().fromArray(vp.transform.matrix), c = new THREE.Vector3().setFromMatrixPosition(M);
+  const f = new THREE.Vector3(0, 0, -1).transformDirection(M);
+  const yaw0 = Math.atan2(f.x, -f.z);   // the targets turn with where you face first
+  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), capturing: false, lastAt: 0 };
+  panoDots.clear();
+  for (const t of captureTargets()) {
+    const d = new THREE.Vector3(...dirFrom(t.yaw, t.pitch)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
+    const m = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+    m.position.copy(c).addScaledVector(d, 1.6);
+    m.renderOrder = 30;
+    panoDots.add(m);
+    panoMode.targets.push({ dir: d, done: false, mesh: m, ring: Math.abs(t.pitch) < 1 });
+  }
+  renderStep();
+}
+function panoFrame(frame, ref, time) {
+  const pm = panoMode, vp = frame.getViewerPose(ref);
+  if (!vp || pm.capturing) return;
+  const M = new THREE.Matrix4().fromArray(vp.transform.matrix), f = new THREE.Vector3(0, 0, -1).transformDirection(M);
+  const turn = f.angleTo(pm.prevF) * 180 / Math.PI;
+  pm.prevF.copy(f);
+  if (turn > PANO_STEADY_DEG || time - pm.lastAt < 350) return;   // hold the phone still for a moment
+  const aim = pm.targets.filter(t => !t.done && f.angleTo(t.dir) * 180 / Math.PI < PANO_AIM_DEG);
+  if (!aim.length) return;
+  pm.capturing = true;
+  nextCamera(PANO_W).then(async (shot) => {
+    if (!shot || panoMode !== pm) { pm.capturing = false; return; }
+    // the picture's direction in the map: this session's camera turned by toMap
+    const V = new THREE.Matrix4().fromArray(shot.view), Mm = toMap.clone().multiply(V), e = Mm.elements;
+    const m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]];   // row-major: columns are the camera's axes
+    const c = document.createElement('canvas'); c.width = shot.W; c.height = shot.H;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(shot.pix.buffer), shot.W, shot.H), 0, 0);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));   // kept small until the photo is put together
+    const fw = new THREE.Vector3(0, 0, -1).transformDirection(V);
+    for (const t of pm.targets) if (!t.done && fw.angleTo(t.dir) * 180 / Math.PI < PANO_AIM_DEG + 3) { t.done = true; t.mesh.material.color.set(0x3fd47a); }
+    pm.shots.push({ blob, m, K: shot.K, W: shot.W, H: shot.H, pos: mapPoint(new THREE.Vector3().setFromMatrixPosition(V).toArray()) });
+    pm.lastAt = performance.now();
+    pm.capturing = false;
+    if (navigator.vibrate) navigator.vibrate(20);
+    renderStep();
+  });
+}
+function endPano(keep) {
+  const pm = panoMode;
+  panoMode = null;
+  panoDots.clear();
+  if (keep && pm && pm.shots.length) {
+    const c = pm.shots.reduce((a, s) => a.map((v, i) => v + s.pos[i] / pm.shots.length), [0, 0, 0]);
+    pendingPanos.push({ id: Date.now().toString(36), name: `Room ${panos.length + pendingPanos.length + 1}`, shots: pm.shots, center: c });
+    flash(`✓ 360° kept (${pm.shots.length} pictures). It is put together when you tap Finish.`);
+  }
+  renderStep();
+}
+$('btnPano').onclick = () => { panoWanted = true; };
+$('btnPanoDone').onclick = () => {
+  if (!panoMode) return;
+  const ring = panoMode.targets.filter(t => t.ring && !t.done).length;
+  if (ring && !confirm(`${ring} dot${ring === 1 ? '' : 's'} around the middle are not taken: that part of the photo stays grey. Keep it anyway?`)) return;
+  endPano(true);
+};
+$('btnPanoCancel').onclick = () => endPano(false);
+let panoWanted = false;
+
 /* ---------- the camera picture (WebXR "camera-access"), copied small on the graphics chip ---------- */
 const CAM_W = 480;
-let camWanted = null, camGl = null;
+let camWanted = null;
 // everyone waiting for the next camera picture gets the same one
 let camWaiters = [];
-function nextCamera() { return new Promise((resolve) => { camWaiters.push(resolve); camWanted = true; }); }
+function nextCamera(width = CAM_W) { return new Promise((resolve) => { camWaiters.push({ resolve, width }); camWanted = true; }); }
+// one small copy per size asked for (480 px for recognition, larger for 360° photos)
+let camCopies = new Map(), camBinding = null, camSession = null;
 function grabCamera(frame, ref) {
   const waiters = camWaiters;
   camWaiters = []; camWanted = null;
-  const done = (v) => waiters.forEach(w => w(v));
+  const doneAll = (v) => waiters.forEach(w => w.resolve(v));
   try {
     const vp = frame.getViewerPose(ref), view = vp && vp.views[0];
-    if (!view || !view.camera || typeof XRWebGLBinding === 'undefined') { done(null); return; }
+    if (!view || !view.camera || typeof XRWebGLBinding === 'undefined') { doneAll(null); return; }
     const gl = renderer.getContext(), session = renderer.xr.getSession();
-    const W = CAM_W, H = Math.round(CAM_W * view.camera.height / view.camera.width);
-    if (!camGl || camGl.W !== W || camGl.H !== H || camGl.session !== session) {
-      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
-      const prog = gl.createProgram();
-      gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
-      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }'));
-      gl.linkProgram(prog);
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      camGl = { W, H, prog, buf, fbo, session, binding: new XRWebGLBinding(session, gl), pix: new Uint8Array(W * H * 4) };
+    if (!camBinding || camSession !== session) { camBinding = new XRWebGLBinding(session, gl); camSession = session; camCopies = new Map(); }
+    const camTex = camBinding.getCameraImage(view.camera);
+    if (!camTex) { renderer.resetState(); doneAll(null); return; }
+    const viewM = Array.from(view.transform.matrix), hit = lastHit;
+    for (const width of new Set(waiters.map(w => w.width))) {
+      const W = width, H = Math.round(width * view.camera.height / view.camera.width);
+      let cg = camCopies.get(W + 'x' + H);
+      if (!cg) {
+        const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+        const prog = gl.createProgram();
+        gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
+        gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }'));
+        gl.linkProgram(prog);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        cg = { W, H, prog, buf, fbo, pix: new Uint8Array(W * H * 4) };
+        camCopies.set(W + 'x' + H, cg);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cg.fbo);
+      gl.viewport(0, 0, W, H);
+      gl.useProgram(cg.prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cg.buf);
+      const loc = gl.getAttribLocation(cg.prog, 'p');
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+      gl.uniform1i(gl.getUniformLocation(cg.prog, 't'), 0);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, cg.pix);
+      const shot = { pix: cg.pix.slice(), W, H, K: intrinsicsFrom(view.projectionMatrix, W, H), view: viewM, hit };
+      waiters.filter(w => w.width === width).forEach(w => w.resolve(shot));
     }
-    const camTex = camGl.binding.getCameraImage(view.camera);
-    if (!camTex) { renderer.resetState(); done(null); return; }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, camGl.fbo);
-    gl.viewport(0, 0, W, H);
-    gl.useProgram(camGl.prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, camGl.buf);
-    const loc = gl.getAttribLocation(camGl.prog, 'p');
-    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
-    gl.uniform1i(gl.getUniformLocation(camGl.prog, 't'), 0);
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, camGl.pix);
     renderer.resetState();   // three.js takes over the GL state again
-    done({ pix: camGl.pix.slice(), W, H, K: intrinsicsFrom(view.projectionMatrix, W, H), view: Array.from(view.transform.matrix), hit: lastHit });
-  } catch (e) { try { renderer.resetState(); } catch (e2) {} done(null); }
+  } catch (e) { try { renderer.resetState(); } catch (e2) {} doneAll(null); }
 }
 // the copied rows as a picture; which way up the camera picture comes is learnt on the first success
 let flipOrder = [true, false];
@@ -336,7 +438,7 @@ function findIn(shot, idx) {
     for (const flip of flipOrder) {
       let f = null;
       try { f = await recog.find(pictureOf(shot, flip), shot.K, idx); } catch (e) { f = null; }
-      if (f) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; return f; }
+      if (f) { if (flip !== flipOrder[0]) flipOrder = [flip, !flip]; flipLearned = true; return f; }
     }
     return null;
   });
@@ -349,7 +451,7 @@ function findIn(shot, idx) {
 let liveFound = null, scanning = false, testMode = false;
 const LIVE_MS = 1500;   // a find this recent is used by Mark as it is
 async function scanOnce() {
-  if (scanning || busy || !(renderer.xr.isPresenting || testMode)) return;
+  if (scanning || busy || panoMode || !(renderer.xr.isPresenting || testMode)) return;
   if (!isPicStep() || !canRecognise(curTarget())) { if (liveFound) { liveFound = null; showLive(); } return; }
   scanning = true;
   const at = stepKey(), t = curTarget(), shot = await nextCamera();
@@ -500,6 +602,8 @@ function onFrame(time, frame) {
     }
     const isPic = isPicStep();
     const can = !busy && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
+    if (panoWanted) { panoWanted = false; startPano(frame, ref); }
+    if (panoMode) panoFrame(frame, ref, time);
     if (camWanted) grabCamera(frame, ref);
     if (can !== markEnabled) { markEnabled = can; $('btnMark').disabled = !can; }
   }
@@ -559,11 +663,13 @@ async function start(cont) {
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
     floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]);
+    panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
     anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
     step = anchorIdx >= 0 ? 'anchor' : 'floor';
-  } else { step = 'floor'; floorY = null; marks = []; corners = []; anchorIdx = -1; }
+  } else { step = 'floor'; floorY = null; marks = []; corners = []; anchorIdx = -1; panos = []; }
+  pendingPanos = []; panoMode = null; panoWanted = false;
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
   // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
@@ -582,7 +688,8 @@ async function start(cont) {
   session.addEventListener('end', () => {
     if (camWaiters.length) { camWaiters.forEach(w => w(null)); camWaiters = []; camWanted = null; }
     liveFound = null; showLive();
-    camGl = null;
+    if (panoMode) endPano(true);
+    camBinding = null; camCopies = new Map();
     renderer.setAnimationLoop(null);
     hitSource = null;
     $('overlay').hidden = true;
@@ -634,7 +741,8 @@ function renderContinue() {
 /* ---------- the model ---------- */
 let model = null, preview = null;
 function currentMap(all) {
-  return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [] };
+  return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [],
+    panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
 let viewSet = false;
 function showModel(map) {
@@ -680,6 +788,56 @@ $('sizes').addEventListener('change', (e) => {
   p.w = sz.w; p.h = sz.h;
   showModel(lastMap);
 });
+// Put the 360° photos together and keep them with the twin's files
+async function buildPanos() {
+  if (!pendingPanos.length) { renderPanos(); return; }
+  $('panoCard').hidden = false;
+  const say = (t) => { $('panoInfo').textContent = t; };
+  while (pendingPanos.length) {
+    const p = pendingPanos[0];
+    try {
+      say(`Putting together ${p.name} (${p.shots.length} pictures)…`);
+      const shots = [];
+      for (const s of p.shots) {
+        const bmp = await createImageBitmap(s.blob), c = document.createElement('canvas');
+        c.width = s.W; c.height = s.H;
+        const ctx = c.getContext('2d'); ctx.drawImage(bmp, 0, 0);
+        shots.push({ raw: ctx.getImageData(0, 0, s.W, s.H), m: s.m, K: s.K });
+      }
+      const flipRows = (img) => { const o = new ImageData(img.width, img.height), row = img.width * 4; for (let y = 0; y < img.height; y++) o.data.set(img.data.subarray((img.height - 1 - y) * row, (img.height - y) * row), y * row); return o; };
+      // which way up the camera pictures come: known from the recognition, or else the way the pictures agree best
+      let flip = flipOrder[0];
+      if (!flipLearned && shots.length > 1) {
+        const small = (fl) => shots.map(x => ({ data: fl ? flipRows(x.raw) : x.raw, m: x.m, K: x.K }));
+        const a = await stitchPosed(small(true), { width: 512, seam: true }), b = await stitchPosed(small(false), { width: 512, seam: true });
+        flip = a.seam <= b.seam;
+      }
+      const eq = await stitchPosed(shots.map(x => ({ data: flip ? flipRows(x.raw) : x.raw, m: x.m, K: x.K })), { width: 3072, onProgress: (f) => say(`Putting together ${p.name}… ${Math.round(f * 100)}%`) });
+      const c = document.createElement('canvas'); c.width = eq.width; c.height = eq.height;
+      c.getContext('2d').putImageData(eq, 0, 0);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+      say(`Saving ${p.name}…`);
+      const path = `room/panos/${p.id}.jpg`;
+      await db.uploadFile(path, blob, 'image/jpeg');
+      panos.push({ id: p.id, name: p.name, path, center: p.center });
+      pendingPanos.shift();
+      saveProgress();
+    } catch (e) { say(`Could not put together ${p.name}: ${e.message}. Tap Retry.`); renderPanos(true); return; }
+  }
+  say('');
+  renderPanos();
+}
+function renderPanos(retry) {
+  $('panoCard').hidden = !panos.length && !pendingPanos.length;
+  $('panoList').innerHTML = panos.map((p, i) => `<div class="panorow"><img alt="" src="${esc(db.fileUrl(p.path))}"><input type="text" data-pano="${i}" value="${esc(p.name)}" aria-label="Room name"><button class="link" data-del="${i}">Remove</button></div>`).join('') +
+    (retry ? '<button id="btnPanoRetry">Retry</button>' : '');
+  if (!$('panoInfo').textContent) $('panoInfo').textContent = panos.length ? 'Shown in the twin\'s 3D space (360° view), one per room. Name the rooms:' : '';
+  const r = document.getElementById('btnPanoRetry');
+  if (r) r.onclick = () => buildPanos();
+}
+$('panoList').addEventListener('change', (e) => { const i = e.target.dataset.pano; if (i != null) { panos[+i].name = e.target.value.trim() || panos[+i].name; if (lastMap) lastMap.panos = currentMap().panos; saveProgress(); } });
+$('panoList').addEventListener('click', (e) => { const i = e.target.dataset.del; if (i == null) return; panos.splice(+i, 1); if (lastMap) lastMap.panos = currentMap().panos; saveProgress(); renderPanos(); });
+
 function finish() {
   const map = currentMap();
   if (!map.paintings.length) { msg('No picture was marked, so there is nothing to build. Start again.', 'err'); $('intro').hidden = false; return; }
@@ -688,6 +846,7 @@ function finish() {
   viewSet = false;
   renderSizes(map);
   showModel(map);
+  buildPanos().then(() => { lastMap.panos = currentMap().panos; });
 }
 let lastMap = null;
 async function glbBlob() {
@@ -711,11 +870,13 @@ $('btnSave').onclick = async () => {
     say('Saving…');
     const stamp = Date.now().toString(36), path = `room/${stamp}_mapped.glb`, mapPath = `room/${stamp}_map.json`;
     await db.uploadFile(path, await glbBlob(), 'model/gltf-binary');
-    await db.uploadFile(mapPath, new Blob([JSON.stringify({ format: 'mapped-space', version: 1, map: lastMap })], { type: 'application/json' }), 'application/json');
+    if (pendingPanos.length) { say('Wait until the 360° photos are put together.', 'err'); $('btnSave').disabled = false; return; }
+    lastMap.panos = currentMap().panos;
+    await db.uploadFile(mapPath, new Blob([JSON.stringify({ format: 'mapped-space', version: 2, map: lastMap, frame: model.userData.frame })], { type: 'application/json' }), 'application/json');
     const cfg = { id: 'current', offset_x: 0, offset_y: 0, offset_z: 0, rotation_deg: 0, scale: 1, z_up: null,
       model_path: path, model_name: `Mapped space (${lastMap.paintings.length} pictures)`, model_type: 'glb', model_files: { ':map': mapPath }, updated_at_unix_ms: Date.now() };
     await db.upsert('room_model', [cfg], 'id');
-    if (old) db.removeFiles([old.model_path, ...Object.values(old.model_files || {}).flat()].filter(Boolean)).catch(() => {});
+    if (old) db.removeFiles([old.model_path, ...Object.values(old.model_files || {}).flat()].filter(p => p && !/\/panos\//.test(p))).catch(() => {});   // the 360° photos stay
     say('Saved. The twin\'s "3D space" now shows it, with the routes of visits.', 'ok');
     $('back').href = `twin.html?id=${encodeURIComponent(twinId)}#space`;
   } catch (e) { say(`Could not save: ${e.message}`, 'err'); }
@@ -771,6 +932,9 @@ window.__map_test = {
   joinSetup(map, idx) { testMode = true; camAccess = true; savedMap = map; floorY = map.floorY; corners = []; cornerMode = false;
     marks = targets.map(t => map.paintings.find(p => p.name === t.name)); anchorIdx = idx; step = 'anchor'; setToMap(new THREE.Matrix4()); },
   get toMap() { return toMap.elements.slice(); },
+  setMap(m) { floorY = m.floorY; marks = targets.map(t => m.paintings.find(p => p.name === t.name)); corners = []; },
+  panoStart(frame) { camAccess = true; startPano(frame, null); }, panoFrame(frame, t) { panoFrame(frame, null, t); if (camWanted) grabCamera(frame, null); },
+  get pano() { return panoMode; }, panoDone() { endPano(true); }, finishNow() { finish(); }, get panos() { return panos; }, get pending() { return pendingPanos; },
   setup(st) { testMode = true; Object.assign(targets[st.step], st.size || {}); step = st.step; floorY = 0; camAccess = true; cornerMode = false; },
   get waiting() { return !!camWanted; },
   grab(frame) { if (camWanted) grabCamera(frame, null); },

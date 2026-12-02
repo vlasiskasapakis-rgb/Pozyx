@@ -155,3 +155,68 @@ export function quatFromYawPitch(yaw, pitch) {
   const qy = yawQuat(-yaw), hp = pitch * D / 2, qx = [Math.sin(hp), 0, 0, Math.cos(hp)];
   return mulQuat(qy, qx);
 }
+
+// Stitch photos whose exact camera is known (WebXR: app/map.html): each shot has its rotation
+// m (3x3 row-major, camera axes -> world; camera looks along -z, y up) and lens K {fx, fy, cx, cy} in its
+// own pixels. Same equirectangular layout and soft seams as stitch(); `step` lets the page breathe.
+export async function stitchPosed(shots, { width = 3072, onProgress, seam = false } = {}) {
+  const W = width, H = width / 2, n = W * H;
+  const acc = new Float32Array(n * 3), wsum = new Float32Array(n);
+  const acc2 = seam ? new Float32Array(n) : null, cnt = seam ? new Uint8Array(n) : null;
+  const sinLon = new Float32Array(W), cosLon = new Float32Array(W), sinLat = new Float32Array(H), cosLat = new Float32Array(H);
+  for (let i = 0; i < W; i++) { const lon = ((i + 0.5) / W) * 2 * Math.PI - Math.PI; sinLon[i] = Math.sin(lon); cosLon[i] = Math.cos(lon); }
+  for (let j = 0; j < H; j++) { const lat = Math.PI / 2 - ((j + 0.5) / H) * Math.PI; sinLat[j] = Math.sin(lat); cosLat[j] = Math.cos(lat); }
+  let t0 = performance.now();
+  for (let s = 0; s < shots.length; s++) {
+    const { data, m, K } = shots[s], iw = data.width, ih = data.height, px = data.data;
+    const fw = [-m[2], -m[5], -m[8]];
+    const half = Math.atan(Math.hypot(Math.max(K.cx, iw - K.cx) / K.fx, Math.max(K.cy, ih - K.cy) / K.fy)) + 0.02;
+    const cosHalf = Math.cos(half);
+    const latF = Math.asin(Math.max(-1, Math.min(1, fw[1])));
+    const j0 = Math.max(0, Math.floor((Math.PI / 2 - (latF + half)) / Math.PI * H)), j1 = Math.min(H - 1, Math.ceil((Math.PI / 2 - (latF - half)) / Math.PI * H));
+    const edge = Math.min(iw, ih) / 2;
+    for (let j = j0; j <= j1; j++) {
+      const sl = sinLat[j], cl = cosLat[j];
+      for (let i = 0; i < W; i++) {
+        const dx = cl * sinLon[i], dy = sl, dz = -cl * cosLon[i];
+        if (dx * fw[0] + dy * fw[1] + dz * fw[2] < cosHalf) continue;
+        const cx = m[0] * dx + m[3] * dy + m[6] * dz, cy = m[1] * dx + m[4] * dy + m[7] * dz, cz = m[2] * dx + m[5] * dy + m[8] * dz;
+        if (cz >= -1e-6) continue;
+        const u = K.cx + K.fx * cx / -cz, v = K.cy - K.fy * cy / -cz;
+        if (u < 0 || v < 0 || u >= iw - 1 || v >= ih - 1) continue;
+        let wgt = Math.min(u, iw - 1 - u, v, ih - 1 - v) / edge;
+        wgt = Math.min(1, wgt) ** 2 + 1e-4;
+        const u0 = u | 0, v0 = v | 0, fu = u - u0, fv = v - v0, k = (v0 * iw + u0) * 4, k2 = k + iw * 4;
+        const a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+        const o = j * W + i;
+        const r = px[k] * a + px[k + 4] * b + px[k2] * c + px[k2 + 4] * d;
+        const g = px[k + 1] * a + px[k + 5] * b + px[k2 + 1] * c + px[k2 + 5] * d;
+        const bl = px[k + 2] * a + px[k + 6] * b + px[k2 + 2] * c + px[k2 + 6] * d;
+        acc[o * 3] += wgt * r; acc[o * 3 + 1] += wgt * g; acc[o * 3 + 2] += wgt * bl;
+        wsum[o] += wgt;
+        if (seam) { const lum = (r + g + bl) / 3; acc2[o] += wgt * lum * lum; if (cnt[o] < 255) cnt[o]++; }
+      }
+      if (performance.now() - t0 > 30) { await new Promise(res => setTimeout(res)); t0 = performance.now(); }
+    }
+    if (onProgress) onProgress((s + 1) / shots.length);
+  }
+  const out = new ImageData(W, H), od = out.data;
+  let holes = 0;
+  for (let o = 0; o < n; o++) {
+    const w = wsum[o];
+    if (w > 0) { od[o * 4] = acc[o * 3] / w; od[o * 4 + 1] = acc[o * 3 + 1] / w; od[o * 4 + 2] = acc[o * 3 + 2] / w; }
+    else { od[o * 4] = od[o * 4 + 1] = od[o * 4 + 2] = 128; holes++; }
+    od[o * 4 + 3] = 255;
+  }
+  out.holes = holes / n;
+  if (seam) {
+    let sum = 0, c = 0;
+    for (let o = 0; o < n; o++) {
+      if (cnt[o] < 2) continue;
+      const w = wsum[o], mean = (acc[o * 3] + acc[o * 3 + 1] + acc[o * 3 + 2]) / 3 / w;
+      sum += Math.max(0, acc2[o] / w - mean * mean); c++;
+    }
+    out.seam = c ? sum / c : Infinity;
+  }
+  return out;
+}

@@ -46,7 +46,7 @@ export function normalizeMap(map) {
     return Math.abs(a - q) < SNAP_DEG * Math.PI / 180 ? -(q - a) : 0;
   };
   return {
-    turnDeg: turn * 180 / Math.PI,
+    turnDeg: turn * 180 / Math.PI, mid, floorY: map.floorY,
     paintings: ps.map(p => {
       const [x, z] = place([p.pos[0], p.pos[2]]);
       let n = rot3(p.n), u = rot3(p.u);
@@ -134,5 +134,13 @@ export function buildMappedRoom(map, images = new Map()) {
     }
   }
   root.userData.turnDeg = n.turnDeg;
+  root.userData.frame = { turnDeg: n.turnDeg, mid: n.mid, floorY: n.floorY };
   return root;
+}
+
+// From the map's coordinates (where the 360° photos were taken) to the model's: the same turn, shift
+// and floor as normalizeMap. frame: { turnDeg, mid: [x, z], floorY }.
+export function mapToModel(p, frame) {
+  const t = frame.turnDeg * Math.PI / 180, [x, y, z] = p;
+  return [x * Math.cos(t) + z * Math.sin(t) - frame.mid[0], y - frame.floorY, -x * Math.sin(t) + z * Math.cos(t) - frame.mid[1]];
 }

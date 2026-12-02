@@ -1544,6 +1544,17 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     get stats() { return stats; },
     suggestPlan, setPlan, showPlan, movePlanAnchor, pickPlanCentre, findRooms, selectRoom,
     showRoute, clearRoute, playRoute, setLookPhones, setRouteLabels,
+    // the route as shown, in room coordinates: for drawing it elsewhere (the 360° view of app/twin.html)
+    routeData() {
+      return {
+        pts: routePts.map(p => p.clone()),
+        stops: routeStops.map((s) => ({
+          name: s.name, seconds: s.seconds || 0, ptIndex: s.ptIndex, at: s.at ? s.at.clone() : null, poster: s.poster ? s.poster.clone() : null,
+          frame: s.frame ? { c: s.frame.c.clone(), n: s.frame.n.clone(), u: s.frame.u.clone(), r: s.frame.r.clone() } : null,
+          phones: (s.looks || []).map(lk => lookPhoneSpot(s, lk)).filter(Boolean).map(p => p.clone()),
+        })),
+      };
+    },
     get routePlaying() { return !!routePlay; },
     set onRouteEnd(fn) { onRouteEnd = fn; },
     get playPhonePos() { return playPhone.visible ? playPhone.position.toArray().map(v => +v.toFixed(2)) : null; },   // for testing
