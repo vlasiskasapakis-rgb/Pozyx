@@ -291,7 +291,9 @@ let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
 // Stand still in the middle of the room and turn: the camera picture is kept each time the phone points
 // at one of the dots around you. The phone's AR knows exactly where each picture looked, so the 360°
 // photo comes out lined up with the map by itself. One per room; put together on Finish.
-const PANO_W = 720, PANO_AIM_DEG = 7, PANO_STEADY_DEG = 0.7;
+// a picture is kept when the circle is on a dot (within PANO_AIM_DEG) and the phone turns slower than
+// PANO_STEADY_DPS degrees a second; the dots are PANO_R meters away, so stepping a little does not matter
+const PANO_W = 720, PANO_AIM_DEG = 8, PANO_STEADY_DPS = 30, PANO_R = 2.5;
 let panoMode = null, panos = [], pendingPanos = [], flipLearned = false;
 const panoDots = new THREE.Group();
 scene.add(panoDots);
@@ -302,12 +304,13 @@ function startPano(frame, ref) {
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), c = new THREE.Vector3().setFromMatrixPosition(M);
   const f = new THREE.Vector3(0, 0, -1).transformDirection(M);
   const yaw0 = Math.atan2(f.x, -f.z);   // the targets turn with where you face first
-  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), capturing: false, lastAt: 0 };
+  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), prevT: null, capturing: false, lastAt: -1e9, aimed: null };
   panoDots.clear();
   for (const t of captureTargets()) {
     const d = new THREE.Vector3(...dirFrom(t.yaw, t.pitch)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
     const m = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
-    m.position.copy(c).addScaledVector(d, 1.6);
+    m.position.copy(c).addScaledVector(d, PANO_R);
+    m.scale.setScalar(PANO_R / 1.6);
     m.renderOrder = 30;
     panoDots.add(m);
     panoMode.targets.push({ dir: d, done: false, mesh: m, ring: Math.abs(t.pitch) < 1 });
@@ -318,27 +321,45 @@ function panoFrame(frame, ref, time) {
   const pm = panoMode, vp = frame.getViewerPose(ref);
   if (!vp || pm.capturing) return;
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), f = new THREE.Vector3(0, 0, -1).transformDirection(M);
-  const turn = f.angleTo(pm.prevF) * 180 / Math.PI;
-  pm.prevF.copy(f);
-  if (turn > PANO_STEADY_DEG || time - pm.lastAt < 350) return;   // hold the phone still for a moment
-  const aim = pm.targets.filter(t => !t.done && f.angleTo(t.dir) * 180 / Math.PI < PANO_AIM_DEG);
-  if (!aim.length) return;
+  const cam = new THREE.Vector3().setFromMatrixPosition(M);
+  // how fast the phone turns (degrees a second, on the AR frames' own clock)
+  const dt = pm.prevT == null ? 0 : Math.max(1e-3, (time - pm.prevT) / 1000);
+  const speed = dt ? f.angleTo(pm.prevF) * 180 / Math.PI / dt : Infinity;
+  pm.prevF.copy(f); pm.prevT = time;
+  // the dot the circle is on: seen from where the phone is now (you may have stepped a little)
+  let aimed = null, best = PANO_AIM_DEG;
+  for (const t of pm.targets) {
+    if (t.done) continue;
+    const a = f.angleTo(t.mesh.position.clone().sub(cam)) * 180 / Math.PI;
+    if (a < best) { best = a; aimed = t; }
+  }
+  if (aimed !== pm.aimed) {   // the dot under the circle turns yellow: hold still
+    if (pm.aimed && !pm.aimed.done) pm.aimed.mesh.material.color.set(0xffffff);
+    if (aimed) aimed.mesh.material.color.set(0xffd23f);
+    pm.aimed = aimed;
+  }
+  if (!aimed || speed > PANO_STEADY_DPS || time - pm.lastAt < 300) return;
   pm.capturing = true;
+  pm.lastAt = time;
   nextCamera(PANO_W).then(async (shot) => {
-    if (!shot || panoMode !== pm) { pm.capturing = false; return; }
-    // the picture's direction in the map: this session's camera turned by toMap
-    const V = new THREE.Matrix4().fromArray(shot.view), Mm = toMap.clone().multiply(V), e = Mm.elements;
-    const m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]];   // row-major: columns are the camera's axes
-    const c = document.createElement('canvas'); c.width = shot.W; c.height = shot.H;
-    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(shot.pix.buffer), shot.W, shot.H), 0, 0);
-    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));   // kept small until the photo is put together
-    const fw = new THREE.Vector3(0, 0, -1).transformDirection(V);
-    for (const t of pm.targets) if (!t.done && fw.angleTo(t.dir) * 180 / Math.PI < PANO_AIM_DEG + 3) { t.done = true; t.mesh.material.color.set(0x3fd47a); }
-    pm.shots.push({ blob, m, K: shot.K, W: shot.W, H: shot.H, pos: mapPoint(new THREE.Vector3().setFromMatrixPosition(V).toArray()) });
-    pm.lastAt = performance.now();
-    pm.capturing = false;
-    if (navigator.vibrate) navigator.vibrate(20);
-    renderStep();
+    try {
+      if (!shot || panoMode !== pm) return;
+      // the picture's direction in the map: this session's camera turned by toMap
+      const V = new THREE.Matrix4().fromArray(shot.view), Mm = toMap.clone().multiply(V), e = Mm.elements;
+      const m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]];   // row-major: columns are the camera's axes
+      const c = document.createElement('canvas'); c.width = shot.W; c.height = shot.H;
+      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(shot.pix.buffer, 0, shot.W * shot.H * 4), shot.W, shot.H), 0, 0);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));   // kept small until the photo is put together
+      if (!blob) return;
+      const fw = new THREE.Vector3(0, 0, -1).transformDirection(V), cp = new THREE.Vector3().setFromMatrixPosition(V);
+      // this dot, and any other this picture covers well
+      for (const t of pm.targets) if (!t.done && (t === aimed || fw.angleTo(t.mesh.position.clone().sub(cp)) * 180 / Math.PI < PANO_AIM_DEG + 2)) { t.done = true; t.mesh.material.color.set(0x3fd47a); }
+      pm.shots.push({ blob, m, K: shot.K, W: shot.W, H: shot.H, pos: mapPoint(cp.toArray()) });
+      if (navigator.vibrate) navigator.vibrate(20);
+      renderStep();
+    } catch (e) {
+      flash(`A picture could not be kept (${e.message}): aim at the dot again.`);
+    } finally { pm.capturing = false; pm.aimed = null; }
   });
 }
 function endPano(keep) {
@@ -596,8 +617,9 @@ function onFrame(time, frame) {
     if (time - uiAt > 250) {
       uiAt = time;
       const wantPic = isPicStep();   // pictures are recognised: no surface needed
-      const hint = !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
-      const shown = busyText || liveText || hint;
+      const hint = panoMode ? (panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot.')
+        : !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
+      const shown = busyText || (panoMode ? '' : liveText) || hint;
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
     const isPic = isPicStep();
