@@ -91,7 +91,7 @@
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
     <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
-    <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
+    <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoHere" title="Put the dots around where you stand again">Dots here</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
 
@@ -296,7 +296,7 @@ let uiAt = -1e9, lastHintText = null, markEnabled = null, busyText = '';
 // photo comes out lined up with the map by itself. One per room; put together on Finish.
 // a picture is kept when the circle is on a dot (within PANO_AIM_DEG) and the phone turns slower than
 // PANO_STEADY_DPS degrees a second; the dots are PANO_R meters away, so stepping a little does not matter
-const PANO_W = 720, PANO_AIM_DEG = 8, PANO_STEADY_DPS = 30, PANO_R = 2.5, PANO_HOLD_MS = 700;
+const PANO_W = 720, PANO_AIM_DEG = 8, PANO_STEADY_DPS = 30, PANO_R = 2.5, PANO_HOLD_MS = 700, PANO_JUMP_M = 0.35;
 let panoMode = null, panos = [], pendingPanos = [], flipLearned = false;
 const panoDots = new THREE.Group();
 scene.add(panoDots);
@@ -307,7 +307,7 @@ function startPano(frame, ref) {
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), c = new THREE.Vector3().setFromMatrixPosition(M);
   const f = new THREE.Vector3(0, 0, -1).transformDirection(M);
   const yaw0 = Math.atan2(f.x, -f.z);   // the targets turn with where you face first
-  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), prevT: null, capturing: false, lastAt: -1e9, aimed: null, holdFrom: null, lost: false, arrowAt: 0 };
+  panoMode = { center: c, targets: [], shots: [], prevF: f.clone(), prevT: null, prevPos: c.clone(), recentre: false, capturing: false, lastAt: -1e9, aimed: null, holdFrom: null, lost: false, arrowAt: 0 };
   panoDots.clear();
   for (const t of captureTargets().filter(t => Math.abs(t.pitch) < 80)) {   // not straight up or down: the phone loses its place there
     const d = new THREE.Vector3(...dirFrom(t.yaw, t.pitch)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw0);
@@ -320,12 +320,27 @@ function startPano(frame, ref) {
   }
   renderStep();
 }
+// The dots (all of them, taken or not) around point c, in the directions they had: the pictures keep their
+// own direction from the phone, so moving the dots does not change the photo
+function placeDots(pm, c) {
+  pm.center.copy(c);
+  for (const t of pm.targets) t.mesh.position.copy(c).addScaledVector(t.dir, PANO_R);
+}
 function panoFrame(frame, ref, time) {
   const pm = panoMode, vp = frame.getViewerPose(ref);
   // the phone does not know where it is (only which way it turns): no pictures until it finds its place again
   pm.lost = !vp || !!vp.emulatedPosition;
-  if (pm.lost) { pm.holdFrom = null; setArrow(null); return; }
+  if (pm.lost) { pm.holdFrom = null; pm.recentre = true; setArrow(null); return; }   // found again: the dots go around you
   const M = new THREE.Matrix4().fromArray(vp.transform.matrix), f = new THREE.Vector3(0, 0, -1).transformDirection(M);
+  const here = new THREE.Vector3().setFromMatrixPosition(M);
+  // the phone corrected its place with a jump (it does that after losing track for a moment): the dots
+  // stayed where the old place put them, so they are put around you again
+  const jumped = pm.prevT != null && time - pm.prevT < 300 && here.distanceTo(pm.prevPos) > PANO_JUMP_M;
+  pm.prevPos.copy(here);
+  if (jumped || pm.recentre) {
+    if (jumped) flash('The phone corrected its place: the dots are around you again.');
+    pm.recentre = false; placeDots(pm, here);
+  }
   if (time - pm.arrowAt > 100) { pm.arrowAt = time; pointArrow(pm, M, vp.views[0]); }
   if (pm.capturing) return;
   const cam = new THREE.Vector3().setFromMatrixPosition(M);
@@ -418,6 +433,7 @@ $('btnPanoDone').onclick = () => {
   endPano(true);
 };
 $('btnPanoCancel').onclick = () => endPano(false);
+$('btnPanoHere').onclick = () => { if (panoMode) { panoMode.recentre = true; flash('The dots are around you again.'); } };
 let panoWanted = false;
 
 /* ---------- the camera picture (WebXR "camera-access"), copied small on the graphics chip ---------- */
@@ -627,7 +643,7 @@ function onTrackingReset(t) {
     // new = T⁻¹·old: what is kept in this session's coordinates moves with it; the map stays as it is
     const T = new THREE.Matrix4().fromArray(t.matrix), Ti = T.clone().invert();
     setToMap(toMap.clone().multiply(T));
-    if (panoMode) { for (const d of panoMode.targets) d.mesh.position.applyMatrix4(Ti); panoMode.center.applyMatrix4(Ti); }
+    if (panoMode) panoMode.recentre = true;   // the dots go around where the phone now is
     flash('The phone found its place again: carry on.');
     return;
   }
@@ -1028,6 +1044,9 @@ window.__map_test = {
   get marks() { return marks; }, get step() { return step; }, get hint() { return busyText || liveText; },
   get markGreen() { return document.getElementById('btnMark').classList.contains('found'); }, get frames() { return liveGroup.children.length; },
   gl: () => renderer.getContext(),
+  // the page's own picture through a camera at matrix m (column-major): the colour in the middle
+  paint(m) { renderer.setSize(200, 200, false); camera.aspect = 1; camera.updateProjectionMatrix(); camera.matrixAutoUpdate = false; camera.matrix.fromArray(m); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrix).invert();
+    renderer.setClearColor(0x000000, 1); renderer.render(scene, camera); const gl = renderer.getContext(), px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; },
   get ready() { return !!recog; },
 };
 window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, glbBlob };   // for testing

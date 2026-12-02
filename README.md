@@ -416,7 +416,8 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     with distance.
     **360° photos**: while mapping, "360° here" in the middle of a room shows dots around you; pointing the
     camera at each and holding still keeps that camera picture with the exact place and direction the
-    phone's AR gives it. On Finish they are put together into an equirectangular photo (`pano.js`
+    phone's AR gives it. If the phone corrects its place with a jump (or loses it and finds it again) the dots
+    are put around you again; "Dots here" does the same by hand. On Finish they are put together into an equirectangular photo (`pano.js`
     `stitchPosed`), lined up with the map, one per room, kept under `room/panos/` with the twin.
     The 3D space then has a **3D / 360°** switch (`app/pano_route.js`): you stand where the photo was taken
     and look around, with the route, its stops, the phone of each look and the picture looked at drawn
