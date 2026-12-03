@@ -59,13 +59,13 @@
   .titem .tmeta { font-size: 12px; color: var(--muted); }
   .qbadge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
   .q5, .q4 { color: var(--accent); } .q3 { color: var(--warn); } .q2, .q1 { color: var(--danger); } .q0 { color: var(--muted); }
-  .quality { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+  .quality { font-size: 14px; }
   .qhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .qhead .stars { font-size: 18px; letter-spacing: 1px; }
   .qhead .score { color: var(--muted); font-variant-numeric: tabular-nums; }
   .qhead .grow { flex: 1; }
   .qhead label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  .qparts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+  .qparts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
   .qpart { font-size: 12px; color: var(--muted); }
   .qpart .bar { height: 6px; border-radius: 3px; background: var(--grid); margin-top: 4px; overflow: hidden; }
   .qpart .bar i { display: block; height: 100%; border-radius: 3px; }
@@ -203,7 +203,6 @@
       <button id="btnAddVideo">Add video</button>
       <button id="btnDelTarget" class="danger">Delete image</button>
     </div>
-    <div id="quality" class="quality" hidden></div>
     <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer" data-no-i18n></div></div></div>
     <p class="hint">Drag items to move them. The dot marks the point they are placed on (3D models stand on it). Click an item to change it on the right.</p>
   </section>
@@ -218,6 +217,7 @@
       <div id="preview"></div>
       <p class="hint">How it looks on the phone. Drag to turn, scroll to zoom.</p>
     </div>
+    <div id="quality" class="card quality" hidden></div>
   </aside>
 </main>
 
