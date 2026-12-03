@@ -96,6 +96,26 @@ drop policy if exists "visitors add" on tw_looks;
 create policy "owner" on tw_looks for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id));
 create policy "visitors add" on tw_looks for insert to anon with check (twin_exists(twin_id));
 
+-- Visitor categories of a twin (Children, Adults, Seniors…), made by the owner in the AR editor and
+-- switched on or off there. An item with an audience is shown only to that category; images without
+-- items for a category show it the items for everyone (audience null).
+create table if not exists tw_audiences (
+  id                 text primary key,
+  twin_id            uuid not null references twins (id) on delete cascade,
+  name               text not null,
+  enabled            boolean not null default true,
+  sort               integer not null default 0,
+  created_at_unix_ms bigint
+);
+create index if not exists tw_audiences_twin on tw_audiences (twin_id);
+alter table tw_audiences enable row level security;
+drop policy if exists "owner"         on tw_audiences;
+drop policy if exists "visitors read" on tw_audiences;
+create policy "owner" on tw_audiences for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id));
+create policy "visitors read" on tw_audiences for select to anon using (true);
+alter table tw_overlays add column if not exists audience text;   -- null: for everyone
+alter table tw_looks    add column if not exists audience text;   -- the category the visitor picked (its name)
+
 -- Visitors add looks through this function. (A plain insert is not enough: the API reads the new rows
 -- back, and visitors are rightly not allowed to read looks.) It only adds looks to twins that exist,
 -- never changes or shows any; at most 500 per call.
@@ -104,9 +124,9 @@ language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   if jsonb_typeof(rows) <> 'array' or jsonb_array_length(rows) > 500 then raise exception 'send 1 to 500 looks'; end if;
-  insert into tw_looks (id, twin_id, session_id, session_name, target_id, target_name, mode, start_unix_ms, end_unix_ms,
+  insert into tw_looks (id, twin_id, session_id, session_name, target_id, target_name, mode, audience, start_unix_ms, end_unix_ms,
                         clock_offset_ms, distance_avg_m, distance_min_m, distance_max_m, view_angle_deg, view_angle_h_deg, view_angle_v_deg, path)
-  select r.id, r.twin_id, r.session_id, r.session_name, r.target_id, r.target_name, r.mode, r.start_unix_ms, r.end_unix_ms,
+  select r.id, r.twin_id, r.session_id, r.session_name, r.target_id, r.target_name, r.mode, r.audience, r.start_unix_ms, r.end_unix_ms,
          r.clock_offset_ms, r.distance_avg_m, r.distance_min_m, r.distance_max_m, r.view_angle_deg, r.view_angle_h_deg, r.view_angle_v_deg, r.path
   from jsonb_populate_recordset(null::tw_looks, rows) r
   where r.id is not null and twin_exists(r.twin_id)

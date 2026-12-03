@@ -84,6 +84,18 @@
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button[aria-pressed="true"] { background: var(--select); color: var(--panel); font-weight: 600; }
   .modes .hint { margin: 0; }
+  .auds .lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .seg button.off { text-decoration: line-through; opacity: .6; }
+  #audDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(560px, calc(100vw - 32px)); }
+  #audDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #audDialog .head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  #audDialog .head h2 { margin: 0; flex: 1; }
+  #audDialog .body { padding: 8px 16px 16px; }
+  .audrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .audrow input[type=text], #audNew { font: inherit; flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  .audrow label { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  .audrow .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .audadd { display: flex; gap: 8px; margin-top: 12px; }
   .stagewrap { background: var(--grid); border-radius: 8px; padding: 12px; display: flex; justify-content: center; overflow: hidden; }
   #stage { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; }
   #stageImg { display: block; max-width: 100%; max-height: 68vh; border-radius: 2px; }
@@ -152,6 +164,12 @@
       <button id="btnCopyMode" title="Copies every item from the other mode into this one">Copy items from AI assisted</button>
       <p class="hint" id="modeHint">Visitors who pick Generic on the phone see these items.</p>
     </div>
+    <div class="modes auds">
+      <span class="lbl">Visitors:</span>
+      <div class="seg" id="audSeg" role="group" aria-label="Visitor category"></div>
+      <button id="btnAudiences" title="Visitor categories such as children, adults or seniors: add, rename, switch on or off">Categories…</button>
+      <button id="btnCopyAud" hidden>Copy items from Everyone</button>
+    </div>
     <div class="toolbar">
       <input type="text" id="targetName" aria-label="Image name" placeholder="Image name">
       <button id="btnAddText">Add text</button>
@@ -193,13 +211,21 @@
     </table>
   </div>
 </dialog>
+<dialog id="audDialog">
+  <div class="head"><h2>Visitor categories</h2><button id="audClose">Close</button></div>
+  <div class="body">
+    <p class="hint">For example Children, Adults, Seniors. On the phone the visitor picks one. Give an image its own items for a category with the Visitors bar; images without them show that category the items for Everyone. A category switched off is not offered to visitors (its items are kept).</p>
+    <div id="audRows"></div>
+    <div class="audadd"><input type="text" id="audNew" placeholder="New category, e.g. Children" aria-label="New category"><button id="audAdd" class="primary">Add</button></div>
+  </div>
+</dialog>
 <input type="file" id="fileTargets" accept="image/*" multiple hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
 <input type="file" id="fileModel" accept=".glb,.gltf" hidden>
 <input type="file" id="fileAudio" accept="audio/*" hidden>
 <input type="file" id="fileVideo" accept="video/mp4,video/webm,video/*" hidden>
 
-<script src="pozyx_db.js?v=2026-11-30b"></script>
+<script src="pozyx_db.js?v=2026-12-03a"></script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -226,7 +252,12 @@ const PICKERS = { image: 'fileImage', model: 'fileModel', audio: 'fileAudio', vi
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
 let mode = (() => { try { return localStorage.getItem('areditor.mode') === 'ai' ? 'ai' : 'generic'; } catch (e) { return 'generic'; } })();
 const modeOf = (o) => o.mode || 'generic';
-const itemsOf = (tid, m = mode) => (overlaysBy.get(tid) || []).filter(o => modeOf(o) === m);             // the file picker adds a new item or replaces the selected item's file
+// Visitor category being edited: '' = Everyone (items with no audience), or an ar_audiences id
+let audiences = [], audiencesReady = false;
+let aud = (() => { try { return localStorage.getItem('areditor.aud.' + TWIN) || ''; } catch (e) { return ''; } })();
+const audOf = (o) => o.audience || '';
+const audName = (id) => id ? ((audiences.find(a => a.id === id) || {}).name || 'category') : 'Everyone';
+const itemsOf = (tid, m = mode, a = aud) => (overlaysBy.get(tid) || []).filter(o => modeOf(o) === m && audOf(o) === a);             // the file picker adds a new item or replaces the selected item's file
 
 function setStatus(text, isErr) { $('status').textContent = text; $('status').classList.toggle('err', !!isErr); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -328,6 +359,9 @@ async function loadAll() {
     for (const t of targets) overlaysBy.set(t.id, []);
     for (const o of ovs) if (overlaysBy.has(o.target_id)) overlaysBy.get(o.target_id).push(o);
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
+    try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
+    catch (e) { audiences = []; audiencesReady = false; }
+    if (aud && !audiences.some(a => a.id === aud)) aud = '';
   } catch (e) {
     setStatus(/ar_targets|ar_overlays|ar_published/.test(e.message)
       ? 'The AR tables are missing: run the updated supabase/schema.sql in Supabase, then reload.'
@@ -336,6 +370,7 @@ async function loadAll() {
   }
   setStatus(targets.length ? `${targets.length} image${targets.length === 1 ? '' : 's'}.` : 'Upload the images (posters) the phone should recognise.');
   loadSizes();
+  renderAudBar();
   selectTarget(targets[0] ? targets[0].id : null);
   renderPublishState();
   checkMissingQuality();
@@ -345,9 +380,10 @@ async function loadAll() {
 function renderTargetList() {
   $('targetList').innerHTML = targets.length ? targets.map(t => {
     const g = itemsOf(t.id, 'generic').length, a = itemsOf(t.id, 'ai').length;
+    const own = aud ? '' : audiences.filter(x => (overlaysBy.get(t.id) || []).some(o => o.audience === x.id)).map(x => x.name).join(', ');
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
       <img src="${esc(fileUrl(t.image_path))}" alt="">
-      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">Generic ${g} · AI ${a}</span><br>${qualityBadge(t)}</span></button>`;
+      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud ? esc(audName(aud)) + ': ' : ''}Generic ${g} · AI ${a}${aud && !g && !a ? ' (shows Everyone\'s)' : ''}${own ? ' · also ' + esc(own) : ''}</span><br>${qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
 
@@ -652,6 +688,7 @@ async function addOverlay(kind, file) {
     size: { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
     text: kind === 'text' ? 'Your text' : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
+  if (aud) ov.audience = aud;
   try {
     if (file) {
       setStatus(`Uploading ${file.name}…`);
@@ -728,15 +765,92 @@ function setMode(m) {
   $('modeGeneric').setAttribute('aria-pressed', String(m === 'generic'));
   $('modeAi').setAttribute('aria-pressed', String(m === 'ai'));
   $('btnCopyMode').textContent = `Copy items from ${MODES[other]}`;
-  $('modeHint').textContent = `Visitors who pick ${MODES[m]} on the phone see these items.`;
+  renderModeHint();
   renderModeButtons();
   renderStage();
   renderProps();
   schedulePreview();
 }
+function renderModeHint() {
+  $('modeHint').textContent = aud
+    ? `Visitors who pick ${MODES[mode]} and ${audName(aud)} see these items. With none here, they see the items for Everyone.`
+    : `Visitors who pick ${MODES[mode]} on the phone see these items${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
+}
 function renderModeButtons() {
   const other = mode === 'ai' ? 'generic' : 'ai';
   $('btnCopyMode').disabled = !selTarget || !itemsOf(selTarget.id, other).length;
+  $('btnCopyAud').hidden = !aud;
+  $('btnCopyAud').disabled = !selTarget || !itemsOf(selTarget.id, mode, '').length;
+}
+
+/* ---------- visitor categories ---------- */
+function renderAudBar() {
+  $('audSeg').innerHTML = [{ id: '', name: 'Everyone', enabled: true }, ...audiences].map(a =>
+    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'}>${esc(a.name)}</button>`).join('');
+  renderModeHint();
+  renderModeButtons();
+}
+function setAud(a) {
+  aud = a;
+  try { localStorage.setItem('areditor.aud.' + TWIN, a); } catch (e) {}
+  selOverlay = null;
+  renderAudBar();
+  renderTargetList();
+  renderStage();
+  renderProps();
+  schedulePreview();
+}
+const audMissing = (e) => /ar_audiences|tw_audiences|audience/.test(e.message)
+  ? `Run the updated supabase/${TWIN ? 'accounts' : 'schema'}.sql in Supabase to turn on visitor categories.` : e.message;
+const audItems = (id) => [...overlaysBy.values()].flat().filter(o => o.audience === id);
+function renderAudRows() {
+  $('audRows').innerHTML = audiences.length ? audiences.map(a => `<div class="audrow" data-id="${esc(a.id)}">
+    <input type="text" value="${esc(a.name)}" aria-label="Name">
+    <label><input type="checkbox" data-k="on"${a.enabled ? ' checked' : ''}> Shown to visitors</label>
+    <span class="n">${audItems(a.id).length} items</span>
+    <button class="danger" data-k="del">Delete</button></div>`).join('') : '<p class="hint">No categories yet: every visitor sees the same items.</p>';
+}
+async function saveAudience(a) {
+  try { await db.upsert('ar_audiences', [a], 'id'); setStatus('Saved.'); }
+  catch (e) { setStatus(`Could not save the category: ${audMissing(e)}`, true); }
+}
+async function addAudience() {
+  const name = $('audNew').value.trim();
+  if (!name) { $('audNew').focus(); return; }
+  if (audiences.some(a => a.name.toLowerCase() === name.toLowerCase())) { setStatus(`There is already a category ${name}.`, true); return; }
+  const a = { id: 'a_' + newId(), name, enabled: true, sort: audiences.length ? Math.max(...audiences.map(x => x.sort || 0)) + 1 : 0, created_at_unix_ms: Date.now() };
+  try { await db.upsert('ar_audiences', [a], 'id'); }
+  catch (e) { setStatus(`Could not add the category: ${audMissing(e)}`, true); return; }
+  audiences.push(a);
+  $('audNew').value = '';
+  renderAudRows(); renderAudBar(); renderTargetList();
+  setStatus(`Added ${name}. Pick it in the Visitors bar to give images their own items for it.`);
+}
+async function deleteAudience(id) {
+  const a = audiences.find(x => x.id === id), items = audItems(id);
+  if (!a || !confirm(`Delete the category ${a.name}${items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''}? Visitors who picked it will see the items for Everyone.`)) return;
+  try {
+    if (items.length) await db.request('ar_overlays?audience=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
+    await db.request('ar_audiences?id=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
+  } catch (e) { setStatus(`Could not delete: ${audMissing(e)}`, true); return; }
+  for (const [tid, list] of overlaysBy) overlaysBy.set(tid, list.filter(o => o.audience !== id));
+  const gone = items.map(o => o.asset_path).filter(p => fileUnused(p));
+  if (gone.length) db.removeFiles([...new Set(gone)]).catch(() => {});
+  audiences = audiences.filter(x => x.id !== id);
+  if (aud === id) setAud(''); else { renderAudBar(); renderTargetList(); }
+  renderAudRows();
+  setStatus(`Deleted ${a.name}.`);
+}
+async function copyFromEveryone() {
+  if (!selTarget || !aud) return;
+  const src = itemsOf(selTarget.id, mode, '');
+  if (!src.length || !confirm(`Copy ${src.length} item${src.length === 1 ? '' : 's'} of Everyone (${MODES[mode]}) into ${audName(aud)}?`)) return;
+  const copies = src.map(o => ({ ...o, id: 'o_' + newId(), audience: aud, updated_at_unix_ms: Date.now() }));
+  try { await db.upsert('ar_overlays', copies, 'id'); }
+  catch (e) { setStatus(`Could not copy: ${audMissing(e)}`, true); return; }
+  overlaysBy.get(selTarget.id).push(...copies);
+  renderTargetList(); renderStage(); renderModeButtons(); schedulePreview();
+  setStatus(`Copied ${copies.length} item${copies.length === 1 ? '' : 's'} into ${audName(aud)}. Change them as you like.`);
 }
 async function copyFromOtherMode() {
   if (!selTarget) return;
@@ -918,6 +1032,20 @@ $('btnAddText').onclick = () => addOverlay('text');
 $('modeGeneric').onclick = () => setMode('generic');
 $('modeAi').onclick = () => setMode('ai');
 $('btnCopyMode').onclick = copyFromOtherMode;
+$('btnCopyAud').onclick = copyFromEveryone;
+$('audSeg').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAud(b.dataset.aud); };
+$('btnAudiences').onclick = () => { if (!audiencesReady) { setStatus(audMissing({ message: 'audience' }), true); return; } renderAudRows(); $('audDialog').showModal(); $('audNew').focus(); };
+$('audClose').onclick = () => $('audDialog').close();
+$('audAdd').onclick = addAudience;
+$('audNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addAudience(); } });
+$('audRows').addEventListener('change', (e) => {
+  const row = e.target.closest('.audrow'), a = row && audiences.find(x => x.id === row.dataset.id);
+  if (!a) return;
+  if (e.target.dataset.k === 'on') a.enabled = e.target.checked;
+  else { const n = e.target.value.trim(); if (!n) { e.target.value = a.name; return; } a.name = n; }
+  saveAudience(a); renderAudBar(); renderTargetList();
+});
+$('audRows').addEventListener('click', (e) => { const b = e.target.closest('button[data-k="del"]'); if (b) deleteAudience(b.closest('.audrow').dataset.id); });
 $('btnAddImage').onclick = () => { pickMode = 'add'; $('fileImage').click(); };
 $('btnAddModel').onclick = () => { pickMode = 'add'; $('fileModel').click(); };
 $('btnAddAudio').onclick = () => { pickMode = 'add'; $('fileAudio').click(); };

@@ -56,6 +56,12 @@
   .player .ptime { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: #151513; z-index: 10; }
   .start h1 { margin: 0; font-size: 22px; }
+  .who { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .who p { margin: 0; font-weight: 600; }
+  .who .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .who .opts button { padding: 12px 18px; font-size: 16px; }
+  .who .opts button[aria-pressed="true"] { background: var(--accent); color: #04342c; font-weight: 600; border-color: var(--accent); }
+  #audSel { flex: none; align-self: flex-start; }
   .start p { margin: 0; color: var(--muted); max-width: 34ch; line-height: 1.45; }
   .start button { background: var(--accent-dark); border-color: var(--accent-dark); font-size: 17px; padding: 14px 28px; }
   .start .err { color: var(--danger); }
@@ -75,6 +81,7 @@
       <button data-mode="generic" aria-pressed="true">Generic</button>
       <button data-mode="ai" aria-pressed="false">AI assisted</button>
     </div>
+    <select id="audSel" aria-label="Who is visiting" hidden></select>
     <div id="status" class="status">Starting…</div>
   </div>
   <div class="bottom" id="bottom" hidden>
@@ -97,11 +104,12 @@
 <div id="startScreen" class="start">
   <h1>AR viewer</h1>
   <p id="startInfo">Loading images…</p>
+  <div id="who" class="who" hidden><p>Who is visiting?</p><div class="opts" id="whoOpts"></div></div>
   <button id="btnStart" disabled>Start camera</button>
   <p id="clockInfo" style="font-size:13px"></p>
 </div>
 
-<script src="pozyx_db.js?v=2026-11-30b"></script>
+<script src="pozyx_db.js?v=2026-12-03a"></script>
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
@@ -138,7 +146,14 @@ let published = null, targetsById = new Map(), overlaysBy = new Map();
 let dbSessions = [], current = '', outbox = [], recent = [], clockFix = null;
 let mode = 'generic';                       // which content visitors see: 'generic' or 'ai' (AI assisted)
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
-const modeGroups = [];                      // {mode, group} for every image, to show one mode at a time
+const modeGroups = [];                      // {mode, aud, target, group} for every image, to show one set at a time
+// Visitor categories made by the curator (Children, Adults…): the visitor picks one; an image with its
+// own items for that category shows them, the others show the items for everyone
+let audiences = [], audSel = '';             // enabled categories; the chosen one's id ('' = none)
+const audName = () => { const a = audiences.find(x => x.id === audSel); return a ? a.name : null; };
+const hasItems = (tid, m, a) => (overlaysBy.get(tid) || []).some(o => (o.mode || 'generic') === m && (o.audience || '') === a);
+const effAud = (tid, m) => audSel && hasItems(tid, m, audSel) ? audSel : '';
+function showContent() { for (const x of modeGroups) x.group.visible = x.mode === mode && x.aud === effAud(x.target.id, mode); }
 let sending = false, retrying = false, retryTimer = null, problem = '';
 
 const hasDb = () => !!(db && db.configured());
@@ -159,10 +174,11 @@ function loadLocal() {
     recent = s.recent || [];
     if (s.clockFix && Number.isFinite(s.clockFix.offset)) clockFix = s.clockFix;
     if (s.mode === 'ai' || s.mode === 'generic') mode = s.mode;
+    if (typeof s.aud === 'string') audSel = s.aud;
   } catch (e) {}
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY, JSON.stringify({ dbSessions, current, outbox, recent: recent.slice(0, 20), clockFix, mode })); } catch (e) {}
+  try { localStorage.setItem(KEY, JSON.stringify({ dbSessions, current, outbox, recent: recent.slice(0, 20), clockFix, mode, aud: audSel })); } catch (e) {}
 }
 
 /* ---------- visits (Digital Twin): one phone from opening the app until 2 hours without use ---------- */
@@ -237,6 +253,7 @@ async function send() {
         flashStatus('Phone movement not saved: run the updated supabase/schema.sql in Supabase.');
         continue;
       }
+      if (saveAudience && /audience/.test(e.message || '')) { saveAudience = false; outbox.forEach(sameFields); continue; }
       if (saveDistance && /distance_|view_angle/.test(e.message || '')) {   // older database: save the looks without the distance
         saveDistance = false;
         outbox.forEach(sameFields);
@@ -280,11 +297,12 @@ function updateLook(idx) {
   if (look && idx === look.idx) { look.last = t; return; }
   if (look && idx !== null) { finishLook(look, t); look = null; }            // moved straight to another image
   else if (look && t - look.last > GRACE_MS) { finishLook(look, look.last); look = null; }
-  if (!look && idx !== null) look = { idx, start: t, last: t, mode, dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
+  if (!look && idx !== null) look = { idx, start: t, last: t, mode, aud: audName(), dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
 }
 // one distance reading per frame while the look lasts (meters, with this phone's calibration)
 let saveDistance = true;   // false when the database has no distance columns yet
 const DIST_KEYS = ['distance_avg_m', 'distance_min_m', 'distance_max_m', 'view_angle_deg', 'view_angle_h_deg', 'view_angle_v_deg'];
+let saveAudience = false;   // true when the database has visitor categories (looks.audience)
 let savePath = true;   // false when the database has no looks.path column yet (the rest is still saved)
 // Rows sent together must all have the same fields (the database refuses a mix), so every look
 // carries the distance fields, empty when not measured, or none of them on an older database
@@ -293,6 +311,8 @@ function sameFields(r) {
     if (!saveDistance) delete r[k];
     else if (!(k in r)) r[k] = null;
   }
+  if (!saveAudience) delete r.audience;
+  else if (!('audience' in r)) r.audience = null;
   if (!saveDistance || !savePath) delete r.path;
   else if (!('path' in r)) r.path = null;
   return r;
@@ -320,6 +340,7 @@ function finishLook(l, end) {
     target_id: target.id, target_name: target.name, mode: l.mode, start_unix_ms: Math.round(l.start), end_unix_ms: Math.round(end),
     clock_offset_ms: clockFix ? Math.round(clockFix.offset) : null,
   };
+  if (l.aud) row.audience = l.aud;
   if (l.dn >= 3 && saveDistance) {   // distance during the look (paintings with a size only)
     row.distance_avg_m = Math.round(l.dsum / l.dn * 100) / 100;
     row.distance_min_m = Math.round(l.dmin * 100) / 100;
@@ -570,9 +591,31 @@ function setMode(m) {
   if (look && m !== mode) { finishLook(look, now()); look = null; }   // a look belongs to one mode
   mode = m;
   stopAll();   // the other mode's audio and video are hidden now
-  for (const x of modeGroups) x.group.visible = x.mode === mode;
+  showContent();
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   saveLocal();
+}
+
+function setAudience(id) {
+  if (look && id !== audSel) { finishLook(look, now()); look = null; }   // a look belongs to one category
+  audSel = id;
+  stopAll();
+  showContent();
+  $('audSel').value = id;
+  $('audSel').hidden = !id;
+  document.querySelectorAll('#whoOpts button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.aud === id)));
+  if (published && !$('startScreen').hidden) $('btnStart').disabled = false;
+  saveLocal();
+}
+function renderAudiences() {
+  const show = audiences.length > 0;
+  $('who').hidden = !show;
+  if (!show) { audSel = ''; $('audSel').hidden = true; return; }
+  if (audSel && !audiences.some(a => a.id === audSel)) audSel = '';   // switched off by the curator
+  $('whoOpts').innerHTML = audiences.map(a => `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === audSel}">${esc(a.name)}</button>`).join('');
+  $('audSel').innerHTML = audiences.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  $('audSel').value = audSel;
+  $('audSel').hidden = !audSel;   // changing it later, once picked
 }
 
 /* ---------- AR ---------- */
@@ -588,6 +631,10 @@ async function loadContent() {
     if (!published) { $('startInfo').textContent = 'Nothing published yet. In the AR editor, upload images and click "Publish to phone".'; return; }
     const targets = await db.request('ar_targets?select=*');
     targetsById = new Map(targets.map(t => [t.id, t]));
+    try {
+      audiences = (await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc')).filter(a => a.enabled !== false);
+      saveAudience = true;
+    } catch (e) { audiences = []; }   // a database without visitor categories
     for (const o of await db.request('ar_overlays?select=*')) {
       if (!overlaysBy.has(o.target_id)) overlaysBy.set(o.target_id, []);
       overlaysBy.get(o.target_id).push(o);
@@ -600,7 +647,9 @@ async function loadContent() {
   const n = published.target_ids.filter(id => targetsById.has(id)).length;
   $('startInfo').textContent = TWIN ? `${twinName ? twinName + ': ' : ''}${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
     : `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
-  $('btnStart').disabled = false;
+  renderAudiences();
+  if (audiences.length && !audSel) $('startInfo').textContent += ' First tap who is visiting.';
+  $('btnStart').disabled = !!audiences.length && !audSel;
 }
 
 async function startAR() {
@@ -626,11 +675,16 @@ async function startAR() {
       follower.visible = false;
       scene.add(follower);
       anchors[i] = { anchor, target, follower, placed: false };
-      for (const m of Object.keys(MODES)) {   // both sets of content; only the chosen mode is visible
-        const items = (overlaysBy.get(target.id) || []).filter(o => (o.mode || 'generic') === m);
+      // every set of content (each mode, for everyone and for each category with its own items);
+      // only the chosen one is visible
+      const sets = [];
+      for (const m of Object.keys(MODES)) for (const a of ['', ...audiences.map(x => x.id)]) if (!a || hasItems(target.id, m, a)) sets.push([m, a]);
+      for (const [m, a] of sets) {
+        const items = (overlaysBy.get(target.id) || []).filter(o => (o.mode || 'generic') === m && (o.audience || '') === a);
         buildTargetGroup(target, items, (p) => db.fileUrl(p)).then(g => {
-          g.visible = m === mode;
-          modeGroups.push({ mode: m, group: g });
+          const x = { mode: m, aud: a, target, group: g };
+          g.visible = m === mode && a === effAud(target.id, mode);
+          modeGroups.push(x);
           follower.add(g);
           mixers = mixers.concat(mixersIn(g));
           media.push(...mediaIn(g));
@@ -695,6 +749,8 @@ async function keepAwake() {
 
 /* ---------- wiring ---------- */
 $('btnStart').onclick = startAR;
+$('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) { setAudience(b.dataset.aud); $('startInfo').textContent = $('startInfo').textContent.replace(' First tap who is visiting.', ''); } };
+$('audSel').onchange = () => setAudience($('audSel').value);
 $('pPlay').onclick = () => {
   const m = activeMedia;
   if (!m) return;
@@ -736,6 +792,8 @@ syncClock();
 setInterval(syncClock, 5 * 60 * 1000);
 send();
 loadContent();
+// for testing: which set of content each image shows
+window.__viewer = { shows: (tid) => effAud(tid, mode), setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
 </script>
 </body>
 </html>

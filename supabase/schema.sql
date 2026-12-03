@@ -367,3 +367,26 @@ create policy "pages delete" on room_scans for delete to anon using (true);
 
 -- Make the API notice new tables and columns straight away
 notify pgrst, 'reload schema';
+
+-- Visitor categories (e.g. Children, Adults, Seniors): the curator adds them in the AR editor and can
+-- switch each on or off; an image may have its own items for a category, otherwise visitors of that
+-- category see the items for everyone. The phone asks the visitor which category they are.
+create table if not exists ar_audiences (
+  id                 text primary key,
+  name               text not null,
+  enabled            boolean not null default true,
+  sort               integer not null default 0,
+  created_at_unix_ms bigint
+);
+alter table ar_audiences enable row level security;
+drop policy if exists "pages read"   on ar_audiences;
+drop policy if exists "pages add"    on ar_audiences;
+drop policy if exists "pages update" on ar_audiences;
+drop policy if exists "pages delete" on ar_audiences;
+create policy "pages read"   on ar_audiences for select to anon using (true);
+create policy "pages add"    on ar_audiences for insert to anon with check (true);
+create policy "pages update" on ar_audiences for update to anon using (true) with check (true);
+create policy "pages delete" on ar_audiences for delete to anon using (true);
+alter table ar_overlays add column if not exists audience text;   -- null: for everyone
+alter table looks add column if not exists audience text;         -- the category the visitor picked (its name)
+notify pgrst, 'reload schema';

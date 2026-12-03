@@ -129,6 +129,11 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 2. Pick an image and a mode: **Generic** or **AI assisted**. Each mode has
    its own items; **Copy items from …** copies the other mode's items as a
    starting point.
+   **Visitor categories** (for example Children, Adults, Seniors): **Categories…** adds, renames,
+   switches on or off and deletes them (tables `ar_audiences` / `tw_audiences`). Pick a category in the
+   **Visitors** bar to give an image its own items for it (in each mode); images without them show
+   that category the items for **Everyone**. **Copy items from Everyone** starts from those. A
+   category switched off is not offered on phones; its items are kept.
    Then **Add text**, **Add image**, **Add 3D model** (`.glb`, or a `.gltf`
    with everything embedded), **Add audio** or **Add video** (MP4 or WebM).
    Audio shows as a round play button with an optional label, video as a
@@ -141,7 +146,8 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 **Viewer (phone)**: `ar_viewer.html`
 1. Pick the session at the top (**Refresh** loads new ones) and the content
    mode (**Generic** or **AI assisted**; it can be switched any time), then
-   **Start camera**.
+   **Start camera**. When the curator made visitor categories, the phone first asks **Who is
+   visiting?**; the choice can be changed at the top and is saved with every look (`audience`).
 2. Tap an audio button or a video to play it. A player bar appears with
    Play/Pause, Stop and a timeline; only one plays at a time, and switching
    mode or leaving the page pauses it.
@@ -401,7 +407,8 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
   - **Visitor app**: the link and a QR code for visitors' phones (`ar_viewer.html?twin=<id>`). Visitors
     need no account. Each phone is a *visit*, from opening the app until 2 hours without use. The live
     map, sessions and phone direction (Pozyx) are not used.
-  - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit.
+  - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit;
+    with visitor categories, a filter shows one category's visits only (e.g. Children).
   - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
     placed at each look from the camera's distance and angle.
     No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
