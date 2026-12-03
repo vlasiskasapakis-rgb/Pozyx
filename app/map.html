@@ -448,13 +448,16 @@ function grabCamera(frame, ref) {
   const waiters = camWaiters;
   camWaiters = []; camWanted = null;
   const doneAll = (v) => waiters.forEach(w => w.resolve(v));
+  const gl = renderer.getContext(), rt = renderer.getRenderTarget();   // rt: the AR picture three.js draws into this frame
   try {
     const vp = frame.getViewerPose(ref), view = vp && vp.views[0];
     if (!view || !view.camera || typeof XRWebGLBinding === 'undefined') { doneAll(null); return; }
-    const gl = renderer.getContext(), session = renderer.xr.getSession();
+    const session = renderer.xr.getSession();
     if (!camBinding || camSession !== session) { camBinding = new XRWebGLBinding(session, gl); camSession = session; camCopies = new Map(); }
+    const done = () => { if (gl.bindVertexArray) gl.bindVertexArray(null); renderer.resetState(); renderer.setRenderTarget(rt); };
+    if (gl.bindVertexArray) gl.bindVertexArray(null);
     const camTex = camBinding.getCameraImage(view.camera);
-    if (!camTex) { renderer.resetState(); doneAll(null); return; }
+    if (!camTex) { done(); doneAll(null); return; }
     const viewM = Array.from(view.transform.matrix), hit = lastHit;
     for (const width of new Set(waiters.map(w => w.width))) {
       const W = width, H = Math.round(width * view.camera.height / view.camera.width);
@@ -474,15 +477,15 @@ function grabCamera(frame, ref) {
         const fbo = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-        cg = { W, H, prog, buf, fbo, pix: new Uint8Array(W * H * 4) };
+        cg = { W, H, prog, buf, fbo, pix: new Uint8Array(W * H * 4), vao: gl.createVertexArray ? gl.createVertexArray() : null };
+        if (cg.vao) { gl.bindVertexArray(cg.vao); const l = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0); }
         camCopies.set(W + 'x' + H, cg);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, cg.fbo);
       gl.viewport(0, 0, W, H);
       gl.useProgram(cg.prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, cg.buf);
-      const loc = gl.getAttribLocation(cg.prog, 'p');
-      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      if (cg.vao) gl.bindVertexArray(cg.vao);
+      else { gl.bindBuffer(gl.ARRAY_BUFFER, cg.buf); const loc = gl.getAttribLocation(cg.prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0); }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
       gl.uniform1i(gl.getUniformLocation(cg.prog, 't'), 0);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
@@ -491,8 +494,8 @@ function grabCamera(frame, ref) {
       const shot = { pix: cg.pix.slice(), W, H, K: intrinsicsFrom(view.projectionMatrix, W, H), view: viewM, hit };
       waiters.filter(w => w.width === width).forEach(w => w.resolve(shot));
     }
-    renderer.resetState();   // three.js takes over the GL state again
-  } catch (e) { try { renderer.resetState(); } catch (e2) {} doneAll(null); }
+    done();   // three.js takes over the GL state again, drawing into the AR picture
+  } catch (e) { try { if (gl.bindVertexArray) gl.bindVertexArray(null); renderer.resetState(); renderer.setRenderTarget(rt); } catch (e2) {} doneAll(null); }
 }
 // the copied rows as a picture; which way up the camera picture comes is learnt on the first success
 let flipOrder = [true, false];
@@ -1045,7 +1048,7 @@ window.__map_test = {
   get markGreen() { return document.getElementById('btnMark').classList.contains('found'); }, get frames() { return liveGroup.children.length; },
   gl: () => renderer.getContext(),
   // the page's own picture through a camera at matrix m (column-major): the colour in the middle
-  paint(m) { renderer.setSize(200, 200, false); camera.aspect = 1; camera.updateProjectionMatrix(); camera.matrixAutoUpdate = false; camera.matrix.fromArray(m); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrix).invert();
+  paint(m, withReticle) { reticle.visible = !!withReticle; { const M = new THREE.Matrix4().fromArray(m), f = new THREE.Vector3(0, 0, -1).transformDirection(M), c = new THREE.Vector3().setFromMatrixPosition(M).addScaledVector(f, 1.5); reticle.matrix.makeTranslation(c.x, c.y - 0.4, c.z); } renderer.setSize(200, 200, false); camera.aspect = 1; camera.updateProjectionMatrix(); camera.matrixAutoUpdate = false; camera.matrix.fromArray(m); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrix).invert();
     renderer.setClearColor(0x000000, 1); renderer.render(scene, camera); const gl = renderer.getContext(), px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; },
   get ready() { return !!recog; },
 };
