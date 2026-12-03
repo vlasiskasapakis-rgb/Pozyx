@@ -86,11 +86,11 @@
   .modes .hint { margin: 0; }
   .auds .lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
   .seg button.off { text-decoration: line-through; opacity: .6; }
-  #audDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(560px, calc(100vw - 32px)); }
-  #audDialog::backdrop { background: rgba(0, 0, 0, .35); }
-  #audDialog .head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
-  #audDialog .head h2 { margin: 0; flex: 1; }
-  #audDialog .body { padding: 8px 16px 16px; }
+  #audDialog, #langDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(560px, calc(100vw - 32px)); }
+  #audDialog::backdrop, #langDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #audDialog .head, #langDialog .head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  #audDialog .head h2, #langDialog .head h2 { margin: 0; flex: 1; }
+  #audDialog .body, #langDialog .body { padding: 8px 16px 16px; }
   .audrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .audrow input[type=text], #audNew { font: inherit; flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .audrow label { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
@@ -187,6 +187,7 @@
     <div class="modes auds">
       <span class="lbl">Language:</span>
       <div class="seg" id="langSeg" role="group" aria-label="Language of the items"></div>
+      <button id="btnLanguages" title="The languages this space offers: add them one by one, switch on or off">Languages…</button>
     </div>
     <div class="modes auds">
       <span class="lbl">Copy items from:</span>
@@ -237,9 +238,17 @@
 <dialog id="audDialog">
   <div class="head"><h2>Visitor categories</h2><button id="audClose">Close</button></div>
   <div class="body">
-    <p class="hint">For example Children, Adults, Seniors. On the phone the visitor picks one. Give an image its own items for a category with the Visitors bar; images without them show that category the items for Everyone. A category switched off is not offered to visitors (its items are kept).</p>
+    <p class="hint">For example Children, Adults, Seniors. On the phone the visitor picks one and sees the items of that category (in their language). A category switched off is not offered to visitors (its items are kept). Its name can be given in each of the space's languages.</p>
     <div id="audRows"></div>
     <div class="audadd"><input type="text" id="audNew" placeholder="New category, e.g. Children" aria-label="New category"><button id="audAdd" class="primary">Add</button></div>
+  </div>
+</dialog>
+<dialog id="langDialog">
+  <div class="head"><h2>Languages</h2><button id="langClose">Close</button></div>
+  <div class="body">
+    <p class="hint">The languages this space offers. On the phone the visitor picks one and sees the items in that language. Add them one by one; a language switched off is not offered to visitors (its items are kept).</p>
+    <div id="langRows"></div>
+    <div class="audadd"><select id="langNew" aria-label="Language to add" data-no-i18n class="langpick" style="flex:1"></select><button id="langAdd" class="primary">Add</button></div>
   </div>
 </dialog>
 <input type="file" id="fileTargets" accept="image/*" multiple hidden>
@@ -280,15 +289,19 @@ const modeOf = (o) => o.mode || 'generic';
 let audiences = [], audiencesReady = false;
 let aud = (() => { try { return localStorage.getItem('areditor.aud.' + TWIN) || ''; } catch (e) { return ''; } })();
 const audOf = (o) => o.audience || '';
-const audName = (id) => id ? ((audiences.find(a => a.id === id) || {}).name || 'category') : 'Everyone';
+const audName = (id) => id ? ((audiences.find(a => a.id === id) || {}).name || 'category') : 'No category';
 // Language of the items being edited: '' = for all languages, or el / en / it / es
 const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
-let clang = (() => { try { const l = localStorage.getItem('areditor.lang'); return LANG_NAMES[l] ? l : ''; } catch (e) { return ''; } })();
-let langReady = false;   // the database has the language columns
+// the languages this space offers, added one by one by the curator (rows of ar_languages: code, enabled)
+let languages = [];
+let clang = (() => { try { const l = localStorage.getItem('areditor.lang.' + TWIN); return LANG_NAMES[l] ? l : ''; } catch (e) { return ''; } })();
+let langReady = false;   // the database has the languages table and columns
 const langOf = (o) => o.lang || '';
 const itemsOf = (tid, m = mode, a = aud, l = clang) => (overlaysBy.get(tid) || []).filter(o => modeOf(o) === m && audOf(o) === a && langOf(o) === l);
 // what a visitor of this mode, category and language sees on the image: its own items and those for all languages
-const shownItems = (tid) => clang ? [...itemsOf(tid, mode, aud, ''), ...itemsOf(tid)] : itemsOf(tid);             // the file picker adds a new item or replaces the selected item's file
+const shownItems = (tid) => itemsOf(tid);
+// every item belongs to one category and one language: both must exist before adding items
+const canEdit = () => !!(selTarget && aud && clang);             // the file picker adds a new item or replaces the selected item's file
 
 function setStatus(text, isErr) { $('status').textContent = text; $('status').classList.toggle('err', !!isErr); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -394,9 +407,10 @@ async function loadAll() {
     $('visMode').value = visMode;
     try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
     catch (e) { audiences = []; audiencesReady = false; }
-    try { await db.request('ar_overlays?select=lang&limit=1'); langReady = true; } catch (e) { langReady = false; }
-    if (!langReady) clang = '';
-    if (aud && !audiences.some(a => a.id === aud)) aud = '';
+    try { languages = await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc'); await db.request('ar_overlays?select=lang&limit=1'); langReady = true; }
+    catch (e) { languages = []; langReady = false; }
+    if (!audiences.some(a => a.id === aud)) aud = audiences[0] ? audiences[0].id : '';
+    if (!languages.some(l => l.code === clang)) clang = languages[0] ? languages[0].code : '';
   } catch (e) {
     setStatus(/ar_targets|ar_overlays|ar_published/.test(e.message)
       ? 'The AR tables are missing: run the updated supabase/schema.sql in Supabase, then reload.'
@@ -407,6 +421,7 @@ async function loadAll() {
   loadSizes();
   renderAudBar();
   renderLangBar();
+  adoptItems();
   selectTarget(targets[0] ? targets[0].id : null);
   renderPublishState();
   checkMissingQuality();
@@ -416,19 +431,23 @@ async function loadAll() {
 function renderTargetList() {
   $('targetList').innerHTML = targets.length ? targets.map(t => {
     const g = itemsOf(t.id, 'generic').length, a = itemsOf(t.id, 'ai').length;
-    const own = aud ? '' : audiences.filter(x => (overlaysBy.get(t.id) || []).some(o => o.audience === x.id)).map(x => x.name).join(', ');
+
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
       <img src="${esc(fileUrl(t.image_path))}" alt="">
-      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud ? esc(audName(aud)) + ': ' : ''}${clang ? clang.toUpperCase() + ': ' : ''}Generic ${g} · AI ${a}${aud && !g && !a ? ' (shows Everyone\'s)' : ''}${own ? ' · also ' + esc(own) : ''}</span><br>${qualityBadge(t)}</span></button>`;
+      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}Generic ${g} · AI ${a}</span><br>${qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
 
+function renderAddButtons() {
+  for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo']) $(b).disabled = !canEdit();
+}
 function selectTarget(id) {
   selTarget = targets.find(t => t.id === id) || null;
   selOverlay = null;
   renderTargetList();
   const has = !!selTarget;
-  for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo', 'btnDelTarget', 'targetName']) $(b).disabled = !has;
+  for (const b of ['btnDelTarget', 'targetName']) $(b).disabled = !has;
+  renderAddButtons();
   $('targetName').value = has ? selTarget.name : '';
   renderModeButtons();
   renderQuality();
@@ -665,7 +684,6 @@ function renderStage() {
   const layer = $('ovLayer');
   if (!selTarget) { layer.innerHTML = '<div class="empty" style="position:static;padding:40px">Upload an image to start.</div>'; return; }
   layer.innerHTML = '';
-  if (clang) for (const ov of itemsOf(selTarget.id, mode, aud, '')) { const g = ovElement(ov); g.classList.add('ghost'); g.title = 'For all languages'; layer.appendChild(g); }
   for (const ov of itemsOf(selTarget.id)) layer.appendChild(ovElement(ov));
 }
 
@@ -718,7 +736,7 @@ function saveOverlay(ov, now) {
 }
 
 async function addOverlay(kind, file) {
-  if (!selTarget) return;
+  if (!canEdit()) return;
   const ov = {
     // new items start near the middle, a little apart so they do not cover each other
     id: 'o_' + newId(), target_id: selTarget.id, kind, mode,
@@ -811,12 +829,9 @@ function setMode(m) {
 }
 // What visitors of this mode, category and language see; and what else shows on the same image
 function renderModeHint() {
-  let h = clang
-    ? `${MODES[mode]} items for ${audName(aud)} in ${LANG_NAMES[clang]}, shown with the items for All languages (faded).`
-    : aud
-      ? `${MODES[mode]} items for ${audName(aud)}. With none here, they see the items for Everyone.`
-      : `${MODES[mode]} items for everyone${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
-  $('modeHint').textContent = h;
+  $('modeHint').textContent = aud && clang
+    ? `${MODES[mode]} items for ${audName(aud)} in ${LANG_NAMES[clang]}.`
+    : 'First add a visitor category (Categories…) and a language (Languages…): every item belongs to one category and one language.';
   $('modeOff').textContent = mode !== visMode ? `Visitors do not see these now: they are set to ${MODES[visMode]} (Visitors see, at the top).` : '';
 }
 
@@ -837,7 +852,7 @@ async function setVisMode(m) {
   }
 }
 // Copy: every other set of items of this image (mode, category, language) that has any
-const setLabel = (m, a, l) => `${MODES[m]} · ${audName(a)} · ${l ? LANG_NAMES[l] : 'All languages'}`;
+const setLabel = (m, a, l) => `${MODES[m]} · ${audName(a)} · ${l ? LANG_NAMES[l] || l : 'No language'}`;
 function otherSets() {
   if (!selTarget) return [];
   const seen = new Map();
@@ -854,11 +869,12 @@ function renderModeButtons() {
   $('copyFrom').innerHTML = sets.length
     ? sets.map(x => `<option value="${esc(x.key)}">${esc(setLabel(...x.k))} (${x.n})</option>`).join('')
     : '<option value="">Nothing else to copy on this image</option>';
-  $('copyFrom').disabled = $('btnCopy').disabled = !sets.length;
+  $('copyFrom').disabled = $('btnCopy').disabled = !sets.length || !canEdit();
+  renderAddButtons();
 }
 async function copyItems() {
   const key = $('copyFrom').value;
-  if (!selTarget || !key) return;
+  if (!canEdit() || !key) return;
   const [m, a, l] = key.split('|');
   const src = itemsOf(selTarget.id, m, a, l);
   if (!src.length || !confirm(`Copy ${src.length} item${src.length === 1 ? '' : 's'} from ${setLabel(m, a, l)} into ${setLabel(mode, aud, clang)}?`)) return;
@@ -876,21 +892,85 @@ async function copyItems() {
 }
 
 /* ---------- languages of the content ---------- */
+// The curator adds the space's languages one by one (from those the pages support); each item is in one
 function renderLangBar() {
-  $('langSeg').innerHTML = [['', 'All languages'], ...Object.entries(LANG_NAMES)].map(([c, n]) =>
-    `<button data-lang="${c}" aria-pressed="${c === clang}"${c ? ' data-no-i18n' : ''}>${esc(n)}</button>`).join('');
+  $('langSeg').innerHTML = languages.length ? languages.map(l =>
+    `<button data-lang="${l.code}" aria-pressed="${l.code === clang}" data-no-i18n${l.enabled === false ? ' class="off"' : ''}>${esc(LANG_NAMES[l.code] || l.code)}</button>`).join('')
+    : '<span class="hint" style="padding:8px 12px">No languages yet</span>';
 }
 function setClang(l) {
   clang = l;
-  try { localStorage.setItem('areditor.lang', l); } catch (e) {}
+  try { localStorage.setItem('areditor.lang.' + TWIN, l); } catch (e) {}
   selOverlay = null;
   renderLangBar(); renderModeHint(); renderModeButtons(); renderTargetList(); renderStage(); renderProps(); schedulePreview();
+}
+const langItems = (code) => [...overlaysBy.values()].flat().filter(o => o.lang === code);
+function renderLangRows() {
+  $('langRows').innerHTML = languages.length ? languages.map(l => `<div class="audrow" data-id="${esc(l.id)}"><div class="audmain">
+      <b style="flex:1" data-no-i18n>${esc(LANG_NAMES[l.code] || l.code)}</b>
+      <label><input type="checkbox" data-k="on"${l.enabled !== false ? ' checked' : ''}> Shown to visitors</label>
+      <span class="n">${langItems(l.code).length} items</span>
+      <button class="danger" data-k="del">Delete</button></div></div>`).join('') : '<p class="hint">No languages yet.</p>';
+  const left = Object.keys(LANG_NAMES).filter(c => !languages.some(l => l.code === c));
+  $('langNew').innerHTML = left.map(c => `<option value="${c}">${LANG_NAMES[c]}</option>`).join('');
+  $('langNew').disabled = $('langAdd').disabled = !left.length;
+}
+async function addLanguage() {
+  const code = $('langNew').value;
+  if (!code || languages.some(l => l.code === code)) return;
+  const l = { id: 'l_' + newId(), code, enabled: true, sort: languages.length ? Math.max(...languages.map(x => x.sort || 0)) + 1 : 0, created_at_unix_ms: Date.now() };
+  try { await db.upsert('ar_languages', [l], 'id'); }
+  catch (e) { setStatus(`Could not add the language: ${audMissing(e)}`, true); return; }
+  languages.push(l);
+  if (!clang) clang = code;
+  await adoptItems();
+  renderLangRows(); renderLangBar(); renderAudRows(); setClang(clang);
+  setStatus(`Added ${LANG_NAMES[code]}. Pick it in the Language bar to add its items.`);
+}
+async function saveLanguage(l) {
+  try { await db.upsert('ar_languages', [l], 'id'); setStatus('Saved.'); }
+  catch (e) { setStatus(`Could not save: ${audMissing(e)}`, true); }
+}
+async function deleteLanguage(id) {
+  const l = languages.find(x => x.id === id), items = l ? langItems(l.code) : [];
+  if (!l || !confirm(`Delete ${LANG_NAMES[l.code]}${items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''}?`)) return;
+  try {
+    if (items.length) await db.request('ar_overlays?lang=eq.' + encodeURIComponent(l.code), { method: 'DELETE', prefer: 'return=minimal' });
+    await db.request('ar_languages?id=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
+  } catch (e) { setStatus(`Could not delete: ${audMissing(e)}`, true); return; }
+  for (const [tid, list] of overlaysBy) overlaysBy.set(tid, list.filter(o => o.lang !== l.code));
+  const gone = items.map(o => o.asset_path).filter(p => fileUnused(p));
+  if (gone.length) db.removeFiles([...new Set(gone)]).catch(() => {});
+  languages = languages.filter(x => x.id !== id);
+  renderLangRows(); renderAudRows();
+  setClang(languages.some(x => x.code === clang) ? clang : (languages[0] ? languages[0].code : ''));
+  setStatus(`Deleted ${LANG_NAMES[l.code]}.`);
+}
+// Items made before categories and languages (or before the first of them) join the first category
+// and the first language, so nothing is lost
+async function adoptItems() {
+  if (!audiences.length && !languages.length) return;
+  const a0 = audiences[0] ? audiences[0].id : null, l0 = languages[0] ? languages[0].code : null;
+  const changed = [];
+  for (const o of [...overlaysBy.values()].flat()) {
+    let c = false;
+    if (a0 && audiencesReady && !o.audience) { o.audience = a0; c = true; }
+    if (l0 && langReady && !o.lang) { o.lang = l0; c = true; }
+    if (c) changed.push(o);
+  }
+  if (!changed.length) return;
+  try {
+    for (let i = 0; i < changed.length; i += 200) await db.upsert('ar_overlays', changed.slice(i, i + 200).map(o => ({ ...o, updated_at_unix_ms: Date.now() })), 'id');
+    setStatus(`${changed.length} earlier item${changed.length === 1 ? '' : 's'} put in ${a0 ? audName(a0) : ''}${a0 && l0 ? ' · ' : ''}${l0 ? LANG_NAMES[l0] : ''}. Copy or move them as you like.`);
+  } catch (e) { setStatus(`Could not update the earlier items: ${audMissing(e)}`, true); }
+  renderTargetList(); renderStage(); renderModeButtons();
 }
 
 /* ---------- visitor categories ---------- */
 function renderAudBar() {
-  $('audSeg').innerHTML = [{ id: '', name: 'Everyone', enabled: true }, ...audiences].map(a =>
-    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'}${a.id ? ' data-no-i18n' : ''}>${esc(a.name)}</button>`).join('');
+  $('audSeg').innerHTML = audiences.length ? audiences.map(a =>
+    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'} data-no-i18n>${esc(a.name)}</button>`).join('')
+    : '<span class="hint" style="padding:8px 12px">No categories yet</span>';
   renderModeHint();
   renderModeButtons();
 }
@@ -915,7 +995,7 @@ function renderAudRows() {
       <span class="n">${audItems(a.id).length} items</span>
       <button class="danger" data-k="del">Delete</button>
     </div>
-    <div class="audnames">${Object.entries(LANG_NAMES).map(([c, n]) => `<label><span data-no-i18n>${c.toUpperCase()}</span><input type="text" data-k="n_${c}" value="${esc((a.names || {})[c] || '')}" placeholder="${esc(a.name)}" aria-label="${esc(n)}"></label>`).join('')}</div>
+    <div class="audnames">${languages.map(l => [l.code, LANG_NAMES[l.code]]).map(([c, n]) => `<label><span data-no-i18n>${c.toUpperCase()}</span><input type="text" data-k="n_${c}" value="${esc((a.names || {})[c] || '')}" placeholder="${esc(a.name)}" aria-label="${esc(n)}"></label>`).join('')}</div>
   </div>`).join('') : '<p class="hint">No categories yet: every visitor sees the same items.</p>';
 }
 async function saveAudience(a) {
@@ -932,13 +1012,15 @@ async function addAudience() {
   try { await db.upsert('ar_audiences', [a], 'id'); }
   catch (e) { setStatus(`Could not add the category: ${audMissing(e)}`, true); return; }
   audiences.push(a);
+  if (!aud) aud = a.id;
+  await adoptItems();
   $('audNew').value = '';
   renderAudRows(); renderAudBar(); renderTargetList();
   setStatus(`Added ${name}. Pick it in the Visitors bar to give images their own items for it.`);
 }
 async function deleteAudience(id) {
   const a = audiences.find(x => x.id === id), items = audItems(id);
-  if (!a || !confirm(`Delete the category ${a.name}${items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''}? Visitors who picked it will see the items for Everyone.`)) return;
+  if (!a || !confirm(`Delete the category ${a.name}${items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''}? Visitors cannot pick it any more.`)) return;
   try {
     if (items.length) await db.request('ar_overlays?audience=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
     await db.request('ar_audiences?id=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
@@ -947,7 +1029,7 @@ async function deleteAudience(id) {
   const gone = items.map(o => o.asset_path).filter(p => fileUnused(p));
   if (gone.length) db.removeFiles([...new Set(gone)]).catch(() => {});
   audiences = audiences.filter(x => x.id !== id);
-  if (aud === id) setAud(''); else { renderAudBar(); renderTargetList(); }
+  if (aud === id) setAud(audiences[0] ? audiences[0].id : ''); else { renderAudBar(); renderTargetList(); }
   renderAudRows();
   setStatus(`Deleted ${a.name}.`);
 }
@@ -1113,7 +1195,16 @@ $('modeGeneric').onclick = () => setMode('generic');
 $('modeAi').onclick = () => setMode('ai');
 $('btnCopy').onclick = copyItems;
 $('visMode').onchange = () => setVisMode($('visMode').value);
-$('langSeg').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (!b) return; if (b.dataset.lang && !langReady) { setStatus(audMissing({ message: 'lang' }), true); return; } setClang(b.dataset.lang); };
+$('langSeg').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (b) setClang(b.dataset.lang); };
+$('btnLanguages').onclick = () => { if (!langReady) { setStatus(audMissing({ message: 'lang' }), true); return; } renderLangRows(); $('langDialog').showModal(); };
+$('langClose').onclick = () => $('langDialog').close();
+$('langAdd').onclick = addLanguage;
+$('langRows').addEventListener('change', (e) => {
+  const row = e.target.closest('.audrow'), l = row && languages.find(x => x.id === row.dataset.id);
+  if (!l || e.target.dataset.k !== 'on') return;
+  l.enabled = e.target.checked; saveLanguage(l); renderLangBar();
+});
+$('langRows').addEventListener('click', (e) => { const b = e.target.closest('button[data-k="del"]'); if (b) deleteLanguage(b.closest('.audrow').dataset.id); });
 $('audSeg').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAud(b.dataset.aud); };
 $('btnAudiences').onclick = () => { if (!audiencesReady) { setStatus(audMissing({ message: 'audience' }), true); return; } renderAudRows(); $('audDialog').showModal(); $('audNew').focus(); };
 $('audClose').onclick = () => $('audDialog').close();

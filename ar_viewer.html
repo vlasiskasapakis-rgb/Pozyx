@@ -101,7 +101,9 @@
 <div id="startScreen" class="start">
   <h1 id="startTitle" data-no-i18n>AR viewer</h1>
   <p id="startInfo">Loading images…</p>
-  <select data-lang-picker></select>
+  <select data-lang-picker id="sitePick"></select>
+  <div id="langChoice" class="who" hidden><p>Language</p><div class="opts" id="langOpts"></div></div>
+  <p id="langHint" hidden>First choose your language.</p>
   <p id="whoHint" hidden>First tap who is visiting.</p>
   <div id="who" class="who" hidden><p>Who is visiting?</p><div class="opts" id="whoOpts"></div></div>
   <button id="btnStart" disabled>Start camera</button>
@@ -153,24 +155,15 @@ const I18N = window.pozyxI18n;
 const uiLang = () => I18N ? I18N.lang : 'en';
 const audLabel = (a) => I18N ? I18N.pick(a.names, a.name) : a.name;   // the category's name in the visitor's language
 const audName = () => { const a = audiences.find(x => x.id === audSel); return a ? a.name : null; };
-const setItems = (tid, m, a) => (overlaysBy.get(tid) || []).filter(o => (o.mode || 'generic') === m && (o.audience || '') === a);
-const hasItems = (tid, m, a) => setItems(tid, m, a).length > 0;
-const effAud = (tid, m) => audSel && hasItems(tid, m, audSel) ? audSel : '';
-// Languages: items marked with a language are shown in that language, with the items for all
-// languages; an image with nothing in the visitor's language shows English, else Greek, else any
-const LANG_ORDER = ['en', 'el', 'it', 'es'];
-const langsOf = (tid, m, a) => [...new Set(setItems(tid, m, a).map(o => o.lang).filter(Boolean))];
-function effLang(tid, m, a) {
-  const ls = langsOf(tid, m, a);
-  if (!ls.length) return '';
-  if (ls.includes(uiLang())) return uiLang();
-  return LANG_ORDER.find(l => ls.includes(l)) || ls[0];
-}
+// The space's languages (added by the curator); the visitor picks one on the start screen
+const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
+let languages = [], langSel = '';           // enabled language codes; the chosen one
+// Each item belongs to one category and one language: the visitor sees exactly those of their
+// choice. (A space without categories or languages shows its items without them.)
+const curAud = () => audiences.length ? audSel : '';
+const curLang = () => languages.length ? langSel : '';
 function showContent() {
-  for (const x of modeGroups) {
-    const a = effAud(x.target.id, mode);
-    x.group.visible = x.mode === mode && x.aud === a && x.lang === effLang(x.target.id, mode, a);
-  }
+  for (const x of modeGroups) x.group.visible = x.mode === mode && x.aud === curAud() && x.lang === curLang();
 }
 let sending = false, retrying = false, retryTimer = null, problem = '';
 
@@ -192,10 +185,11 @@ function loadLocal() {
     recent = s.recent || [];
     if (s.clockFix && Number.isFinite(s.clockFix.offset)) clockFix = s.clockFix;
     if (typeof s.aud === 'string') audSel = s.aud;
+    if (typeof s.lang === 'string') langSel = s.lang;
   } catch (e) {}
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY, JSON.stringify({ dbSessions, current, outbox, recent: recent.slice(0, 20), clockFix, mode, aud: audSel })); } catch (e) {}
+  try { localStorage.setItem(KEY, JSON.stringify({ dbSessions, current, outbox, recent: recent.slice(0, 20), clockFix, mode, aud: audSel, lang: langSel })); } catch (e) {}
 }
 
 /* ---------- visits (Digital Twin): one phone from opening the app until 2 hours without use ---------- */
@@ -315,7 +309,7 @@ function updateLook(idx) {
   if (look && idx === look.idx) { look.last = t; return; }
   if (look && idx !== null) { finishLook(look, t); look = null; }            // moved straight to another image
   else if (look && t - look.last > GRACE_MS) { finishLook(look, look.last); look = null; }
-  if (!look && idx !== null) look = { idx, start: t, last: t, mode, aud: audName(), lang: uiLang(), dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
+  if (!look && idx !== null) look = { idx, start: t, last: t, mode, aud: audName(), lang: curLang() || uiLang(), dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
 }
 // one distance reading per frame while the look lasts (meters, with this phone's calibration)
 let saveDistance = true;   // false when the database has no distance columns yet
@@ -623,15 +617,44 @@ function setAudience(id) {
   stopAll();
   showContent();
   document.querySelectorAll('#whoOpts button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.aud === id)));
-  if (published && !$('startScreen').hidden) $('btnStart').disabled = false;
+  renderChoices();
+  saveLocal();
+}
+function setLanguage(code) {
+  if (look && code !== langSel) { finishLook(look, now()); look = null; }
+  langSel = code;
+  if (I18N) I18N.setLang(code);   // the pages follow the chosen language
+  stopAll();
+  showContent();
+  renderAudiences();
+  renderChoices();
   saveLocal();
 }
 function renderAudiences() {
   const show = audiences.length > 0;
-  $('who').hidden = !show;
-  if (!show) { audSel = ''; return; }
+  if (!show) { audSel = ''; $('who').hidden = true; return; }
   if (audSel && !audiences.some(a => a.id === audSel)) audSel = '';   // switched off by the curator
+  if (audiences.length === 1) audSel = audiences[0].id;               // nothing to choose
+  $('who').hidden = audiences.length === 1;
   $('whoOpts').innerHTML = audiences.map(a => `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === audSel}" data-no-i18n>${esc(audLabel(a))}</button>`).join('');
+}
+function renderLanguages() {
+  const show = languages.length > 0;
+  $('sitePick').hidden = show;   // without the space's languages: any language of the pages
+  if (!show) { langSel = ''; $('langChoice').hidden = true; return; }
+  if (langSel && !languages.includes(langSel)) langSel = '';
+  if (!langSel && languages.includes(uiLang())) langSel = uiLang();
+  if (languages.length === 1) langSel = languages[0];
+  if (langSel && I18N && I18N.lang !== langSel) I18N.setLang(langSel);
+  $('langChoice').hidden = languages.length === 1;
+  $('langOpts').innerHTML = languages.map(c => `<button data-lang="${c}" aria-pressed="${c === langSel}" data-no-i18n>${LANG_NAMES[c] || c}</button>`).join('');
+}
+// Start: once a language and a category are chosen (when the space has them)
+function renderChoices() {
+  const needLang = languages.length && !langSel, needAud = audiences.length && !audSel;
+  $('langHint').hidden = !needLang;
+  $('whoHint').hidden = needLang || !needAud;
+  if (published) $('btnStart').disabled = !!(needLang || needAud);
 }
 
 /* ---------- AR ---------- */
@@ -652,6 +675,8 @@ async function loadContent() {
       audiences = (await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc')).filter(a => a.enabled !== false);
       saveAudience = true;
     } catch (e) { audiences = []; }   // a database without visitor categories
+    try { languages = (await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc')).filter(l => l.enabled !== false).map(l => l.code); }
+    catch (e) { languages = []; }      // a database without languages
     for (const o of await db.request('ar_overlays?select=*')) {
       if (!overlaysBy.has(o.target_id)) overlaysBy.set(o.target_id, []);
       overlaysBy.get(o.target_id).push(o);
@@ -665,9 +690,9 @@ async function loadContent() {
   if (TWIN && twinName) $('startTitle').textContent = twinName;
   $('startInfo').textContent = TWIN ? `${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
     : `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
+  renderLanguages();
   renderAudiences();
-  $('whoHint').hidden = !(audiences.length && !audSel);
-  $('btnStart').disabled = !!audiences.length && !audSel;
+  renderChoices();
 }
 
 async function startAR() {
@@ -696,18 +721,16 @@ async function startAR() {
       // every set of content (each mode, for everyone and for each category with its own items);
       // only the chosen one is visible
       // and, within each, one per language its items are in (with the items for all languages)
-      const sets = [];
-      for (const m of Object.keys(MODES)) for (const a of ['', ...audiences.map(x => x.id)]) {
-        if (a && !hasItems(target.id, m, a)) continue;
-        const ls = langsOf(target.id, m, a);
-        for (const l of ls.length ? ls : ['']) sets.push([m, a, l]);
+      const sets = new Map();
+      for (const o of overlaysBy.get(target.id) || []) {
+        const k = [o.mode || 'generic', o.audience || '', o.lang || ''];
+        if (!sets.has(k.join('|'))) sets.set(k.join('|'), { k, items: [] });
+        sets.get(k.join('|')).items.push(o);
       }
-      for (const [m, a, l] of sets) {
-        const items = setItems(target.id, m, a).filter(o => !o.lang || o.lang === l);
+      for (const { k: [m, a, l], items } of sets.values()) {
         buildTargetGroup(target, items, (p) => db.fileUrl(p)).then(g => {
           const x = { mode: m, aud: a, lang: l, target, group: g };
-          const ea = effAud(target.id, mode);
-          g.visible = m === mode && a === ea && l === effLang(target.id, mode, ea);
+          g.visible = m === mode && a === curAud() && l === curLang();
           modeGroups.push(x);
           follower.add(g);
           mixers = mixers.concat(mixersIn(g));
@@ -773,8 +796,9 @@ async function keepAwake() {
 
 /* ---------- wiring ---------- */
 $('btnStart').onclick = startAR;
-$('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) { setAudience(b.dataset.aud); $('whoHint').hidden = true; } };
-if (I18N) I18N.onChange(() => { if (look) { finishLook(look, now()); look = null; } renderAudiences(); stopAll(); showContent(); });
+$('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAudience(b.dataset.aud); };
+$('langOpts').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (b) setLanguage(b.dataset.lang); };
+if (I18N) I18N.onChange(() => { renderAudiences(); });
 $('pPlay').onclick = () => {
   const m = activeMedia;
   if (!m) return;
@@ -816,7 +840,7 @@ setInterval(syncClock, 5 * 60 * 1000);
 send();
 loadContent();
 // for testing: which set of content each image shows
-window.__viewer = { get mode() { return mode; }, shows: (tid) => effAud(tid, mode), showsLang: (tid) => effLang(tid, mode, effAud(tid, mode)), get groups() { return modeGroups.map(x => ({ mode: x.mode, aud: x.aud, lang: x.lang, target: x.target.id, visible: x.group.visible })); }, setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
+window.__viewer = { get mode() { return mode; }, get choice() { return { aud: curAud(), lang: curLang() }; }, setLanguage, get groups() { return modeGroups.map(x => ({ mode: x.mode, aud: x.aud, lang: x.lang, target: x.target.id, visible: x.group.visible })); }, setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
 </script>
 </body>
 </html>

@@ -163,7 +163,7 @@
     get lang() { return lang; },
     onChange(f) { listeners.push(f); },
     // a name given in several languages ({el: …, en: …}), with a fallback
-    pick(names, fallback) { return (names && (names[lang] || names.en || names.el || Object.values(names).find(Boolean))) || fallback || ''; },
+    pick(names, fallback) { return (names && names[lang]) || fallback || (names && Object.values(names).find(Boolean)) || ''; },
   };
   if (window.POZYX_I18N) load(window.POZYX_I18N);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

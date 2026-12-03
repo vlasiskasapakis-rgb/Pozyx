@@ -12,7 +12,7 @@ window.POZYX_DB = {
 
 // Older pages use the tables below directly. With a Digital Twin (app/, accounts.sql) the same calls are
 // sent to that twin's own tables and files: pozyxDb.setTwin(id) switches this on.
-const TWIN_TABLES = { ar_targets: 'tw_targets', ar_overlays: 'tw_overlays', ar_published: 'tw_published', looks: 'tw_looks', room_model: 'tw_room', ar_audiences: 'tw_audiences' };
+const TWIN_TABLES = { ar_targets: 'tw_targets', ar_overlays: 'tw_overlays', ar_published: 'tw_published', looks: 'tw_looks', room_model: 'tw_room', ar_audiences: 'tw_audiences', ar_languages: 'tw_languages' };
 const ONE_PER_TWIN = new Set(['tw_published', 'tw_room']);   // their single row was id = 'current'
 
 window.pozyxDb = {

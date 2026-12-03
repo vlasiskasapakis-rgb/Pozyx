@@ -118,6 +118,21 @@ alter table tw_looks    add column if not exists audience text;   -- the categor
 -- Languages (el, en, it, es): an item with a language is shown only to visitors using that language
 -- (null: to all); a category's name in each language; the language of the phone during a look.
 alter table tw_overlays  add column if not exists lang text;
+-- The languages a twin offers (added one by one by the owner, from el, en, it, es)
+create table if not exists tw_languages (
+  id                 text primary key,
+  twin_id            uuid not null references twins (id) on delete cascade,
+  code               text not null check (code in ('el', 'en', 'it', 'es')),
+  enabled            boolean not null default true,
+  sort               integer not null default 0,
+  created_at_unix_ms bigint
+);
+create index if not exists tw_languages_twin on tw_languages (twin_id);
+alter table tw_languages enable row level security;
+drop policy if exists "owner"         on tw_languages;
+drop policy if exists "visitors read" on tw_languages;
+create policy "owner" on tw_languages for all to authenticated using (owns_twin(twin_id)) with check (owns_twin(twin_id));
+create policy "visitors read" on tw_languages for select to anon using (true);
 -- Which content visitors see, Generic or AI assisted: chosen by the curator in the AR editor
 alter table tw_published add column if not exists visitor_mode text not null default 'generic';
 alter table tw_audiences add column if not exists names jsonb;   -- {"el": "Παιδιά", "en": "Children", …}

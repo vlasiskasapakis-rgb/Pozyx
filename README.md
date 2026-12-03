@@ -129,17 +129,17 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 2. Pick an image and a mode: **Generic** or **AI assisted**. Each mode has
    its own items; **Copy items from …** copies the other mode's items as a
    starting point.
-   **Languages** (Ελληνικά, English, Italiano, Español): the **Language** bar picks the language of the
-   items being edited; items under **All languages** (e.g. a 3D model) are shown in every language and
-   appear faded behind the language's own items. A phone shows its language's items; an image with
-   none in that language shows English, else Greek, else whichever it has. **Copy items from** copies
-   any other set of the image (mode · category · language), e.g. the Greek texts into Italian to
-   translate them. Category names can be given in each language (Categories…).
-   **Visitor categories** (for example Children, Adults, Seniors): **Categories…** adds, renames,
-   switches on or off and deletes them (tables `ar_audiences` / `tw_audiences`). Pick a category in the
-   **Visitors** bar to give an image its own items for it (in each mode); images without them show
-   that category the items for **Everyone**. **Copy items from Everyone** starts from those. A
-   category switched off is not offered on phones; its items are kept.
+   **Visitor categories and languages are made by the curator**; there is no "Everyone" and no
+   "All languages". **Categories…** adds (e.g. Children, Adults, Seniors), renames, switches on or off
+   and deletes categories (tables `ar_audiences` / `tw_audiences`); a category's name can be given in
+   each of the space's languages. **Languages…** adds the supported languages one by one (Ελληνικά,
+   English, Italiano, Español; tables `ar_languages` / `tw_languages`), switches them on or off and
+   deletes them (with their items). Every item belongs to one mode, one category and one language:
+   pick them in the **Visitors** and **Language** bars before adding items (Add is off until both
+   exist). Items made before categories or languages existed are given to the first ones added.
+   **Copy items from** copies any other set of the image (mode · category · language), e.g. the
+   Greek texts into Italian to translate them. A category or language switched off is not offered on
+   phones; its items are kept.
    Then **Add text**, **Add image**, **Add 3D model** (`.glb`, or a `.gltf`
    with everything embedded), **Add audio** or **Add video** (MP4 or WebM).
    Audio shows as a round play button with an optional label, video as a
@@ -153,8 +153,10 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 1. Pick the session at the top (**Refresh** loads new ones), then **Start camera**. Which content
    the phone shows, **Generic** or **AI assisted**, is chosen by the curator in the AR editor
    (**Visitors see**, next to Publish; stored as `visitor_mode` with the published file); visitors
-   cannot change it. The language and the visitor category are chosen on the start screen only. When the curator made visitor categories, the phone first asks **Who is
-   visiting?**; the choice can be changed at the top and is saved with every look (`audience`).
+   cannot change it. The language and the visitor category are chosen on the start screen only (first the
+   language, then **Who is visiting?**; when the space has only one of either it is chosen by
+   itself) and cannot be changed once the camera is on. The phone shows exactly the items of that
+   category and language; both are saved with every look (`audience`, `lang`).
 2. Tap an audio button or a video to play it. A player bar appears with
    Play/Pause, Stop and a timeline; only one plays at a time, and switching
    mode or leaving the page pauses it.

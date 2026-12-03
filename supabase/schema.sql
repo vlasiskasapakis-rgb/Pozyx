@@ -393,6 +393,23 @@ alter table looks add column if not exists audience text;         -- the categor
 -- Languages (el, en, it, es): an item with a language is shown only to visitors using that language
 -- (null: to all); a category's name in each language; the language of the phone during a look.
 alter table ar_overlays  add column if not exists lang text;
+-- The languages a space offers (added one by one by the curator, from el, en, it, es)
+create table if not exists ar_languages (
+  id                 text primary key,
+  code               text not null check (code in ('el', 'en', 'it', 'es')),
+  enabled            boolean not null default true,
+  sort               integer not null default 0,
+  created_at_unix_ms bigint
+);
+alter table ar_languages enable row level security;
+drop policy if exists "pages read"   on ar_languages;
+drop policy if exists "pages add"    on ar_languages;
+drop policy if exists "pages update" on ar_languages;
+drop policy if exists "pages delete" on ar_languages;
+create policy "pages read"   on ar_languages for select to anon using (true);
+create policy "pages add"    on ar_languages for insert to anon with check (true);
+create policy "pages update" on ar_languages for update to anon using (true) with check (true);
+create policy "pages delete" on ar_languages for delete to anon using (true);
 -- Which content visitors see, Generic or AI assisted: chosen by the curator in the AR editor
 alter table ar_published add column if not exists visitor_mode text not null default 'generic';
 alter table ar_audiences add column if not exists names jsonb;   -- {"el": "Παιδιά", "en": "Children", …}
