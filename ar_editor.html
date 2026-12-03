@@ -96,6 +96,14 @@
   .audrow label { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
   .audrow .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .audadd { display: flex; gap: 8px; margin-top: 12px; }
+  .audrow { flex-direction: column; align-items: stretch; }
+  .audmain { display: flex; align-items: center; gap: 10px; }
+  .audnames { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .audnames label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+  .audnames input { min-width: 0; flex: 1; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  #copyFrom { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); max-width: 100%; }
+  .ov.ghost { opacity: .35; pointer-events: none; }
+  .langpick { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .stagewrap { background: var(--grid); border-radius: 8px; padding: 12px; display: flex; justify-content: center; overflow: hidden; }
   #stage { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; }
   #stageImg { display: block; max-width: 100%; max-height: 68vh; border-radius: 2px; }
@@ -137,6 +145,8 @@
   .sizes .ok { color: var(--muted); font-size: 12px; }
   .sizes tr.missing td:nth-child(2) b::after { content: ' · no size yet'; color: #c2410c; font-weight: 400; font-size: 12px; }
 </style>
+<script src="i18n_dict.js?v=2026-12-03b"></script>
+<script src="i18n.js?v=2026-12-03b"></script>
 </head>
 <body>
 <header>
@@ -146,6 +156,7 @@
   <span id="pubState" class="chip">–</span>
   <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes</button>
   <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer</a>
+  <select data-lang-picker class="langpick" id="langPick"></select>
   <div id="status" class="status">Loading…</div>
 </header>
 
@@ -161,14 +172,21 @@
         <button id="modeGeneric" data-mode="generic" aria-pressed="true">Generic</button>
         <button id="modeAi" data-mode="ai" aria-pressed="false">AI assisted</button>
       </div>
-      <button id="btnCopyMode" title="Copies every item from the other mode into this one">Copy items from AI assisted</button>
       <p class="hint" id="modeHint">Visitors who pick Generic on the phone see these items.</p>
     </div>
     <div class="modes auds">
       <span class="lbl">Visitors:</span>
       <div class="seg" id="audSeg" role="group" aria-label="Visitor category"></div>
       <button id="btnAudiences" title="Visitor categories such as children, adults or seniors: add, rename, switch on or off">Categories…</button>
-      <button id="btnCopyAud" hidden>Copy items from Everyone</button>
+    </div>
+    <div class="modes auds">
+      <span class="lbl">Language:</span>
+      <div class="seg" id="langSeg" role="group" aria-label="Language of the items"></div>
+    </div>
+    <div class="modes auds">
+      <span class="lbl">Copy items from:</span>
+      <select id="copyFrom" aria-label="Copy items from"></select>
+      <button id="btnCopy" title="Copies those items into the mode, category and language chosen above">Copy</button>
     </div>
     <div class="toolbar">
       <input type="text" id="targetName" aria-label="Image name" placeholder="Image name">
@@ -180,7 +198,7 @@
       <button id="btnDelTarget" class="danger">Delete image</button>
     </div>
     <div id="quality" class="quality" hidden></div>
-    <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer"></div></div></div>
+    <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer" data-no-i18n></div></div></div>
     <p class="hint">Drag items to move them. The dot marks the point they are placed on (3D models stand on it). Click an item to change it on the right.</p>
   </section>
 
@@ -235,6 +253,7 @@ const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
 // ?twin=<id>: the images and content of one Digital Twin (app/), for its signed-in owner
 const TWIN = new URLSearchParams(location.search).get('twin') || '';
+if (window.parent !== window) $('langPick').hidden = true;   // inside the twin's page, which has its own
 if (TWIN && db) {
   db.setTwin(TWIN);
   $('viewerLink').href = 'ar_viewer.html?twin=' + encodeURIComponent(TWIN);
@@ -257,7 +276,14 @@ let audiences = [], audiencesReady = false;
 let aud = (() => { try { return localStorage.getItem('areditor.aud.' + TWIN) || ''; } catch (e) { return ''; } })();
 const audOf = (o) => o.audience || '';
 const audName = (id) => id ? ((audiences.find(a => a.id === id) || {}).name || 'category') : 'Everyone';
-const itemsOf = (tid, m = mode, a = aud) => (overlaysBy.get(tid) || []).filter(o => modeOf(o) === m && audOf(o) === a);             // the file picker adds a new item or replaces the selected item's file
+// Language of the items being edited: '' = for all languages, or el / en / it / es
+const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
+let clang = (() => { try { const l = localStorage.getItem('areditor.lang'); return LANG_NAMES[l] ? l : ''; } catch (e) { return ''; } })();
+let langReady = false;   // the database has the language columns
+const langOf = (o) => o.lang || '';
+const itemsOf = (tid, m = mode, a = aud, l = clang) => (overlaysBy.get(tid) || []).filter(o => modeOf(o) === m && audOf(o) === a && langOf(o) === l);
+// what a visitor of this mode, category and language sees on the image: its own items and those for all languages
+const shownItems = (tid) => clang ? [...itemsOf(tid, mode, aud, ''), ...itemsOf(tid)] : itemsOf(tid);             // the file picker adds a new item or replaces the selected item's file
 
 function setStatus(text, isErr) { $('status').textContent = text; $('status').classList.toggle('err', !!isErr); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -361,6 +387,8 @@ async function loadAll() {
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
     try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
     catch (e) { audiences = []; audiencesReady = false; }
+    try { await db.request('ar_overlays?select=lang&limit=1'); langReady = true; } catch (e) { langReady = false; }
+    if (!langReady) clang = '';
     if (aud && !audiences.some(a => a.id === aud)) aud = '';
   } catch (e) {
     setStatus(/ar_targets|ar_overlays|ar_published/.test(e.message)
@@ -371,6 +399,7 @@ async function loadAll() {
   setStatus(targets.length ? `${targets.length} image${targets.length === 1 ? '' : 's'}.` : 'Upload the images (posters) the phone should recognise.');
   loadSizes();
   renderAudBar();
+  renderLangBar();
   selectTarget(targets[0] ? targets[0].id : null);
   renderPublishState();
   checkMissingQuality();
@@ -383,7 +412,7 @@ function renderTargetList() {
     const own = aud ? '' : audiences.filter(x => (overlaysBy.get(t.id) || []).some(o => o.audience === x.id)).map(x => x.name).join(', ');
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
       <img src="${esc(fileUrl(t.image_path))}" alt="">
-      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud ? esc(audName(aud)) + ': ' : ''}Generic ${g} · AI ${a}${aud && !g && !a ? ' (shows Everyone\'s)' : ''}${own ? ' · also ' + esc(own) : ''}</span><br>${qualityBadge(t)}</span></button>`;
+      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud ? esc(audName(aud)) + ': ' : ''}${clang ? clang.toUpperCase() + ': ' : ''}Generic ${g} · AI ${a}${aud && !g && !a ? ' (shows Everyone\'s)' : ''}${own ? ' · also ' + esc(own) : ''}</span><br>${qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
 
@@ -628,6 +657,7 @@ function renderStage() {
   const layer = $('ovLayer');
   if (!selTarget) { layer.innerHTML = '<div class="empty" style="position:static;padding:40px">Upload an image to start.</div>'; return; }
   layer.innerHTML = '';
+  if (clang) for (const ov of itemsOf(selTarget.id, mode, aud, '')) { const g = ovElement(ov); g.classList.add('ghost'); g.title = 'For all languages'; layer.appendChild(g); }
   for (const ov of itemsOf(selTarget.id)) layer.appendChild(ovElement(ov));
 }
 
@@ -689,6 +719,7 @@ async function addOverlay(kind, file) {
     text: kind === 'text' ? 'Your text' : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
   if (aud) ov.audience = aud;
+  if (clang) ov.lang = clang;
   try {
     if (file) {
       setStatus(`Uploading ${file.name}…`);
@@ -761,32 +792,79 @@ function setMode(m) {
   mode = m;
   try { localStorage.setItem('areditor.mode', m); } catch (e) {}
   selOverlay = null;
-  const other = m === 'ai' ? 'generic' : 'ai';
   $('modeGeneric').setAttribute('aria-pressed', String(m === 'generic'));
   $('modeAi').setAttribute('aria-pressed', String(m === 'ai'));
-  $('btnCopyMode').textContent = `Copy items from ${MODES[other]}`;
   renderModeHint();
   renderModeButtons();
+  renderTargetList();
   renderStage();
   renderProps();
   schedulePreview();
 }
+// What visitors of this mode, category and language see; and what else shows on the same image
 function renderModeHint() {
-  $('modeHint').textContent = aud
-    ? `Visitors who pick ${MODES[mode]} and ${audName(aud)} see these items. With none here, they see the items for Everyone.`
-    : `Visitors who pick ${MODES[mode]} on the phone see these items${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
+  const who = aud ? `${MODES[mode]} and ${audName(aud)}` : MODES[mode];
+  $('modeHint').textContent = clang
+    ? `Visitors who pick ${who} in ${LANG_NAMES[clang]} see these items, with the items for All languages (shown faded).`
+    : aud
+      ? `Visitors who pick ${who} see these items. With none here, they see the items for Everyone.`
+      : `Visitors who pick ${MODES[mode]} on the phone see these items${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
+}
+// Copy: every other set of items of this image (mode, category, language) that has any
+const setLabel = (m, a, l) => `${MODES[m]} · ${audName(a)} · ${l ? LANG_NAMES[l] : 'All languages'}`;
+function otherSets() {
+  if (!selTarget) return [];
+  const seen = new Map();
+  for (const o of overlaysBy.get(selTarget.id) || []) {
+    const k = [modeOf(o), audOf(o), langOf(o)];
+    if (k[0] === mode && k[1] === aud && k[2] === clang) continue;
+    const key = k.join('|');
+    seen.set(key, { k, n: (seen.get(key) || { n: 0 }).n + 1 });
+  }
+  return [...seen.entries()].map(([key, v]) => ({ key, k: v.k, n: v.n }));
 }
 function renderModeButtons() {
-  const other = mode === 'ai' ? 'generic' : 'ai';
-  $('btnCopyMode').disabled = !selTarget || !itemsOf(selTarget.id, other).length;
-  $('btnCopyAud').hidden = !aud;
-  $('btnCopyAud').disabled = !selTarget || !itemsOf(selTarget.id, mode, '').length;
+  const sets = otherSets();
+  $('copyFrom').innerHTML = sets.length
+    ? sets.map(x => `<option value="${esc(x.key)}">${esc(setLabel(...x.k))} (${x.n})</option>`).join('')
+    : '<option value="">Nothing else to copy on this image</option>';
+  $('copyFrom').disabled = $('btnCopy').disabled = !sets.length;
+}
+async function copyItems() {
+  const key = $('copyFrom').value;
+  if (!selTarget || !key) return;
+  const [m, a, l] = key.split('|');
+  const src = itemsOf(selTarget.id, m, a, l);
+  if (!src.length || !confirm(`Copy ${src.length} item${src.length === 1 ? '' : 's'} from ${setLabel(m, a, l)} into ${setLabel(mode, aud, clang)}?`)) return;
+  const copies = src.map(o => {
+    const c = { ...o, id: 'o_' + newId(), mode, updated_at_unix_ms: Date.now() };
+    if (aud) c.audience = aud; else delete c.audience;
+    if (clang) c.lang = clang; else delete c.lang;
+    return c;
+  });
+  try { await db.upsert('ar_overlays', copies.map(c => ({ ...c, audience: c.audience || null, lang: c.lang || null })).map(c => { if (!audiencesReady) delete c.audience; if (!langReady) delete c.lang; return c; }), 'id'); }
+  catch (e) { setStatus(`Could not copy: ${audMissing(e)}`, true); return; }
+  overlaysBy.get(selTarget.id).push(...copies);
+  renderTargetList(); renderStage(); renderModeButtons(); schedulePreview();
+  setStatus(`Copied ${copies.length} item${copies.length === 1 ? '' : 's'} into ${setLabel(mode, aud, clang)}. Change them as you like; the originals stay as they are.`);
+}
+
+/* ---------- languages of the content ---------- */
+function renderLangBar() {
+  $('langSeg').innerHTML = [['', 'All languages'], ...Object.entries(LANG_NAMES)].map(([c, n]) =>
+    `<button data-lang="${c}" aria-pressed="${c === clang}"${c ? ' data-no-i18n' : ''}>${esc(n)}</button>`).join('');
+}
+function setClang(l) {
+  clang = l;
+  try { localStorage.setItem('areditor.lang', l); } catch (e) {}
+  selOverlay = null;
+  renderLangBar(); renderModeHint(); renderModeButtons(); renderTargetList(); renderStage(); renderProps(); schedulePreview();
 }
 
 /* ---------- visitor categories ---------- */
 function renderAudBar() {
   $('audSeg').innerHTML = [{ id: '', name: 'Everyone', enabled: true }, ...audiences].map(a =>
-    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'}>${esc(a.name)}</button>`).join('');
+    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'}${a.id ? ' data-no-i18n' : ''}>${esc(a.name)}</button>`).join('');
   renderModeHint();
   renderModeButtons();
 }
@@ -800,18 +878,24 @@ function setAud(a) {
   renderProps();
   schedulePreview();
 }
-const audMissing = (e) => /ar_audiences|tw_audiences|audience/.test(e.message)
-  ? `Run the updated supabase/${TWIN ? 'accounts' : 'schema'}.sql in Supabase to turn on visitor categories.` : e.message;
+const audMissing = (e) => /ar_audiences|tw_audiences|audience|names|\blang\b/.test(e.message)
+  ? `Run the updated supabase/${TWIN ? 'accounts' : 'schema'}.sql in Supabase to turn on visitor categories and languages.` : e.message;
 const audItems = (id) => [...overlaysBy.values()].flat().filter(o => o.audience === id);
 function renderAudRows() {
   $('audRows').innerHTML = audiences.length ? audiences.map(a => `<div class="audrow" data-id="${esc(a.id)}">
-    <input type="text" value="${esc(a.name)}" aria-label="Name">
-    <label><input type="checkbox" data-k="on"${a.enabled ? ' checked' : ''}> Shown to visitors</label>
-    <span class="n">${audItems(a.id).length} items</span>
-    <button class="danger" data-k="del">Delete</button></div>`).join('') : '<p class="hint">No categories yet: every visitor sees the same items.</p>';
+    <div class="audmain">
+      <input type="text" value="${esc(a.name)}" aria-label="Name" data-k="name">
+      <label><input type="checkbox" data-k="on"${a.enabled ? ' checked' : ''}> Shown to visitors</label>
+      <span class="n">${audItems(a.id).length} items</span>
+      <button class="danger" data-k="del">Delete</button>
+    </div>
+    <div class="audnames">${Object.entries(LANG_NAMES).map(([c, n]) => `<label><span data-no-i18n>${c.toUpperCase()}</span><input type="text" data-k="n_${c}" value="${esc((a.names || {})[c] || '')}" placeholder="${esc(a.name)}" aria-label="${esc(n)}"></label>`).join('')}</div>
+  </div>`).join('') : '<p class="hint">No categories yet: every visitor sees the same items.</p>';
 }
 async function saveAudience(a) {
-  try { await db.upsert('ar_audiences', [a], 'id'); setStatus('Saved.'); }
+  const row = { ...a };
+  if (!langReady) delete row.names;
+  try { await db.upsert('ar_audiences', [row], 'id'); setStatus('Saved.'); }
   catch (e) { setStatus(`Could not save the category: ${audMissing(e)}`, true); }
 }
 async function addAudience() {
@@ -840,36 +924,6 @@ async function deleteAudience(id) {
   if (aud === id) setAud(''); else { renderAudBar(); renderTargetList(); }
   renderAudRows();
   setStatus(`Deleted ${a.name}.`);
-}
-async function copyFromEveryone() {
-  if (!selTarget || !aud) return;
-  const src = itemsOf(selTarget.id, mode, '');
-  if (!src.length || !confirm(`Copy ${src.length} item${src.length === 1 ? '' : 's'} of Everyone (${MODES[mode]}) into ${audName(aud)}?`)) return;
-  const copies = src.map(o => ({ ...o, id: 'o_' + newId(), audience: aud, updated_at_unix_ms: Date.now() }));
-  try { await db.upsert('ar_overlays', copies, 'id'); }
-  catch (e) { setStatus(`Could not copy: ${audMissing(e)}`, true); return; }
-  overlaysBy.get(selTarget.id).push(...copies);
-  renderTargetList(); renderStage(); renderModeButtons(); schedulePreview();
-  setStatus(`Copied ${copies.length} item${copies.length === 1 ? '' : 's'} into ${audName(aud)}. Change them as you like.`);
-}
-async function copyFromOtherMode() {
-  if (!selTarget) return;
-  const other = mode === 'ai' ? 'generic' : 'ai';
-  const src = itemsOf(selTarget.id, other);
-  if (!src.length || !confirm(`Copy ${src.length} item${src.length === 1 ? '' : 's'} from ${MODES[other]} into ${MODES[mode]}?`)) return;
-  const copies = src.map(o => ({ ...o, id: 'o_' + newId(), mode, updated_at_unix_ms: Date.now() }));
-  try {
-    await db.upsert('ar_overlays', copies, 'id');
-  } catch (e) {
-    setStatus(/mode/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to turn on modes.' : `Could not copy: ${e.message}`, true);
-    return;
-  }
-  overlaysBy.get(selTarget.id).push(...copies);
-  renderTargetList();
-  renderStage();
-  renderModeButtons();
-  schedulePreview();
-  setStatus(`Copied ${copies.length} item${copies.length === 1 ? '' : 's'} into ${MODES[mode]}. Change them as you like; the originals stay as they are.`);
 }
 
 /* ---------- properties panel ---------- */
@@ -990,7 +1044,7 @@ async function buildPreview() {
   const group = new THREE.Group();
   if (t) {
     group.add(await imagePlane(t, fileUrl(t.image_path)).catch(() => new THREE.Group()));
-    group.add(await buildTargetGroup(t, itemsOf(t.id), fileUrl));
+    group.add(await buildTargetGroup(t, shownItems(t.id), fileUrl));
   }
   if (run !== previewRun) return;   // a newer change is being built
   if (content) scene.remove(content);
@@ -1031,8 +1085,8 @@ $('quality').addEventListener('change', (e) => {
 $('btnAddText').onclick = () => addOverlay('text');
 $('modeGeneric').onclick = () => setMode('generic');
 $('modeAi').onclick = () => setMode('ai');
-$('btnCopyMode').onclick = copyFromOtherMode;
-$('btnCopyAud').onclick = copyFromEveryone;
+$('btnCopy').onclick = copyItems;
+$('langSeg').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (!b) return; if (b.dataset.lang && !langReady) { setStatus(audMissing({ message: 'lang' }), true); return; } setClang(b.dataset.lang); };
 $('audSeg').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAud(b.dataset.aud); };
 $('btnAudiences').onclick = () => { if (!audiencesReady) { setStatus(audMissing({ message: 'audience' }), true); return; } renderAudRows(); $('audDialog').showModal(); $('audNew').focus(); };
 $('audClose').onclick = () => $('audDialog').close();
@@ -1041,7 +1095,9 @@ $('audNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.prev
 $('audRows').addEventListener('change', (e) => {
   const row = e.target.closest('.audrow'), a = row && audiences.find(x => x.id === row.dataset.id);
   if (!a) return;
-  if (e.target.dataset.k === 'on') a.enabled = e.target.checked;
+  const k = e.target.dataset.k || '';
+  if (k === 'on') a.enabled = e.target.checked;
+  else if (k.startsWith('n_')) { a.names = { ...(a.names || {}) }; const v = e.target.value.trim(); if (v) a.names[k.slice(2)] = v; else delete a.names[k.slice(2)]; }
   else { const n = e.target.value.trim(); if (!n) { e.target.value = a.name; return; } a.name = n; }
   saveAudience(a); renderAudBar(); renderTargetList();
 });

@@ -389,4 +389,10 @@ create policy "pages update" on ar_audiences for update to anon using (true) wit
 create policy "pages delete" on ar_audiences for delete to anon using (true);
 alter table ar_overlays add column if not exists audience text;   -- null: for everyone
 alter table looks add column if not exists audience text;         -- the category the visitor picked (its name)
+
+-- Languages (el, en, it, es): an item with a language is shown only to visitors using that language
+-- (null: to all); a category's name in each language; the language of the phone during a look.
+alter table ar_overlays  add column if not exists lang text;
+alter table ar_audiences add column if not exists names jsonb;   -- {"el": "Παιδιά", "en": "Children", …}
+alter table looks        add column if not exists lang text;
 notify pgrst, 'reload schema';

@@ -40,6 +40,8 @@
   label.chk { display: flex; gap: 6px; align-items: center; font-size: 14px; }
   .empty { color: var(--muted); padding: 18px 0; }
 </style>
+<script src="../i18n_dict.js?v=2026-12-03b"></script>
+<script src="../i18n.js?v=2026-12-03b"></script>
 </head>
 <body>
 <main>
@@ -47,6 +49,7 @@
     <a href="index.html" class="muted small">← My Digital Twins</a>
     <span class="spacer"></span>
     <span id="who" class="muted small"></span>
+    <select data-lang-picker style="width:auto"></select>
   </div>
   <h1 id="title">Loading…</h1>
   <p id="pageMsg" class="msg err" hidden></p>
@@ -77,6 +80,7 @@
       <div class="card">
         <div class="row">
           <select id="audFilter" aria-label="Visitor category" style="width:auto; max-width:100%" hidden></select>
+          <select id="langFilter" aria-label="Language of the phone" style="width:auto; max-width:100%" hidden data-no-i18n></select>
           <select id="visit" aria-label="Visit" style="width:auto; max-width:100%"></select>
           <button id="btnCsv">Download CSV</button>
           <button id="btnJson">Export looks (JSON)</button>
@@ -230,7 +234,9 @@ async function allLooks() {
 }
 const visitName = (v) => `${new Date(v.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${v.count} look${v.count === 1 ? '' : 's'}${v.aud && v.aud.size ? ' · ' + [...v.aud].join(', ') : ''}`;
 // Visitor categories (picked on the phone, see the AR editor's Categories): '*' all, '-' none picked
-const audOk = (r) => { const f = $('audFilter').value || '*'; return f === '*' || (f === '-' ? !r.audience : r.audience === f); };
+const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
+const audOk = (r) => { const f = $('audFilter').value || '*', l = $('langFilter').value || '*';
+  return (f === '*' || (f === '-' ? !r.audience : r.audience === f)) && (l === '*' || r.lang === l); };
 function renderAudFilter(rows) {
   const names = [...new Set(rows.map(r => r.audience).filter(Boolean))].sort();
   const keep = $('audFilter').value || '*';
@@ -238,6 +244,12 @@ function renderAudFilter(rows) {
   $('audFilter').innerHTML = '<option value="*">All visitors</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') +
     (rows.some(r => !r.audience) ? '<option value="-">No category</option>' : '');
   $('audFilter').value = [...$('audFilter').options].some(o => o.value === keep) ? keep : '*';
+  // the language each phone used
+  const langs = [...new Set(rows.map(r => r.lang).filter(Boolean))].sort(), keepL = $('langFilter').value || '*';
+  const all = window.pozyxI18n ? window.pozyxI18n.t('All languages') : 'All languages';
+  $('langFilter').hidden = !langs.length;
+  $('langFilter').innerHTML = `<option value="*">${esc(all)}</option>` + langs.map(l => `<option value="${esc(l)}">${esc(LANG_NAMES[l] || l)}</option>`).join('');
+  $('langFilter').value = [...$('langFilter').options].some(o => o.value === keepL) ? keepL : '*';
 }
 async function loadVisits() {
   const rows = await allLooks();
@@ -283,7 +295,7 @@ async function runAnalysis() {
   $('btnDelVisit').disabled = $('visit').value === '*';
 }
 $('visit').onchange = runAnalysis;
-$('audFilter').onchange = async () => { await loadVisits(); runAnalysis(); };
+$('audFilter').onchange = $('langFilter').onchange = async () => { await loadVisits(); runAnalysis(); };
 $('btnCsv').onclick = () => {
   if (!anMod || !anResult || anResult.empty) return;
   download(`${safeName(twin.name)}_${$('visit').value === '*' ? 'all' : 'visit'}_paintings.csv`, anMod.analysisCsv(anResult), 'text/csv');
@@ -298,7 +310,7 @@ $('btnJson').onclick = async () => {
     session: { id: vid === '*' ? '' : vid, name: vid === '*' ? 'All visits' : visitName(visits.find(v => v.id === vid) || { start: 0, count: rows.length }) },
     angles: 'viewAngleHDeg: negative = phone to the left of the painting, positive = to the right (as you face it); viewAngleVDeg: positive = phone above the painting centre, negative = below; viewAngleDeg: total angle off straight on',
     looks: rows.map(r => ({
-      visit: r.session_id || '', image: r.target_name || '', imageId: r.target_id || '', mode: r.mode || 'generic', audience: r.audience || '',
+      visit: r.session_id || '', image: r.target_name || '', imageId: r.target_id || '', mode: r.mode || 'generic', audience: r.audience || '', language: r.lang || '',
       startUnixMs: +r.start_unix_ms, endUnixMs: +r.end_unix_ms, start: isoLocal(+r.start_unix_ms),
       duration: Math.round(+r.end_unix_ms - +r.start_unix_ms) / 1000,
       distanceAvgM: num(r.distance_avg_m), distanceMinM: num(r.distance_min_m), distanceMaxM: num(r.distance_max_m),

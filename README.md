@@ -129,6 +129,12 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 2. Pick an image and a mode: **Generic** or **AI assisted**. Each mode has
    its own items; **Copy items from …** copies the other mode's items as a
    starting point.
+   **Languages** (Ελληνικά, English, Italiano, Español): the **Language** bar picks the language of the
+   items being edited; items under **All languages** (e.g. a 3D model) are shown in every language and
+   appear faded behind the language's own items. A phone shows its language's items; an image with
+   none in that language shows English, else Greek, else whichever it has. **Copy items from** copies
+   any other set of the image (mode · category · language), e.g. the Greek texts into Italian to
+   translate them. Category names can be given in each language (Categories…).
    **Visitor categories** (for example Children, Adults, Seniors): **Categories…** adds, renames,
    switches on or off and deletes them (tables `ar_audiences` / `tw_audiences`). Pick a category in the
    **Visitors** bar to give an image its own items for it (in each mode); images without them show
@@ -459,3 +465,14 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
 - To measure any remaining offset, tap the phone button at the instant you
   drop the tag on the floor. The impact shows as a sharp change in z; the gap
   between it and the tap is the clock offset.
+
+## Languages of the pages
+
+Every page (Digital Twins, the twin's page, AR editor, visitor app, Map the images) is shown in Greek,
+English, Italian or Spanish: the language picker at the top, or the browser's language at first (kept
+in localStorage `pozyx.lang`, shared by all pages). `i18n.js` translates the English texts of the page
+as they appear, from the dictionary `i18n_dict.js` (English text -> el / it / es; `{}` is a value put in
+at run time). A text not in the dictionary stays in English: add it there. The visitor's language is
+also the language of the AR content shown and is saved with each look (`lang`); the visitor behaviour
+tab can filter by it.
+

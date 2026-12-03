@@ -61,12 +61,15 @@
   .who .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .who .opts button { padding: 12px 18px; font-size: 16px; }
   .who .opts button[aria-pressed="true"] { background: var(--accent); color: #04342c; font-weight: 600; border-color: var(--accent); }
-  #audSel { flex: none; align-self: flex-start; }
+  #audSel, #langSel { flex: none; align-self: flex-start; }
+  .start select { flex: none; }
   .start p { margin: 0; color: var(--muted); max-width: 34ch; line-height: 1.45; }
   .start button { background: var(--accent-dark); border-color: var(--accent-dark); font-size: 17px; padding: 14px 28px; }
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
+<script src="i18n_dict.js?v=2026-12-03b"></script>
+<script src="i18n.js?v=2026-12-03b"></script>
 </head>
 <body>
 <div id="ar"></div>
@@ -81,7 +84,7 @@
       <button data-mode="generic" aria-pressed="true">Generic</button>
       <button data-mode="ai" aria-pressed="false">AI assisted</button>
     </div>
-    <select id="audSel" aria-label="Who is visiting" hidden></select>
+    <div class="bar"><select id="audSel" aria-label="Who is visiting" hidden data-no-i18n></select><select id="langSel" data-lang-picker></select></div>
     <div id="status" class="status">Starting…</div>
   </div>
   <div class="bottom" id="bottom" hidden>
@@ -102,8 +105,10 @@
 <div id="cross" class="cross" hidden></div>
 
 <div id="startScreen" class="start">
-  <h1>AR viewer</h1>
+  <h1 id="startTitle" data-no-i18n>AR viewer</h1>
   <p id="startInfo">Loading images…</p>
+  <select data-lang-picker></select>
+  <p id="whoHint" hidden>First tap who is visiting.</p>
   <div id="who" class="who" hidden><p>Who is visiting?</p><div class="opts" id="whoOpts"></div></div>
   <button id="btnStart" disabled>Start camera</button>
   <p id="clockInfo" style="font-size:13px"></p>
@@ -150,10 +155,29 @@ const modeGroups = [];                      // {mode, aud, target, group} for ev
 // Visitor categories made by the curator (Children, Adults…): the visitor picks one; an image with its
 // own items for that category shows them, the others show the items for everyone
 let audiences = [], audSel = '';             // enabled categories; the chosen one's id ('' = none)
+const I18N = window.pozyxI18n;
+const uiLang = () => I18N ? I18N.lang : 'en';
+const audLabel = (a) => I18N ? I18N.pick(a.names, a.name) : a.name;   // the category's name in the visitor's language
 const audName = () => { const a = audiences.find(x => x.id === audSel); return a ? a.name : null; };
-const hasItems = (tid, m, a) => (overlaysBy.get(tid) || []).some(o => (o.mode || 'generic') === m && (o.audience || '') === a);
+const setItems = (tid, m, a) => (overlaysBy.get(tid) || []).filter(o => (o.mode || 'generic') === m && (o.audience || '') === a);
+const hasItems = (tid, m, a) => setItems(tid, m, a).length > 0;
 const effAud = (tid, m) => audSel && hasItems(tid, m, audSel) ? audSel : '';
-function showContent() { for (const x of modeGroups) x.group.visible = x.mode === mode && x.aud === effAud(x.target.id, mode); }
+// Languages: items marked with a language are shown in that language, with the items for all
+// languages; an image with nothing in the visitor's language shows English, else Greek, else any
+const LANG_ORDER = ['en', 'el', 'it', 'es'];
+const langsOf = (tid, m, a) => [...new Set(setItems(tid, m, a).map(o => o.lang).filter(Boolean))];
+function effLang(tid, m, a) {
+  const ls = langsOf(tid, m, a);
+  if (!ls.length) return '';
+  if (ls.includes(uiLang())) return uiLang();
+  return LANG_ORDER.find(l => ls.includes(l)) || ls[0];
+}
+function showContent() {
+  for (const x of modeGroups) {
+    const a = effAud(x.target.id, mode);
+    x.group.visible = x.mode === mode && x.aud === a && x.lang === effLang(x.target.id, mode, a);
+  }
+}
 let sending = false, retrying = false, retryTimer = null, problem = '';
 
 const hasDb = () => !!(db && db.configured());
@@ -253,6 +277,7 @@ async function send() {
         flashStatus('Phone movement not saved: run the updated supabase/schema.sql in Supabase.');
         continue;
       }
+      if (saveLang && /\blang\b/.test(e.message || '')) { saveLang = false; outbox.forEach(sameFields); continue; }
       if (saveAudience && /audience/.test(e.message || '')) { saveAudience = false; outbox.forEach(sameFields); continue; }
       if (saveDistance && /distance_|view_angle/.test(e.message || '')) {   // older database: save the looks without the distance
         saveDistance = false;
@@ -297,11 +322,12 @@ function updateLook(idx) {
   if (look && idx === look.idx) { look.last = t; return; }
   if (look && idx !== null) { finishLook(look, t); look = null; }            // moved straight to another image
   else if (look && t - look.last > GRACE_MS) { finishLook(look, look.last); look = null; }
-  if (!look && idx !== null) look = { idx, start: t, last: t, mode, aud: audName(), dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
+  if (!look && idx !== null) look = { idx, start: t, last: t, mode, aud: audName(), lang: uiLang(), dsum: 0, asum: 0, hsum: 0, vsum: 0, dn: 0, dmin: Infinity, dmax: 0, path: [] };
 }
 // one distance reading per frame while the look lasts (meters, with this phone's calibration)
 let saveDistance = true;   // false when the database has no distance columns yet
 const DIST_KEYS = ['distance_avg_m', 'distance_min_m', 'distance_max_m', 'view_angle_deg', 'view_angle_h_deg', 'view_angle_v_deg'];
+let saveLang = true;        // false when the database has no looks.lang column yet
 let saveAudience = false;   // true when the database has visitor categories (looks.audience)
 let savePath = true;   // false when the database has no looks.path column yet (the rest is still saved)
 // Rows sent together must all have the same fields (the database refuses a mix), so every look
@@ -311,6 +337,8 @@ function sameFields(r) {
     if (!saveDistance) delete r[k];
     else if (!(k in r)) r[k] = null;
   }
+  if (!saveLang) delete r.lang;
+  else if (!('lang' in r)) r.lang = null;
   if (!saveAudience) delete r.audience;
   else if (!('audience' in r)) r.audience = null;
   if (!saveDistance || !savePath) delete r.path;
@@ -341,6 +369,7 @@ function finishLook(l, end) {
     clock_offset_ms: clockFix ? Math.round(clockFix.offset) : null,
   };
   if (l.aud) row.audience = l.aud;
+  if (l.lang) row.lang = l.lang;
   if (l.dn >= 3 && saveDistance) {   // distance during the look (paintings with a size only)
     row.distance_avg_m = Math.round(l.dsum / l.dn * 100) / 100;
     row.distance_min_m = Math.round(l.dmin * 100) / 100;
@@ -612,8 +641,8 @@ function renderAudiences() {
   $('who').hidden = !show;
   if (!show) { audSel = ''; $('audSel').hidden = true; return; }
   if (audSel && !audiences.some(a => a.id === audSel)) audSel = '';   // switched off by the curator
-  $('whoOpts').innerHTML = audiences.map(a => `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === audSel}">${esc(a.name)}</button>`).join('');
-  $('audSel').innerHTML = audiences.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  $('whoOpts').innerHTML = audiences.map(a => `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === audSel}" data-no-i18n>${esc(audLabel(a))}</button>`).join('');
+  $('audSel').innerHTML = audiences.map(a => `<option value="${esc(a.id)}">${esc(audLabel(a))}</option>`).join('');
   $('audSel').value = audSel;
   $('audSel').hidden = !audSel;   // changing it later, once picked
 }
@@ -645,10 +674,11 @@ async function loadContent() {
     return;
   }
   const n = published.target_ids.filter(id => targetsById.has(id)).length;
-  $('startInfo').textContent = TWIN ? `${twinName ? twinName + ': ' : ''}${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
+  if (TWIN && twinName) $('startTitle').textContent = twinName;
+  $('startInfo').textContent = TWIN ? `${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
     : `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
   renderAudiences();
-  if (audiences.length && !audSel) $('startInfo').textContent += ' First tap who is visiting.';
+  $('whoHint').hidden = !(audiences.length && !audSel);
   $('btnStart').disabled = !!audiences.length && !audSel;
 }
 
@@ -677,13 +707,19 @@ async function startAR() {
       anchors[i] = { anchor, target, follower, placed: false };
       // every set of content (each mode, for everyone and for each category with its own items);
       // only the chosen one is visible
+      // and, within each, one per language its items are in (with the items for all languages)
       const sets = [];
-      for (const m of Object.keys(MODES)) for (const a of ['', ...audiences.map(x => x.id)]) if (!a || hasItems(target.id, m, a)) sets.push([m, a]);
-      for (const [m, a] of sets) {
-        const items = (overlaysBy.get(target.id) || []).filter(o => (o.mode || 'generic') === m && (o.audience || '') === a);
+      for (const m of Object.keys(MODES)) for (const a of ['', ...audiences.map(x => x.id)]) {
+        if (a && !hasItems(target.id, m, a)) continue;
+        const ls = langsOf(target.id, m, a);
+        for (const l of ls.length ? ls : ['']) sets.push([m, a, l]);
+      }
+      for (const [m, a, l] of sets) {
+        const items = setItems(target.id, m, a).filter(o => !o.lang || o.lang === l);
         buildTargetGroup(target, items, (p) => db.fileUrl(p)).then(g => {
-          const x = { mode: m, aud: a, target, group: g };
-          g.visible = m === mode && a === effAud(target.id, mode);
+          const x = { mode: m, aud: a, lang: l, target, group: g };
+          const ea = effAud(target.id, mode);
+          g.visible = m === mode && a === ea && l === effLang(target.id, mode, ea);
           modeGroups.push(x);
           follower.add(g);
           mixers = mixers.concat(mixersIn(g));
@@ -749,7 +785,8 @@ async function keepAwake() {
 
 /* ---------- wiring ---------- */
 $('btnStart').onclick = startAR;
-$('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) { setAudience(b.dataset.aud); $('startInfo').textContent = $('startInfo').textContent.replace(' First tap who is visiting.', ''); } };
+$('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) { setAudience(b.dataset.aud); $('whoHint').hidden = true; } };
+if (I18N) I18N.onChange(() => { if (look) { finishLook(look, now()); look = null; } renderAudiences(); stopAll(); showContent(); });
 $('audSel').onchange = () => setAudience($('audSel').value);
 $('pPlay').onclick = () => {
   const m = activeMedia;
@@ -793,7 +830,7 @@ setInterval(syncClock, 5 * 60 * 1000);
 send();
 loadContent();
 // for testing: which set of content each image shows
-window.__viewer = { shows: (tid) => effAud(tid, mode), setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
+window.__viewer = { shows: (tid) => effAud(tid, mode), showsLang: (tid) => effLang(tid, mode, effAud(tid, mode)), get groups() { return modeGroups.map(x => ({ mode: x.mode, aud: x.aud, lang: x.lang, target: x.target.id, visible: x.group.visible })); }, setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
 </script>
 </body>
 </html>

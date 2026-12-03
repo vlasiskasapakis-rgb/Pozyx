@@ -115,6 +115,11 @@ create policy "owner" on tw_audiences for all to authenticated using (owns_twin(
 create policy "visitors read" on tw_audiences for select to anon using (true);
 alter table tw_overlays add column if not exists audience text;   -- null: for everyone
 alter table tw_looks    add column if not exists audience text;   -- the category the visitor picked (its name)
+-- Languages (el, en, it, es): an item with a language is shown only to visitors using that language
+-- (null: to all); a category's name in each language; the language of the phone during a look.
+alter table tw_overlays  add column if not exists lang text;
+alter table tw_audiences add column if not exists names jsonb;   -- {"el": "Παιδιά", "en": "Children", …}
+alter table tw_looks     add column if not exists lang text;
 
 -- Visitors add looks through this function. (A plain insert is not enough: the API reads the new rows
 -- back, and visitors are rightly not allowed to read looks.) It only adds looks to twins that exist,
@@ -124,9 +129,9 @@ language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   if jsonb_typeof(rows) <> 'array' or jsonb_array_length(rows) > 500 then raise exception 'send 1 to 500 looks'; end if;
-  insert into tw_looks (id, twin_id, session_id, session_name, target_id, target_name, mode, audience, start_unix_ms, end_unix_ms,
+  insert into tw_looks (id, twin_id, session_id, session_name, target_id, target_name, mode, audience, lang, start_unix_ms, end_unix_ms,
                         clock_offset_ms, distance_avg_m, distance_min_m, distance_max_m, view_angle_deg, view_angle_h_deg, view_angle_v_deg, path)
-  select r.id, r.twin_id, r.session_id, r.session_name, r.target_id, r.target_name, r.mode, r.audience, r.start_unix_ms, r.end_unix_ms,
+  select r.id, r.twin_id, r.session_id, r.session_name, r.target_id, r.target_name, r.mode, r.audience, r.lang, r.start_unix_ms, r.end_unix_ms,
          r.clock_offset_ms, r.distance_avg_m, r.distance_min_m, r.distance_max_m, r.view_angle_deg, r.view_angle_h_deg, r.view_angle_v_deg, r.path
   from jsonb_populate_recordset(null::tw_looks, rows) r
   where r.id is not null and twin_exists(r.twin_id)
