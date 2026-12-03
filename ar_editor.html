@@ -100,6 +100,8 @@
   .audmain { display: flex; align-items: center; gap: 10px; }
   .audnames { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .audnames label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+  .audnames input.missing { border-color: var(--danger); }
+  .audwarn { margin: 0; font-size: 12px; color: var(--danger); }
   .audnames input { min-width: 0; flex: 1; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   #copyFrom { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); max-width: 100%; }
   .ov.ghost { opacity: .35; pointer-events: none; }
@@ -147,8 +149,8 @@
   .sizes .ok { color: var(--muted); font-size: 12px; }
   .sizes tr.missing td:nth-child(2) b::after { content: ' · no size yet'; color: #c2410c; font-weight: 400; font-size: 12px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-03b"></script>
-<script src="i18n.js?v=2026-12-03b"></script>
+<script src="i18n_dict.js?v=2026-12-03c"></script>
+<script src="i18n.js?v=2026-12-03c"></script>
 </head>
 <body>
 <header>
@@ -409,6 +411,12 @@ async function loadAll() {
     catch (e) { audiences = []; audiencesReady = false; }
     try { languages = await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc'); await db.request('ar_overlays?select=lang&limit=1'); langReady = true; }
     catch (e) { languages = []; langReady = false; }
+    // usual categories made before: fill in their names in the other languages
+    if (langReady && window.pozyxI18n && pozyxI18n.knownNames) {
+      const fill = audiences.filter(a => { const k = pozyxI18n.knownNames(a.name); return k && Object.keys(k).some(c => !(a.names || {})[c]); });
+      for (const a of fill) a.names = { ...pozyxI18n.knownNames(a.name), ...(a.names || {}) };
+      if (fill.length) db.upsert('ar_audiences', fill, 'id').catch(() => {});
+    }
     if (!audiences.some(a => a.id === aud)) aud = audiences[0] ? audiences[0].id : '';
     if (!languages.some(l => l.code === clang)) clang = languages[0] ? languages[0].code : '';
   } catch (e) {
@@ -995,7 +1003,8 @@ function renderAudRows() {
       <span class="n">${audItems(a.id).length} items</span>
       <button class="danger" data-k="del">Delete</button>
     </div>
-    <div class="audnames">${languages.map(l => [l.code, LANG_NAMES[l.code]]).map(([c, n]) => `<label><span data-no-i18n>${c.toUpperCase()}</span><input type="text" data-k="n_${c}" value="${esc((a.names || {})[c] || '')}" placeholder="${esc(a.name)}" aria-label="${esc(n)}"></label>`).join('')}</div>
+    <div class="audnames">${languages.map(l => [l.code, LANG_NAMES[l.code]]).map(([c, n]) => { const v = (a.names || {})[c] || ''; return `<label><span data-no-i18n>${c.toUpperCase()}</span><input type="text" data-k="n_${c}" value="${esc(v)}" placeholder="Missing" aria-label="${esc(n)}"${v ? '' : ' class="missing"'}></label>`; }).join('')}</div>
+    ${languages.some(l => !(a.names || {})[l.code]) ? `<p class="audwarn">Write the name in every language: visitors who chose a language without it see "${esc(a.name)}".</p>` : ''}
   </div>`).join('') : '<p class="hint">No categories yet: every visitor sees the same items.</p>';
 }
 async function saveAudience(a) {
@@ -1009,6 +1018,9 @@ async function addAudience() {
   if (!name) { $('audNew').focus(); return; }
   if (audiences.some(a => a.name.toLowerCase() === name.toLowerCase())) { setStatus(`There is already a category ${name}.`, true); return; }
   const a = { id: 'a_' + newId(), name, enabled: true, sort: audiences.length ? Math.max(...audiences.map(x => x.sort || 0)) + 1 : 0, created_at_unix_ms: Date.now() };
+  // a usual category (Children, Παιδιά…) gets its name in every language by itself; others start in the language it was written in
+  const known = window.pozyxI18n && pozyxI18n.knownNames ? pozyxI18n.knownNames(name) : null;
+  if (langReady) a.names = known ? { ...known } : (clang ? { [clang]: name } : {});
   try { await db.upsert('ar_audiences', [a], 'id'); }
   catch (e) { setStatus(`Could not add the category: ${audMissing(e)}`, true); return; }
   audiences.push(a);

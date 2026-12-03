@@ -1,6 +1,10 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
-window.POZYX_I18N = {"Delete the category {}{}? Visitors cannot pick it any more.":{"el":"Διαγραφή της κατηγορίας {1}{2}; Οι επισκέπτες δεν θα μπορούν πια να τη διαλέξουν.","it":"Eliminare la categoria {1}{2}? I visitatori non potranno più sceglierla.","es":"¿Eliminar la categoría {1}{2}? Los visitantes ya no podrán elegirla."},
+window.POZYX_I18N = {
+"Then choose who is visiting.":{"el":"Μετά διάλεξε ποιος επισκέπτεται.","it":"Poi scegli chi è in visita.","es":"Después elige quién visita."},
+"Choose…":{"el":"Διάλεξε…","it":"Scegli…","es":"Elige…"},
+"Missing":{"el":"Λείπει","it":"Manca","es":"Falta"},
+"Write the name in every language: visitors who chose a language without it see \"{}\".":{"el":"Γράψε το όνομα σε κάθε γλώσσα: όσοι επισκέπτες διάλεξαν γλώσσα χωρίς αυτό βλέπουν «{1}».","it":"Scrivi il nome in ogni lingua: i visitatori che hanno scelto una lingua senza di esso vedono «{1}».","es":"Escribe el nombre en cada idioma: los visitantes que eligieron un idioma sin él ven «{1}»."},"Delete the category {}{}? Visitors cannot pick it any more.":{"el":"Διαγραφή της κατηγορίας {1}{2}; Οι επισκέπτες δεν θα μπορούν πια να τη διαλέξουν.","it":"Eliminare la categoria {1}{2}? I visitatori non potranno più sceglierla.","es":"¿Eliminar la categoría {1}{2}? Los visitantes ya no podrán elegirla."},
 "No category":{"el": "Χωρίς κατηγορία", "it": "Nessuna categoria", "es": "Sin categoría"},
 "No language":{"el": "Χωρίς γλώσσα", "it": "Nessuna lingua", "es": "Sin idioma"},
 "No categories yet":{"el": "Δεν υπάρχουν ακόμα κατηγορίες", "it": "Ancora nessuna categoria", "es": "Aún no hay categorías"},

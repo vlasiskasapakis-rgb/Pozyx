@@ -131,8 +131,9 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    starting point.
    **Visitor categories and languages are made by the curator**; there is no "Everyone" and no
    "All languages". **Categories…** adds (e.g. Children, Adults, Seniors), renames, switches on or off
-   and deletes categories (tables `ar_audiences` / `tw_audiences`); a category's name can be given in
-   each of the space's languages. **Languages…** adds the supported languages one by one (Ελληνικά,
+   and deletes categories (tables `ar_audiences` / `tw_audiences`); a category's name is written in
+   each of the space's languages (usual ones such as Children / Παιδιά / Bambini / Niños, Adults,
+   Seniors, Families, Students… get them by themselves; a missing name is marked in red). **Languages…** adds the supported languages one by one (Ελληνικά,
    English, Italiano, Español; tables `ar_languages` / `tw_languages`), switches them on or off and
    deletes them (with their items). Every item belongs to one mode, one category and one language:
    pick them in the **Visitors** and **Language** bars before adding items (Add is off until both
@@ -153,8 +154,8 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
 1. Pick the session at the top (**Refresh** loads new ones), then **Start camera**. Which content
    the phone shows, **Generic** or **AI assisted**, is chosen by the curator in the AR editor
    (**Visitors see**, next to Publish; stored as `visitor_mode` with the published file); visitors
-   cannot change it. The language and the visitor category are chosen on the start screen only (first the
-   language, then **Who is visiting?**; when the space has only one of either it is chosen by
+   cannot change it. The language and the visitor category are chosen on the start screen only (two lists: first the
+   language, then **Who is visiting?** with the categories that have items in that language; when the space has only one of either it is chosen by
    itself) and cannot be changed once the camera is on. The phone shows exactly the items of that
    category and language; both are saved with every look (`audience`, `lang`).
 2. Tap an audio button or a video to play it. A player bar appears with

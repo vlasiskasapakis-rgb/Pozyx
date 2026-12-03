@@ -158,12 +158,40 @@
   }
   window.addEventListener('storage', (e) => { if (e.key === KEY && LANGS[e.newValue]) setLang(e.newValue, true); });
 
+  // Usual visitor categories in the four languages: a category named with one of these gets its
+  // name in the other languages by itself (the curator can still write their own).
+  const CATS = [
+    ['Παιδιά', 'Children', 'Bambini', 'Niños'], ['Ενήλικες', 'Adults', 'Adulti', 'Adultos'],
+    ['Ηλικιωμένοι', 'Seniors', 'Anziani', 'Mayores'], ['Οικογένειες', 'Families', 'Famiglie', 'Familias'],
+    ['Μαθητές', 'Pupils', 'Alunni', 'Alumnos'], ['Φοιτητές', 'Students', 'Studenti', 'Estudiantes'],
+    ['Έφηβοι', 'Teenagers', 'Adolescenti', 'Adolescentes'], ['Ειδικοί', 'Experts', 'Esperti', 'Expertos'],
+    ['Εκπαιδευτικοί', 'Teachers', 'Insegnanti', 'Profesores'], ['Τουρίστες', 'Tourists', 'Turisti', 'Turistas'],
+    ['Ερευνητές', 'Researchers', 'Ricercatori', 'Investigadores'], ['Επισκέπτες', 'Visitors', 'Visitatori', 'Visitantes'],
+    ['Γενικό κοινό', 'General public', 'Pubblico generale', 'Público general'], ['Σχολεία', 'Schools', 'Scuole', 'Escuelas'],
+    ['Άτομα με αναπηρία', 'People with disabilities', 'Persone con disabilità', 'Personas con discapacidad'],
+    ['Άτομα με προβλήματα όρασης', 'Visually impaired', 'Ipovedenti', 'Personas con discapacidad visual'],
+    ['Άτομα με προβλήματα ακοής', 'Hearing impaired', 'Persone con disabilità uditiva', 'Personas con discapacidad auditiva'],
+  ].map(([el, en, it, es]) => ({ el, en, it, es }));
+  const norm = (x) => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function knownNames(name) {
+    const n = norm(name);
+    if (!n) return null;
+    return CATS.find(c => Object.values(c).some(v => norm(v) === n)) || null;
+  }
+
   window.pozyxI18n = {
     LANGS, t: tr, load, setLang, pickers,
     get lang() { return lang; },
     onChange(f) { listeners.push(f); },
     // a name given in several languages ({el: …, en: …}), with a fallback
-    pick(names, fallback) { return (names && names[lang]) || fallback || (names && Object.values(names).find(Boolean)) || ''; },
+    // (a usual category name is known in every language)
+    pick(names, fallback) {
+      if (names && names[lang]) return names[lang];
+      const k = knownNames(fallback) || (names && Object.values(names).map(knownNames).find(Boolean));
+      if (k) return k[lang];
+      return fallback || (names && Object.values(names).find(Boolean)) || '';
+    },
+    knownNames,
   };
   if (window.POZYX_I18N) load(window.POZYX_I18N);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
