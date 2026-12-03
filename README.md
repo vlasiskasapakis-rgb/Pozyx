@@ -415,7 +415,7 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
 - **A Digital Twin** is a space with its own AR images and content. Its page has:
   - **AR content**: the AR editor, inside the twin (`ar_editor.html?twin=<id>`).
   - **Visitor app**: the link and a QR code for visitors' phones (`ar_viewer.html?twin=<id>`). Visitors
-    need no account. Each phone is a *visit*, from opening the app until 2 hours without use. The live
+    need no account. Each phone is a *visit*, from opening the app until 2 hours without use, or until the visitor chooses another language or visitor category (each visit has one language and one category, so their data stay apart). The live
     map, sessions and phone direction (Pozyx) are not used.
   - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit;
     with visitor categories, a filter shows one category's visits only (e.g. Children).
