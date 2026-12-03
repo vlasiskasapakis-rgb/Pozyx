@@ -103,6 +103,8 @@
   .audnames input { min-width: 0; flex: 1; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   #copyFrom { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); max-width: 100%; }
   .ov.ghost { opacity: .35; pointer-events: none; }
+  .vismode { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+  .vismode select { font: inherit; font-weight: 400; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .langpick { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .stagewrap { background: var(--grid); border-radius: 8px; padding: 12px; display: flex; justify-content: center; overflow: hidden; }
   #stage { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; }
@@ -154,6 +156,8 @@
   <button id="btnUpload" class="primary">Upload images</button>
   <button id="btnPublish">Publish to phone</button>
   <span id="pubState" class="chip">–</span>
+  <label class="vismode" title="The content every visitor's phone shows; visitors cannot change it">Visitors see
+    <select id="visMode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select></label>
   <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes</button>
   <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer</a>
   <select data-lang-picker class="langpick" id="langPick"></select>
@@ -172,7 +176,8 @@
         <button id="modeGeneric" data-mode="generic" aria-pressed="true">Generic</button>
         <button id="modeAi" data-mode="ai" aria-pressed="false">AI assisted</button>
       </div>
-      <p class="hint" id="modeHint">Visitors who pick Generic on the phone see these items.</p>
+      <p class="hint" id="modeHint"></p>
+      <p class="hint" id="modeOff" style="color:#c2410c"></p>
     </div>
     <div class="modes auds">
       <span class="lbl">Visitors:</span>
@@ -385,6 +390,8 @@ async function loadAll() {
     for (const t of targets) overlaysBy.set(t.id, []);
     for (const o of ovs) if (overlaysBy.has(o.target_id)) overlaysBy.get(o.target_id).push(o);
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
+    visMode = published && published.visitor_mode === 'ai' ? 'ai' : 'generic';
+    $('visMode').value = visMode;
     try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
     catch (e) { audiences = []; audiencesReady = false; }
     try { await db.request('ar_overlays?select=lang&limit=1'); langReady = true; } catch (e) { langReady = false; }
@@ -642,6 +649,7 @@ async function publish() {
     const path = `published/targets_${Date.now()}.mind`;
     await db.uploadFile(path, new Blob([data]), 'application/octet-stream');
     const row = { id: 'current', mind_path: path, target_ids: targets.map(t => t.id), published_at_unix_ms: Date.now() };
+    if (visMode !== 'generic' || (published && 'visitor_mode' in published)) row.visitor_mode = visMode;
     await db.upsert('ar_published', [row], 'id');
     if (published && published.mind_path) db.removeFiles([published.mind_path]).catch(() => {});
     published = row;
@@ -803,12 +811,30 @@ function setMode(m) {
 }
 // What visitors of this mode, category and language see; and what else shows on the same image
 function renderModeHint() {
-  const who = aud ? `${MODES[mode]} and ${audName(aud)}` : MODES[mode];
-  $('modeHint').textContent = clang
-    ? `Visitors who pick ${who} in ${LANG_NAMES[clang]} see these items, with the items for All languages (shown faded).`
+  let h = clang
+    ? `${MODES[mode]} items for ${audName(aud)} in ${LANG_NAMES[clang]}, shown with the items for All languages (faded).`
     : aud
-      ? `Visitors who pick ${who} see these items. With none here, they see the items for Everyone.`
-      : `Visitors who pick ${MODES[mode]} on the phone see these items${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
+      ? `${MODES[mode]} items for ${audName(aud)}. With none here, they see the items for Everyone.`
+      : `${MODES[mode]} items for everyone${audiences.length ? ' (and every category without its own items on this image)' : ''}.`;
+  $('modeHint').textContent = h;
+  $('modeOff').textContent = mode !== visMode ? `Visitors do not see these now: they are set to ${MODES[visMode]} (Visitors see, at the top).` : '';
+}
+
+/* ---------- which content visitors see (Generic or AI assisted): the curator's choice ---------- */
+let visMode = 'generic';
+async function setVisMode(m) {
+  const before = visMode;
+  visMode = m;
+  renderModeHint();
+  if (!published) { setStatus(`Visitors will see ${MODES[m]} once you publish to phone.`); return; }
+  try {
+    await db.upsert('ar_published', [{ ...published, visitor_mode: m }], 'id');
+    published.visitor_mode = m;
+    setStatus(`Visitors now see ${MODES[m]}. Phones already open show it after reopening the app.`);
+  } catch (e) {
+    visMode = before; $('visMode').value = before; renderModeHint();
+    setStatus(/visitor_mode/.test(e.message) ? `Run the updated supabase/${TWIN ? 'accounts' : 'schema'}.sql in Supabase to choose what visitors see.` : `Could not save: ${e.message}`, true);
+  }
 }
 // Copy: every other set of items of this image (mode, category, language) that has any
 const setLabel = (m, a, l) => `${MODES[m]} · ${audName(a)} · ${l ? LANG_NAMES[l] : 'All languages'}`;
@@ -1086,6 +1112,7 @@ $('btnAddText').onclick = () => addOverlay('text');
 $('modeGeneric').onclick = () => setMode('generic');
 $('modeAi').onclick = () => setMode('ai');
 $('btnCopy').onclick = copyItems;
+$('visMode').onchange = () => setVisMode($('visMode').value);
 $('langSeg').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (!b) return; if (b.dataset.lang && !langReady) { setStatus(audMissing({ message: 'lang' }), true); return; } setClang(b.dataset.lang); };
 $('audSeg').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAud(b.dataset.aud); };
 $('btnAudiences').onclick = () => { if (!audiencesReady) { setStatus(audMissing({ message: 'audience' }), true); return; } renderAudRows(); $('audDialog').showModal(); $('audNew').focus(); };

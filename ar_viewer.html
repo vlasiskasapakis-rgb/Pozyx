@@ -61,7 +61,6 @@
   .who .opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .who .opts button { padding: 12px 18px; font-size: 16px; }
   .who .opts button[aria-pressed="true"] { background: var(--accent); color: #04342c; font-weight: 600; border-color: var(--accent); }
-  #audSel, #langSel { flex: none; align-self: flex-start; }
   .start select { flex: none; }
   .start p { margin: 0; color: var(--muted); max-width: 34ch; line-height: 1.45; }
   .start button { background: var(--accent-dark); border-color: var(--accent-dark); font-size: 17px; padding: 14px 28px; }
@@ -80,11 +79,6 @@
       <select id="session" aria-label="Session"></select>
       <button id="btnRefresh" title="Load sessions created on the laptop">Refresh</button>
     </div>
-    <div class="seg" role="group" aria-label="Content">
-      <button data-mode="generic" aria-pressed="true">Generic</button>
-      <button data-mode="ai" aria-pressed="false">AI assisted</button>
-    </div>
-    <div class="bar"><select id="audSel" aria-label="Who is visiting" hidden data-no-i18n></select><select id="langSel" data-lang-picker></select></div>
     <div id="status" class="status">Starting…</div>
   </div>
   <div class="bottom" id="bottom" hidden>
@@ -149,7 +143,7 @@ const GLIDE_S = 0.07;
 
 let published = null, targetsById = new Map(), overlaysBy = new Map();
 let dbSessions = [], current = '', outbox = [], recent = [], clockFix = null;
-let mode = 'generic';                       // which content visitors see: 'generic' or 'ai' (AI assisted)
+let mode = 'generic';                       // which content visitors see: 'generic' or 'ai' (AI assisted), set by the curator
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
 const modeGroups = [];                      // {mode, aud, target, group} for every image, to show one set at a time
 // Visitor categories made by the curator (Children, Adults…): the visitor picks one; an image with its
@@ -197,7 +191,6 @@ function loadLocal() {
     outbox = s.outbox || [];
     recent = s.recent || [];
     if (s.clockFix && Number.isFinite(s.clockFix.offset)) clockFix = s.clockFix;
-    if (s.mode === 'ai' || s.mode === 'generic') mode = s.mode;
     if (typeof s.aud === 'string') audSel = s.aud;
   } catch (e) {}
 }
@@ -621,7 +614,6 @@ function setMode(m) {
   mode = m;
   stopAll();   // the other mode's audio and video are hidden now
   showContent();
-  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   saveLocal();
 }
 
@@ -630,8 +622,6 @@ function setAudience(id) {
   audSel = id;
   stopAll();
   showContent();
-  $('audSel').value = id;
-  $('audSel').hidden = !id;
   document.querySelectorAll('#whoOpts button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.aud === id)));
   if (published && !$('startScreen').hidden) $('btnStart').disabled = false;
   saveLocal();
@@ -639,12 +629,9 @@ function setAudience(id) {
 function renderAudiences() {
   const show = audiences.length > 0;
   $('who').hidden = !show;
-  if (!show) { audSel = ''; $('audSel').hidden = true; return; }
+  if (!show) { audSel = ''; return; }
   if (audSel && !audiences.some(a => a.id === audSel)) audSel = '';   // switched off by the curator
   $('whoOpts').innerHTML = audiences.map(a => `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === audSel}" data-no-i18n>${esc(audLabel(a))}</button>`).join('');
-  $('audSel').innerHTML = audiences.map(a => `<option value="${esc(a.id)}">${esc(audLabel(a))}</option>`).join('');
-  $('audSel').value = audSel;
-  $('audSel').hidden = !audSel;   // changing it later, once picked
 }
 
 /* ---------- AR ---------- */
@@ -657,6 +644,7 @@ async function loadContent() {
   }
   try {
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
+    setMode(published && published.visitor_mode === 'ai' ? 'ai' : 'generic');   // chosen by the curator in the AR editor
     if (!published) { $('startInfo').textContent = 'Nothing published yet. In the AR editor, upload images and click "Publish to phone".'; return; }
     const targets = await db.request('ar_targets?select=*');
     targetsById = new Map(targets.map(t => [t.id, t]));
@@ -787,7 +775,6 @@ async function keepAwake() {
 $('btnStart').onclick = startAR;
 $('whoOpts').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) { setAudience(b.dataset.aud); $('whoHint').hidden = true; } };
 if (I18N) I18N.onChange(() => { if (look) { finishLook(look, now()); look = null; } renderAudiences(); stopAll(); showContent(); });
-$('audSel').onchange = () => setAudience($('audSel').value);
 $('pPlay').onclick = () => {
   const m = activeMedia;
   if (!m) return;
@@ -807,7 +794,6 @@ $('pSeek').addEventListener('input', () => {
   if (m && Number.isFinite(m.el.duration)) m.el.currentTime = $('pSeek').value / 1000 * m.el.duration;
 });
 $('pSeek').addEventListener('change', () => { seeking = false; });
-document.querySelector('.seg').onclick = (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); };
 $('btnRefresh').onclick = () => loadSessions(true);
 $('session').onchange = () => { current = $('session').value; saveLocal(); renderStatus(); };
 document.addEventListener('visibilitychange', () => {
@@ -830,7 +816,7 @@ setInterval(syncClock, 5 * 60 * 1000);
 send();
 loadContent();
 // for testing: which set of content each image shows
-window.__viewer = { shows: (tid) => effAud(tid, mode), showsLang: (tid) => effLang(tid, mode, effAud(tid, mode)), get groups() { return modeGroups.map(x => ({ mode: x.mode, aud: x.aud, lang: x.lang, target: x.target.id, visible: x.group.visible })); }, setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
+window.__viewer = { get mode() { return mode; }, shows: (tid) => effAud(tid, mode), showsLang: (tid) => effLang(tid, mode, effAud(tid, mode)), get groups() { return modeGroups.map(x => ({ mode: x.mode, aud: x.aud, lang: x.lang, target: x.target.id, visible: x.group.visible })); }, setAudience, setMode, get audiences() { return audiences; }, get outbox() { return outbox; } };
 </script>
 </body>
 </html>

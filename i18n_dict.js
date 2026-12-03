@@ -1,6 +1,15 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
-window.POZYX_I18N = {"{} · {}":{"el":"{1} · {2}","it":"{1} · {2}","es":"{1} · {2}"},
+window.POZYX_I18N = {"Visitors see":{"el":"Οι επισκέπτες βλέπουν","it":"I visitatori vedono","es":"Los visitantes ven"},
+"The content every visitor's phone shows; visitors cannot change it":{"el":"Το περιεχόμενο που δείχνει το κινητό κάθε επισκέπτη· οι επισκέπτες δεν μπορούν να το αλλάξουν","it":"Il contenuto mostrato dal telefono di ogni visitatore; i visitatori non possono cambiarlo","es":"El contenido que muestra el móvil de cada visitante; los visitantes no pueden cambiarlo"},
+"{} items for {} in {}, shown with the items for All languages (faded).":{"el":"Στοιχεία «{1}» για: {2}, στα {3}· φαίνονται μαζί με τα στοιχεία για όλες τις γλώσσες (αχνά).","it":"Elementi «{1}» per {2} in {3}, mostrati con quelli per tutte le lingue (sbiaditi).","es":"Elementos «{1}» para {2} en {3}, mostrados con los de todos los idiomas (atenuados)."},
+"{} items for {}. With none here, they see the items for Everyone.":{"el":"Στοιχεία «{1}» για: {2}. Αν δεν υπάρχουν εδώ, βλέπουν τα στοιχεία για Όλους.","it":"Elementi «{1}» per {2}. Se qui non ce ne sono, vedono quelli per Tutti.","es":"Elementos «{1}» para {2}. Si aquí no hay ninguno, ven los de Todos."},
+"{} items for everyone{}.":{"el":"Στοιχεία «{1}» για όλους{2}.","it":"Elementi «{1}» per tutti{2}.","es":"Elementos «{1}» para todos{2}."},
+"Visitors do not see these now: they are set to {} (Visitors see, at the top).":{"el":"Οι επισκέπτες δεν τα βλέπουν τώρα: βλέπουν «{1}» (Οι επισκέπτες βλέπουν, πάνω).","it":"I visitatori ora non li vedono: sono impostati su «{1}» (I visitatori vedono, in alto).","es":"Los visitantes no los ven ahora: están configurados en «{1}» (Los visitantes ven, arriba)."},
+"Visitors will see {} once you publish to phone.":{"el":"Οι επισκέπτες θα βλέπουν «{1}» μόλις κάνεις δημοσίευση στο κινητό.","it":"I visitatori vedranno «{1}» appena pubblichi sul telefono.","es":"Los visitantes verán «{1}» en cuanto publiques en el móvil."},
+"Visitors now see {}. Phones already open show it after reopening the app.":{"el":"Οι επισκέπτες βλέπουν τώρα «{1}». Τα κινητά που έχουν ήδη ανοιχτή την εφαρμογή το δείχνουν μόλις την ξανανοίξουν.","it":"Ora i visitatori vedono «{1}». I telefoni con l'app già aperta lo mostrano dopo averla riaperta.","es":"Ahora los visitantes ven «{1}». Los móviles con la app ya abierta lo muestran al volver a abrirla."},
+"Run the updated supabase/{}.sql in Supabase to choose what visitors see.":{"el":"Τρέξε το ενημερωμένο supabase/{1}.sql στο Supabase για να διαλέγεις τι βλέπουν οι επισκέπτες.","it":"Esegui il supabase/{1}.sql aggiornato in Supabase per scegliere cosa vedono i visitatori.","es":"Ejecuta el supabase/{1}.sql actualizado en Supabase para elegir qué ven los visitantes."},
+"{} · {}":{"el":"{1} · {2}","it":"{1} · {2}","es":"{1} · {2}"},
 "{} {}%":{"el":"{1} {2}%","it":"{1} {2}%","es":"{1} {2}%"},
 "left":{"el":"αριστερά","it":"sinistra","es":"izquierda"},
 "right":{"el":"δεξιά","it":"destra","es":"derecha"},

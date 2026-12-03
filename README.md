@@ -150,9 +150,10 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    needed after only moving or editing items).
 
 **Viewer (phone)**: `ar_viewer.html`
-1. Pick the session at the top (**Refresh** loads new ones) and the content
-   mode (**Generic** or **AI assisted**; it can be switched any time), then
-   **Start camera**. When the curator made visitor categories, the phone first asks **Who is
+1. Pick the session at the top (**Refresh** loads new ones), then **Start camera**. Which content
+   the phone shows, **Generic** or **AI assisted**, is chosen by the curator in the AR editor
+   (**Visitors see**, next to Publish; stored as `visitor_mode` with the published file); visitors
+   cannot change it. The language and the visitor category are chosen on the start screen only. When the curator made visitor categories, the phone first asks **Who is
    visiting?**; the choice can be changed at the top and is saved with every look (`audience`).
 2. Tap an audio button or a video to play it. A player bar appears with
    Play/Pause, Stop and a timeline; only one plays at a time, and switching

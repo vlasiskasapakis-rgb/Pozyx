@@ -393,6 +393,8 @@ alter table looks add column if not exists audience text;         -- the categor
 -- Languages (el, en, it, es): an item with a language is shown only to visitors using that language
 -- (null: to all); a category's name in each language; the language of the phone during a look.
 alter table ar_overlays  add column if not exists lang text;
+-- Which content visitors see, Generic or AI assisted: chosen by the curator in the AR editor
+alter table ar_published add column if not exists visitor_mode text not null default 'generic';
 alter table ar_audiences add column if not exists names jsonb;   -- {"el": "Παιδιά", "en": "Children", …}
 alter table looks        add column if not exists lang text;
 notify pgrst, 'reload schema';
