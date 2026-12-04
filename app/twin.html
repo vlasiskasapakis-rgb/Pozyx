@@ -25,6 +25,7 @@
   code.url { word-break: break-all; background: var(--soft); padding: 6px 10px; border-radius: 8px; font-size: 13px; }
   .grid3d { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; }
   @media (max-width: 900px) { .grid3d { grid-template-columns: 1fr; } }
+  @media (min-width: 901px) { .grid3d > :first-child { position: sticky; top: 10px; align-self: start; } }   /* the model stays in view while placing images */
   .roomview { position: relative; width: 100%; height: 70vh; min-height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
   .roomview canvas { display: block; }
   #panoRooms button { padding: 6px 12px; font-size: 13px; }
@@ -39,9 +40,16 @@
   #routeList td.walk { color: var(--muted); font-size: 12px; }
   label.chk { display: flex; gap: 6px; align-items: center; font-size: 14px; }
   .empty { color: var(--muted); padding: 18px 0; }
+  ul.ways { margin: 6px 0; padding-left: 18px; display: grid; gap: 8px; }
+  .pins { display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+  .pins button { display: flex; gap: 8px; align-items: center; text-align: left; padding: 4px 8px; font-size: 13px; background: none; border: 1px solid var(--border); }
+  .pins button[aria-pressed=true] { border-color: #ff7a00; box-shadow: inset 0 0 0 1px #ff7a00; }
+  .pins img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; background: var(--soft); flex: none; }
+  .pins .st { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .pins .st.ok { color: #1f8a4c; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-03c"></script>
-<script src="../i18n.js?v=2026-12-03c"></script>
+<script src="../i18n_dict.js?v=2026-12-04a"></script>
+<script src="../i18n.js?v=2026-12-04a"></script>
 </head>
 <body>
 <main>
@@ -114,10 +122,28 @@
               <button id="btnFbx">Upload FBX folder</button>
               <button id="btnNoModel" class="danger" hidden>Remove</button>
             </div>
-            <p class="muted small" style="border-top:1px solid var(--border); padding-top:10px"><b>No 3D model?</b> Make a simple one with an Android phone: walk round and mark where each AR image hangs. <a id="mapLink" target="_blank" rel="noopener">Map the images</a> · <button class="link" id="btnMapQr">QR for the phone</button></p>
-            <div id="mapQr" class="qr" hidden></div>
+            <div class="small" style="border-top:1px solid var(--border); padding-top:10px">
+              <p class="muted"><b>No 3D model?</b> Make one with a phone (open the link on the phone, or scan its QR):</p>
+              <ul class="ways">
+                <li><a id="scanLink" target="_blank" rel="noopener">Scan the room</a> · <button class="link" data-qr="scanLink">QR</button><br><span class="muted">Android with ARCore: walk slowly round the room; it becomes a 3D model of the real walls.</span></li>
+                <li><a id="centerLink" target="_blank" rel="noopener">Room from its middle</a> · <button class="link" data-qr="centerLink">QR</button><br><span class="muted">Any phone, iPhone too: stand in the middle, mark the corners and the height, take a 360° photo.</span></li>
+                <li><a id="mapLink" target="_blank" rel="noopener">Map the images</a> · <button class="link" data-qr="mapLink" id="btnMapQr">QR</button><br><span class="muted">Android: walk round and mark where each AR image hangs.</span></li>
+              </ul>
+              <div id="wayQr" class="qr" hidden></div>
+              <p class="muted">After a scan, show where each painting hangs below (Place the images).</p>
+            </div>
             <input type="file" id="glbFile" accept=".glb,.gltf" hidden>
             <input type="file" id="fbxDir" webkitdirectory multiple hidden>
+          </div>
+          <div class="card" id="pinCard" hidden>
+            <h2>Place the images</h2>
+            <p class="muted small">Pick an AR image, then click on the wall (or table) of the model where it hangs. Images whose name the model already has (a material or texture) need nothing.</p>
+            <div id="pinList" class="pins"></div>
+            <div class="row">
+              <label class="f" style="flex:1">Width (m) <input type="number" id="pinW" min="0.05" max="20" step="0.05"></label>
+              <button id="pinRemove" class="danger" disabled>Remove from the model</button>
+            </div>
+            <div class="row"><button id="pinSave" class="primary" disabled>Save places</button><span id="pinMsg" class="msg"></span></div>
           </div>
           <div class="card">
             <h2>Route of a visit</h2>
@@ -146,7 +172,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-02a';
+const V = '2026-12-04a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -211,15 +237,21 @@ $('btnQrPng').onclick = () => {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
 };
 
-$('btnMapQr').onclick = () => {
-  const box = $('mapQr');
-  box.hidden = !box.hidden;
-  if (box.hidden || box.firstChild || !window.qrcode) return;
-  const q = window.qrcode(0, 'M');
-  q.addData(new URL(`map.html?id=${encodeURIComponent(twinId)}`, location.href).href);
-  q.make();
-  box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
-};
+// QR of one of the phone links (scan, room from its middle, map the images): click again to hide it
+let wayQrFor = '';
+document.querySelectorAll('[data-qr]').forEach(b => {
+  b.onclick = () => {
+    const box = $('wayQr'), id = b.dataset.qr;
+    if (!box.hidden && wayQrFor === id) { box.hidden = true; return; }
+    wayQrFor = id;
+    box.hidden = false;
+    if (!window.qrcode) { box.innerHTML = '<p class="muted small" style="color:#333">QR code not available offline.</p>'; return; }
+    const q = window.qrcode(0, 'M');
+    q.addData($(id).href);
+    q.make();
+    box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+  };
+});
 
 /* ---------- visits and looks ---------- */
 async function allLooks() {
@@ -372,20 +404,21 @@ async function loadRoomConfig() {
   try { roomCfg = (await db.request('room_model?select=*'))[0] || null; }
   catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
   $('btnNoModel').hidden = !(roomCfg && roomCfg.model_path);
-  if (!roomCfg || !roomCfg.model_path) { room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
+  if (!roomCfg || !roomCfg.model_path) { stopPlacing(); $('pinCard').hidden = true; room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
   room.setAlign(alignOf(roomCfg));
   roomInfo(`Loading ${roomCfg.model_name}…`);
   const onWait = (ms) => roomInfo(`The file server is busy (too many requests): trying again in ${Math.round(ms / 1000)} s…`);
   try {
     const isFbx = roomCfg.model_type === 'fbx';
     const files = {};
-    for (const [name, path] of Object.entries(roomCfg.model_files || {})) if (name !== ':parts') files[name] = db.fileUrl(path);
+    for (const [name, path] of Object.entries(roomCfg.model_files || {})) if (!name.startsWith(':')) files[name] = db.fileUrl(path);
     const parts = ((roomCfg.model_files || {})[':parts'] || []).map(p => db.fileUrl(p));
     const res = await room.loadModel(db.fileUrl(roomCfg.model_path), (p) => roomInfo(`Loading ${roomCfg.model_name}… ${Math.round(p * 100)}%`),
       isFbx ? { type: 'fbx', files, parts, zUp: roomCfg.z_up, onWait } : { parts, onWait });
     if (isFbx && roomCfg.z_up == null && res && res.zUp != null) { roomCfg.z_up = res.zUp; db.upsert('room_model', [roomCfg], 'id').catch(() => {}); }
     room.resetView();
     roomInfo(`Model: ${roomCfg.model_name}${isFbx ? ` with ${Object.keys(files).length} texture files` : ''}.`);
+    await loadPins();
     await loadPanos();
   } catch (e) { roomInfo(`Could not load the model: ${e.message}`, true); }
 }
@@ -520,9 +553,119 @@ $('btnNoModel').onclick = async () => {
     roomCfg = null;
     if (room) { room.clearRoute(); room.removeModel(); room.resetView(); }
     $('btnNoModel').hidden = true;
+    stopPlacing(); $('pinCard').hidden = true;
     roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.');
   } catch (e) { roomInfo(`Could not remove: ${e.message}`, true); }
 };
+
+/* ---------- placing the AR images on the model by hand (after a scan: it has the walls, not the paintings) ---------- */
+// Saved as JSON next to the model (model_files[':pins']): [{name, c, n, u, w, h}] in the model's own space.
+let pinTargets = null, pinSel = '', pinsDirty = false;
+const pinMsg = (t, cls) => { $('pinMsg').textContent = t || ''; $('pinMsg').className = 'msg ' + (cls || ''); };
+const pinSize = (t) => {
+  const aspect = t.height_px && t.width_px ? t.height_px / t.width_px : 0.75;
+  const w = +t.width_m || 0.5;
+  return { w, h: +t.height_m || w * aspect };
+};
+const pinUrls = () => new Map((pinTargets || []).filter(t => t.image_path).map(t => [t.name, db.fileUrl(t.image_path)]));
+async function loadPins() {
+  $('pinCard').hidden = false;
+  if (!pinTargets) pinTargets = await db.request('ar_targets?select=id,name,image_path,width_px,height_px,width_m,height_m&order=created_at_unix_ms.asc').catch(() => []);
+  let list = [];
+  const pp = roomCfg && roomCfg.model_files && roomCfg.model_files[':pins'];
+  if (pp) {
+    try { list = (await (await fetch(db.fileUrl(pp) + '?t=' + (roomCfg.updated_at_unix_ms || Date.now()))).json()).pins || []; }
+    catch (e) { pinMsg(`Could not read the placed images: ${e.message}`, 'err'); }
+  }
+  room.setPins(list, pinUrls());
+  pinsDirty = false;
+  renderPins();
+}
+function renderPins() {
+  const placed = new Set(room ? room.pins.map(p => p.name) : []);
+  const inModel = new Map(room && room.hasModel ? room.glowMatches((pinTargets || []).map(t => t.name)).map(x => [x.name, x.found]) : []);
+  if (!pinTargets || !pinTargets.length) {
+    $('pinList').innerHTML = `<p class="muted small">No AR images yet: add them in the AR tab first.</p>`;
+  } else {
+    $('pinList').innerHTML = pinTargets.map(t => {
+      const st = placed.has(t.name) ? ['ok', 'Placed'] : inModel.get(t.name) ? ['ok', 'In the model'] : ['', 'Not placed'];
+      return `<button data-pin="${esc(t.name)}" aria-pressed="${t.name === pinSel}"><img alt="" loading="lazy" src="${t.image_path ? esc(db.fileUrl(t.image_path)) : ''}"><span data-no-i18n>${esc(t.name)}</span><span class="st ${st[0]}">${esc(st[1])}</span></button>`;
+    }).join('');
+  }
+  const t = (pinTargets || []).find(x => x.name === pinSel);
+  $('pinW').disabled = !t;
+  $('pinW').value = t ? Math.round(pinSize(t).w * 100) / 100 : '';
+  $('pinRemove').disabled = !(t && placed.has(t.name));
+  $('pinSave').disabled = !pinsDirty;
+}
+function stopPlacing() {
+  pinSel = '';
+  if (room) { room.pickSurface(null); room.markPin(''); }
+  if (room && room.hasModel) renderPins();
+}
+const r3 = (v) => [v.x, v.y, v.z].map(x => Math.round(x * 10000) / 10000);
+function placeAt(hit) {
+  const t = (pinTargets || []).find(x => x.name === pinSel);
+  if (!t) return;
+  const { w, h } = pinSize(t);
+  const list = room.pins.filter(p => p.name !== t.name);
+  list.push({ name: t.name, c: r3(hit.c), n: r3(hit.n), u: r3(hit.u), w, h });
+  room.setPins(list);
+  pinsDirty = true;
+  pinMsg(`${t.name}: placed. Click elsewhere to move it, or pick the next image.`);
+  renderPins();
+}
+$('pinList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pin]');
+  if (!b || !room) return;
+  if (pinSel === b.dataset.pin) { stopPlacing(); pinMsg(''); return; }
+  pinSel = b.dataset.pin;
+  room.markPin(pinSel);
+  room.pickSurface(placeAt);
+  if (viewMode !== '3d') setView('3d');
+  pinMsg(`Click on the model where ${pinSel} hangs.`);
+  renderPins();
+});
+$('pinW').onchange = () => {
+  const t = (pinTargets || []).find(x => x.name === pinSel);
+  const w = parseFloat(String($('pinW').value).replace(',', '.'));
+  if (!t || !(w > 0.04 && w <= 20)) { renderPins(); return; }
+  const aspect = t.height_px && t.width_px ? t.height_px / t.width_px : (+t.height_m && +t.width_m ? t.height_m / t.width_m : 0.75);
+  t.width_m = w; t.height_m = Math.round(w * aspect * 1000) / 1000;
+  // the real size is kept on the image (the AR editor and the distance in the visitor app use it too)
+  db.request(`ar_targets?id=eq.${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { width_m: t.width_m, height_m: t.height_m }, prefer: 'return=minimal' })
+    .catch(e => pinMsg(`Could not save the size: ${e.message}`, 'err'));
+  const list = room.pins;
+  const p = list.find(x => x.name === t.name);
+  if (p) { p.w = t.width_m; p.h = t.height_m; room.setPins(list); pinsDirty = true; }
+  renderPins();
+};
+$('pinRemove').onclick = () => {
+  if (!room || !pinSel) return;
+  room.setPins(room.pins.filter(p => p.name !== pinSel));
+  pinsDirty = true;
+  pinMsg('');
+  renderPins();
+};
+$('pinSave').onclick = async () => {
+  if (!roomCfg || !room) return;
+  const list = room.pins, files = { ...(roomCfg.model_files || {}) }, old = files[':pins'];
+  $('pinSave').disabled = true;
+  try {
+    if (list.length) {
+      const path = `room/${Date.now().toString(36)}_pins.json`;
+      await db.uploadFile(path, new Blob([JSON.stringify({ version: 1, pins: list })], { type: 'application/json' }), 'application/json');
+      files[':pins'] = path;
+    } else delete files[':pins'];
+    roomCfg = { ...roomCfg, model_files: Object.keys(files).length ? files : null, updated_at_unix_ms: Date.now() };
+    await db.upsert('room_model', [roomCfg], 'id');
+    if (old && old !== files[':pins']) db.removeFiles([old]).catch(() => {});
+    pinsDirty = false;
+    pinMsg('Saved.', 'ok');
+  } catch (e) { pinMsg(`Could not save: ${e.message}`, 'err'); }
+  renderPins();
+};
+window.addEventListener('beforeunload', (e) => { if (pinsDirty) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- route of a visit ---------- */
 function sideText(h, v) {
@@ -627,7 +770,9 @@ $('btnDelete').onclick = async () => {
   document.title = twin.name;
   $('twName').value = twin.name;
   $('editorOwn').href = editorUrl();
-  $('mapLink').href = `map.html?id=${encodeURIComponent(twinId)}`;
+  $('mapLink').href = new URL(`map.html?id=${encodeURIComponent(twinId)}`, location.href).href;
+  $('scanLink').href = new URL(`../scan/scan.html?twin=${encodeURIComponent(twinId)}`, location.href).href;
+  $('centerLink').href = new URL(`../scan/center.html?twin=${encodeURIComponent(twinId)}`, location.href).href;
   $('page').hidden = false;
   renderApp();
   const start = location.hash.slice(1);

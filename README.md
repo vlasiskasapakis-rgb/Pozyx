@@ -267,8 +267,12 @@ the other pages.
   with the photo painted onto the walls and floor (`scan/center.js`).
 - The viewer shows it in 3D with a height slider to look inside.
 
-The scanned mesh has no named paintings yet, so the glow and routes from looks
-cannot find paintings in it.
+Opened from a Digital Twin (its 3D space: **Scan the room** / **Room from its middle**, link or QR for the
+phone, `scan/scan.html?twin=<id>` / `scan/center.html?twin=<id>`) the pages need the owner's account,
+and **Save to the Digital Twin** makes the scan the twin's 3D model (`room/<stamp>_scan.glb` and its info
+JSON, `model_files[':scan']`; the old model's files go, after a confirmation; `scan/twin_save.js`).
+A scan has walls, not named paintings: the twin's **Place the images** then puts each AR image on it
+(below). Without `?twin=` they save to the scans list as before.
 
 ## 6. Room view (3D model of the space)
 
@@ -424,7 +428,17 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     with visitor categories, a filter shows one category's visits only (e.g. Children).
   - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
     placed at each look from the camera's distance and angle.
-    No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
+    No 3D model? Make one with a phone, from the links (and QR codes) under the 3D model:
+    **Scan the room** (Android with ARCore depth, `scan/scan.html`) or **Room from its middle** (any phone,
+    iPhone too, `scan/center.html`), see "Room scans"; or **Map the images** (below).
+    **Place the images**: for a model without the paintings in it (a scan, or a GLB whose materials are not
+    named like the AR images). Pick an AR image in the list, click on the model where it hangs (the wall, or a
+    table: it lies flat, its top away from you), set its width (saved to the image's real size too) and
+    **Save places**. Each becomes a picture on that surface named like the AR image, so the glow, routes and
+    the phone of each look use it as if it were in the model (`room_view.js` `pickSurface`/`setPins`; saved as
+    `room/<stamp>_pins.json`, `model_files[':pins']`). Images whose name the model already has show "In the
+    model". A new model drops the placed images.
+    **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
     follows where it is while you aim at the floor, then at each AR image in the editor's order (optionally
     the room's corners). On Mark the camera picture is searched for that image with the visitor app's
     recognition (the twin's published file), which gives its exact place and angle (`app/recognize.js`);
