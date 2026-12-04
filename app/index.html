@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Digital Twins</title>
 <link rel="stylesheet" href="app.css?v=1">
-<script src="../i18n_dict.js?v=2026-12-04a"></script>
-<script src="../i18n.js?v=2026-12-04a"></script>
+<script src="../i18n_dict.js?v=2026-12-03c"></script>
+<script src="../i18n.js?v=2026-12-03c"></script>
 </head>
 <body>
 <main>
@@ -91,7 +91,7 @@ function show() {
   $('who').textContent = u ? u.email || '' : '';
   // back to the page that asked for the sign-in (only pages of this app)
   const next = new URLSearchParams(location.search).get('next') || '';
-  if (u && /^(\.\.\/scan\/)?[a-z_]+\.html(\?[A-Za-z0-9=&%._-]*)?(#[a-z]*)?$/.test(next)) { location.href = next; return; }
+  if (u && /^[a-z_]+\.html(\?[A-Za-z0-9=&%._-]*)?(#[a-z]*)?$/.test(next)) { location.href = next; return; }
   if (u) loadTwins();
 }
 

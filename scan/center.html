@@ -42,8 +42,6 @@
   #view3d { width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: #1b2025; }
   #view3d canvas { display: block; width: 100%; height: 100%; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-04a"></script>
-<script src="../i18n.js?v=2026-12-04a"></script>
 </head>
 <body>
 <div id="intro" class="page">
@@ -91,7 +89,7 @@
   </div>
 </div>
 
-<script src="../pozyx_db.js?v=2026-12-03a"></script>
+<script src="../pozyx_db.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -99,7 +97,6 @@ import { floorPoint, heightFrom, sortCorners, area, buildRoom } from './center.j
 import { captureTargets, stitch, estimateFov } from '../pano.js';
 import { deviceQuaternion, screenAngle } from '../pano_viewer.js';
 
-import { twinMode, saveToTwin } from './twin_save.js?v=2026-12-04a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
 const hasDb = () => !!(db && db.configured && db.configured());
@@ -310,32 +307,8 @@ $('btnDownload').onclick = () => {
   a.download = (($('scanName').value || 'room').replace(/[^A-Za-z0-9._-]+/g, '_')) + '.glb';
   a.click();
 };
-// opened from a Digital Twin (?twin=…): Save makes the scan its 3D model
-let twin = null;
-twinMode(window.pozyxDb).then(t => {
-  twin = t;
-  if (!t) return;
-  if (t.error) { $('startInfo').textContent = t.error; return; }
-  $('startInfo').textContent = `For the Digital Twin "${t.name}": the scan becomes its 3D model.`;
-  $('btnSave').textContent = 'Save to the Digital Twin';
-});
 $('btnSave').onclick = async () => {
   if (!glb || !hasDb()) return;
-  if (twin) {
-    if (twin.error) { $('saveInfo').textContent = twin.error; return; }
-    const name = $('scanName').value.trim() || `Room scan ${new Date().toLocaleString()}`;
-    $('btnSave').disabled = true; $('saveInfo').textContent = 'Saving…';
-    try {
-      if (await saveToTwin(db, glb, info, name)) {
-        $('saveInfo').textContent = `Saved: it is now the 3D model of "${twin.name}". Show where each painting hangs there (3D space → Place the images).`;
-        $('viewLink').href = twin.back; $('viewLink').textContent = 'Open the Digital Twin'; $('viewLink').hidden = false;
-        return;
-      }
-    } catch (e) { $('saveInfo').textContent = `Could not save: ${e.message}`; }
-    $('btnSave').disabled = false;
-    if ($('saveInfo').textContent === 'Saving…') $('saveInfo').textContent = '';
-    return;
-  }
   const id = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const name = $('scanName').value.trim() || `Room ${new Date().toLocaleString()}`;
   const infoPath = `scans/${id}/scan.json`, glbPath = `scans/${id}/model.glb`;

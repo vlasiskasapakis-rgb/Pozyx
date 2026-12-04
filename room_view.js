@@ -354,9 +354,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     clearRooms();
     clearRoute();
     navGrid = null;
-    modelFrames = framesIn(root);
-    exhibitFrames = new Map(modelFrames);
-    pinList = []; clearPinMeshes();   // placed images belong to the model before: the page sets them again
+    exhibitFrames = framesIn(root);
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
@@ -374,7 +372,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   // the middle, the direction the image faces (n) and its top (u), in the model's own space. With them a
   // look's distance and angles put the phone in the right place for any exhibit, also one lying on a
   // table or tilted, not only an upright painting.
-  let exhibitFrames = new Map(), modelFrames = new Map();
+  let exhibitFrames = new Map();
   function framesIn(root) {
     const out = new Map();
     root.updateMatrixWorld(true);
@@ -873,7 +871,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     planMeshes = [];
     model.updateMatrixWorld(true);
     model.traverse((o) => {
-      if (!o.isMesh || !o.geometry.attributes.position || o.userData.pin) return;
+      if (!o.isMesh || !o.geometry.attributes.position) return;
       if (!o.geometry.boundsTree) o.geometry.boundsTree = new MeshBVH(o.geometry);
       o.userData.inv = o.matrixWorld.clone().invert();
       o.userData.box = new THREE.Box3().setFromObject(o).expandByScalar(0.01);
@@ -1499,86 +1497,15 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (!pickCb || !model || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;   // a drag, not a click
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
-    const hit = ray.intersectObject(model, true).find(h => !h.object.userData.pin);
+    const hit = ray.intersectObject(model, true)[0];
     if (!hit) return;
-    const cb = pickCb, surface = pickSurfaceMode;
-    if (!pickKeep) { pickCb = null; renderer.domElement.style.cursor = ''; }
+    const cb = pickCb;
+    pickCb = null;
+    renderer.domElement.style.cursor = '';
     const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
-    if (!surface) { cb(modelGroup.worldToLocal(hit.point.clone()), { world: hit.point.clone(), normal }); return; }
-    // the side of the surface the camera sees (scans have no inside or outside)
-    if (normal.dot(camera.position.clone().sub(hit.point)) < 0) normal.negate();
-    // "up" of the picture: the room's up on a wall; on a table or the floor, away from the viewer
-    let up = new THREE.Vector3(0, 1, 0);
-    if (Math.abs(normal.y) > 0.8) {
-      up = hit.point.clone().sub(camera.position).setY(0);
-      if (up.lengthSq() < 1e-6) up.set(0, 0, -1);
-      up.normalize();
-    }
-    model.updateMatrixWorld(true);
-    const inv = model.matrixWorld.clone().invert();
-    cb({ c: hit.point.clone().applyMatrix4(inv), n: normal.clone().transformDirection(inv), u: up.transformDirection(inv), world: hit.point.clone() });
+    cb(modelGroup.worldToLocal(hit.point.clone()), { world: hit.point.clone(), normal });
   });
-  let pickSurfaceMode = false, pickKeep = false;
-  function pick(cb) { pickCb = cb; pickSurfaceMode = false; pickKeep = false; renderer.domElement.style.cursor = cb ? 'crosshair' : ''; }
-  // keep: stay in this mode after a click (for placing several images one after the other)
-  function pickSurface(cb, keep = true) { pickCb = cb; pickSurfaceMode = !!cb; pickKeep = !!keep; renderer.domElement.style.cursor = cb ? 'crosshair' : ''; }
-
-  /* ---------- images placed by hand on the model (app/twin.html: Place the images) ---------- */
-  // pins: [{name, c, n, u: [x, y, z], w, h}] in the model's own space (c the middle of the picture, n the
-  // way it faces, u its top, w and h in meters). Each becomes a thin picture just off the surface,
-  // named like the AR image, so the glow, routes and the look's distance and angles find it.
-  const pinGroup = new THREE.Group();
-  pinGroup.name = 'Placed images';
-  const pinTextures = new THREE.TextureLoader();
-  pinTextures.setCrossOrigin('anonymous');
-  let pinList = [], pinPick = '';
-  function clearPinMeshes() {
-    for (const m of [...pinGroup.children]) {
-      pinGroup.remove(m);
-      for (const e of m.children) { e.geometry.dispose(); e.material.dispose(); }
-      m.geometry.dispose();
-      if (m.material.map) m.material.map.dispose();
-      m.material.dispose();
-    }
-  }
-  // urls: image name -> picture address (optional: without, a plain light rectangle)
-  function setPins(list, urls) {
-    pinList = (list || []).filter(p => p && p.name && Array.isArray(p.c) && Array.isArray(p.n) && Array.isArray(p.u));
-    clearPinMeshes();
-    exhibitFrames = new Map(modelFrames);
-    if (model) {
-      if (pinGroup.parent !== model) model.add(pinGroup);
-      for (const p of pinList) {
-        const n = new THREE.Vector3(...p.n).normalize(), u0 = new THREE.Vector3(...p.u);
-        const u = u0.addScaledVector(n, -u0.dot(n)).normalize();   // exactly across the facing direction
-        if (!Number.isFinite(u.x) || u.lengthSq() < 0.5) continue;
-        const r = u.clone().cross(n).normalize(), c = new THREE.Vector3(...p.c);
-        const w = Math.max(0.05, +p.w || 0.5), h = Math.max(0.05, +p.h || 0.5);
-        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });
-        mat.name = p.name;
-        const url = urls && urls.get && urls.get(p.name);
-        if (url) pinTextures.load(url, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; needsRender = true; });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-        mesh.name = p.name;
-        mesh.userData = { exhibit: true, pin: true };
-        new THREE.Matrix4().makeBasis(r, u, n).setPosition(c.clone().addScaledVector(n, 0.012)).decompose(mesh.position, mesh.quaternion, mesh.scale);
-        if (p.name === pinPick) {
-          const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xff7a00 }));
-          edge.userData.pin = true;
-          mesh.add(edge);
-        }
-        pinGroup.add(mesh);
-        exhibitFrames.set(imageKey(p.name), { c, u, n });
-      }
-      indexGlow();
-    }
-    needsRender = true;
-    return pinList.length;
-  }
-  // outline one placed image (the one being placed)
-  function markPin(name) { pinPick = name || ''; setPins(pinList, lastPinUrls); }
-  let lastPinUrls = null;
-  function setPinsWithUrls(list, urls) { lastPinUrls = urls || lastPinUrls; return setPins(list, lastPinUrls); }
+  function pick(cb) { pickCb = cb; renderer.domElement.style.cursor = cb ? 'crosshair' : ''; }
 
   // Alignment that puts model point p1 on the floor below A1 and p2 in the direction of A2
   // (scale is kept). a1, a2 = anchor positions in mm.
@@ -1611,8 +1538,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   return {
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
-    loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, pickSurface, alignFromPoints, glowMatches, modelNames,
-    setPins: setPinsWithUrls, markPin, get pins() { return pinList.map(p => ({ ...p })); },
+    loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames,
     get hasModel() { return !!model; },
     get model() { return model; },
     get stats() { return stats; },
