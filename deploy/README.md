@@ -57,6 +57,7 @@ It renews by itself.
   then http://localhost:8000 (user and password: `sudo grep DASHBOARD_ /opt/adaptech/supabase/.env`).
 - Supabase status / logs: `cd /opt/adaptech/supabase && sudo docker compose ps` / `sudo docker compose logs -f auth`
 - Email (confirmations, password reset): without a mail server accounts work at once and "Forgot
-  password" sends nothing. With one, set in `/opt/adaptech/supabase/.env` `SMTP_HOST`, `SMTP_PORT`
+  password" sends nothing. Through a Gmail account: `sudo bash /var/www/adaptech/deploy/mail.sh` (asks
+  for the address and an app password; `mail.sh off` undoes it). Another mail server: set in `/opt/adaptech/supabase/.env` `SMTP_HOST`, `SMTP_PORT`
   (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL` (the sender address) and `SMTP_SENDER_NAME`,
   then run `install.sh` again: new accounts are then confirmed by email.
