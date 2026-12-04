@@ -56,6 +56,7 @@ It renews by itself.
 - Studio (tables, accounts, files): from your computer `ssh -L 8000:127.0.0.1:8000 you@adaptech.aegean.gr`,
   then http://localhost:8000 (user and password: `sudo grep DASHBOARD_ /opt/adaptech/supabase/.env`).
 - Supabase status / logs: `cd /opt/adaptech/supabase && sudo docker compose ps` / `sudo docker compose logs -f auth`
-- Email (confirmations, password reset): there is no mail server yet, so accounts work at once and
-  "Forgot password" sends nothing; set `SMTP_*` and `ENABLE_EMAIL_AUTOCONFIRM=false` in the `.env`, then
-  `sudo docker compose up -d`.
+- Email (confirmations, password reset): without a mail server accounts work at once and "Forgot
+  password" sends nothing. With one, set in `/opt/adaptech/supabase/.env` `SMTP_HOST`, `SMTP_PORT`
+  (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL` (the sender address) and `SMTP_SENDER_NAME`,
+  then run `install.sh` again: new accounts are then confirmed by email.

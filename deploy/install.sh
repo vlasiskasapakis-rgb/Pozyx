@@ -59,8 +59,9 @@ setenv API_EXTERNAL_URL "https://$DOMAIN/auth/v1"
 setenv SITE_URL "https://$DOMAIN/app/index.html"
 setenv ADDITIONAL_REDIRECT_URLS "https://$DOMAIN/**"
 setenv PROXY_DOMAIN "$DOMAIN"
-# no mail server yet: new accounts work at once, without a confirmation email
-setenv ENABLE_EMAIL_AUTOCONFIRM true
+# Email: without a mail server (SMTP_HOST still the placeholder) new accounts work at once, without a
+# confirmation email; once SMTP_* in .env are set, accounts are confirmed by email again
+if [ "$(getenv SMTP_HOST)" = supabase-mail ]; then setenv ENABLE_EMAIL_AUTOCONFIRM true; else setenv ENABLE_EMAIL_AUTOCONFIRM false; fi
 setenv ENABLE_PHONE_SIGNUP false
 setenv ENABLE_ANONYMOUS_USERS false
 setenv DISABLE_SIGNUP "$([ "$SIGNUP" = off ] && echo true || echo false)"
