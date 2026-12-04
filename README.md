@@ -82,6 +82,9 @@ The hosted copy on claude.ai also backs taps up to the account and has
 
 Both pages save to a Supabase database set in `pozyx_db.js`.
 
+**Own server** (e.g. adaptech.aegean.gr): `deploy/install.sh` installs the pages and Supabase (database,
+accounts, files) on one Ubuntu machine, empty and ready for new Digital Twins; see `deploy/README.md`.
+
 1. Once: Supabase → **SQL Editor** → paste `supabase/schema.sql` → **Run**.
    Run it again after updates; it is safe to repeat.
 2. Laptop: in the live map, click **New session** and give it a name.
