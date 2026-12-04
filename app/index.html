@@ -7,9 +7,9 @@
 <link rel="icon" type="image/png" sizes="64x64" href="../brand/icon-64.png">
 <link rel="apple-touch-icon" href="../brand/apple-touch-icon.png">
 <title>Digital Twins</title>
-<link rel="stylesheet" href="app.css?v=3">
-<script src="../i18n_dict.js?v=2026-12-03c"></script>
-<script src="../i18n.js?v=2026-12-03c"></script>
+<link rel="stylesheet" href="app.css?v=4">
+<script src="../i18n_dict.js?v=2026-12-04b"></script>
+<script src="../i18n.js?v=2026-12-04b"></script>
 </head>
 <body>
 <main>
@@ -98,6 +98,17 @@ function show() {
   if (u) loadTwins();
 }
 
+// "5 minutes ago", "3 days ago"… (a date after a month)
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d < 31) return d === 1 ? 'yesterday' : `${d} days ago`;
+  return 'on ' + new Date(ms).toLocaleDateString();
+}
 async function loadTwins() {
   try {
     const twins = await db.request('twins?select=id,name,created_at&order=created_at.desc');
@@ -109,16 +120,21 @@ async function loadTwins() {
     if (!twins.length) { $('list').innerHTML = '<p class="muted">No Digital Twins yet: create one above.</p>'; return; }
     // how many images and looks each has (counted in two small requests)
     const ids = twins.map(t => t.id).join(',');
-    const [targets, looks] = await Promise.all([
+    const [targets, looks, pubs] = await Promise.all([
       db.request(`tw_targets?select=twin_id,image_path&twin_id=in.(${ids})&order=created_at_unix_ms.asc`).catch(() => []),
-      db.request(`tw_looks?select=twin_id,session_id&twin_id=in.(${ids})&limit=20000`).catch(() => []),
+      db.request(`tw_looks?select=twin_id,session_id,start_unix_ms&twin_id=in.(${ids})&limit=20000`).catch(() => []),
+      db.request(`tw_published?select=twin_id&twin_id=in.(${ids})`).catch(() => []),
     ]);
     $('list').innerHTML = twins.map(t => {
       const imgs = targets.filter(x => x.twin_id === t.id), lk = looks.filter(x => x.twin_id === t.id);
       const visits = new Set(lk.map(x => x.session_id)).size;
       const thumb = imgs[0] ? `<img class="thumb" alt="" loading="lazy" src="${esc(db.fileUrl(`twins/${t.id}/${imgs[0].image_path}`))}">` : '<span class="thumb" aria-hidden="true">◫</span>';
-      return `<a class="item" href="twin.html?id=${encodeURIComponent(t.id)}">${thumb}<div><b>${esc(t.name)}</b>` +
-        `<span>${imgs.length} image${imgs.length === 1 ? '' : 's'} · ${lk.length} look${lk.length === 1 ? '' : 's'} in ${visits} visit${visits === 1 ? '' : 's'} · created ${new Date(t.created_at).toLocaleDateString()}</span></div></a>`;
+      const last = lk.reduce((m, x) => Math.max(m, +x.start_unix_ms || 0), 0);
+      const pub = pubs.some(x => x.twin_id === t.id);
+      return `<a class="item twin" href="twin.html?id=${encodeURIComponent(t.id)}">${thumb}<div><b>${esc(t.name)}</b>` +
+        `<span><span>${imgs.length} image${imgs.length === 1 ? '' : 's'}</span> · <span>${visits} visit${visits === 1 ? '' : 's'}</span> · <span>${lk.length} look${lk.length === 1 ? '' : 's'}</span></span>` +
+        `<span>${last ? `Last visit ${ago(last)}` : 'No visits yet'}</span>` +
+        `<span class="chip ${pub ? 'ok' : ''}">${pub ? 'On the phones' : imgs.length ? 'Not published yet' : 'Empty'}</span></div></a>`;
     }).join('');
   } catch (e) {
     $('list').innerHTML = `<p class="msg err">${/twins/.test(e.message) && /exist|find|schema/i.test(e.message) ? 'Run supabase/accounts.sql in Supabase first (SQL Editor).' : 'Could not load: ' + esc(e.message)}</p>`;

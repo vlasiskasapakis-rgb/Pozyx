@@ -14,7 +14,7 @@
   "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
 } }
 </script>
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 <style>
   :root { --grid: #ebe9e2; }
   @media (prefers-color-scheme: dark) { :root { --grid: #1d2227; } }
@@ -42,9 +42,17 @@
   #routeList td.walk { color: var(--muted); font-size: 12px; }
   label.chk { display: flex; gap: 6px; align-items: center; font-size: 14px; }
   .empty { color: var(--muted); padding: 18px 0; }
+  .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  .steps ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; flex: 1; }
+  .steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--soft); font-size: 13px; }
+  .steps li i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--border); color: var(--text); }
+  .steps li.done i { background: var(--ok); color: var(--panel); }
+  .steps li.next { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+  .steps li.done { color: var(--muted); }
+  .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-03c"></script>
-<script src="../i18n.js?v=2026-12-03c"></script>
+<script src="../i18n_dict.js?v=2026-12-04b"></script>
+<script src="../i18n.js?v=2026-12-04b"></script>
 </head>
 <body>
 <main>
@@ -68,6 +76,11 @@
 
     <section data-panel="ar" class="list">
       <p class="muted small">The images visitors point their phone at, and what appears on them. Publish to send changes to the phones. <a id="editorOwn" target="_blank" rel="noopener">Open in its own tab</a></p>
+      <div id="steps" class="steps" hidden>
+        <b>Getting started</b>
+        <ol id="stepList"></ol>
+        <button class="link" id="stepsHide">Hide</button>
+      </div>
       <iframe id="editorFrame" title="AR editor"></iframe>
     </section>
 
@@ -82,6 +95,10 @@
     <section data-panel="visitors" class="list" hidden>
       <div class="card">
         <div class="row">
+          <select id="dateRange" aria-label="When" style="width:auto">
+            <option value="all">All time</option><option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="custom">From – to…</option>
+          </select>
+          <span id="dateCustom" class="row" hidden><input type="date" id="dateFrom" aria-label="From" style="width:auto"> – <input type="date" id="dateTo" aria-label="To" style="width:auto"></span>
           <select id="audFilter" aria-label="Visitor category" style="width:auto; max-width:100%" hidden></select>
           <select id="langFilter" aria-label="Language of the phone" style="width:auto; max-width:100%" hidden data-no-i18n></select>
           <select id="visit" aria-label="Visit" style="width:auto; max-width:100%"></select>
@@ -93,6 +110,7 @@
         </div>
         <p id="visitInfo" class="muted small"></p>
       </div>
+      <div id="dash"></div>
       <div id="anBody" class="card"><div class="empty">Loading…</div></div>
     </section>
 
@@ -145,10 +163,11 @@
     </section>
   </div>
 </main>
+<script src="../ui.js?v=2026-12-04a"></script>
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-02a';
+const V = '2026-12-04b';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -174,6 +193,7 @@ function setTab(t) {
   document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== t; });
   history.replaceState(null, '', `?id=${encodeURIComponent(twinId)}#${t}`);
   if (t === 'ar' && !$('editorFrame').src) $('editorFrame').src = editorUrl();
+  if (t === 'ar') renderSteps();
   if (t === 'visitors') { loadVisits().then(runAnalysis); }
   if (t === 'space') openSpace();
   if (room) { if (t === 'space' && viewMode === '3d') room.show(); else room.hide(); }
@@ -182,6 +202,38 @@ function setTab(t) {
 document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
 const editorUrl = () => `../ar_editor.html?twin=${encodeURIComponent(twinId)}`;
 const appUrl = () => new URL(`../ar_viewer.html?twin=${encodeURIComponent(twinId)}`, location.href).href;
+
+/* ---------- getting started: the steps of a new twin, ticked as they are done ---------- */
+const stepsKey = () => 'pozyx.stepsHidden.' + twinId;
+let stepsTimer = null;
+async function renderSteps() {
+  let hidden = false;
+  try { hidden = localStorage.getItem(stepsKey()) === '1'; } catch (e) {}
+  if (hidden) { $('steps').hidden = true; return; }
+  const count = (q) => db.request(q).then(r => r.length).catch(() => 0);
+  const [aud, lang, targets, items, pub, looks] = await Promise.all([
+    count('ar_audiences?select=id&limit=1'), count('ar_languages?select=code&limit=1'),
+    db.request('ar_targets?select=id&order=created_at_unix_ms.asc').catch(() => []), count('ar_overlays?select=id&limit=1'),
+    db.request('ar_published?select=target_ids').catch(() => []), count('looks?select=id&limit=1')]);
+  const ids = targets.map(t => t.id), p = pub[0];
+  const published = !!(p && ids.length && p.target_ids.length === ids.length && p.target_ids.every((id, i) => id === ids[i]));
+  const steps = [
+    [aud > 0, 'Visitor categories', 'Categories… in the editor'],
+    [lang > 0, 'Languages', 'Languages… in the editor'],
+    [ids.length > 0, 'AR images', 'Upload images'],
+    [items > 0, 'Content on the images', 'Add text, image, 3D model, audio or video'],
+    [published, 'Publish to phone', 'Publish to phone, after adding or changing images'],
+    [looks > 0, 'Share the visitor app', '<a href="#app" data-go="app">Visitor app</a>: the link or QR code for the phones'],
+  ];
+  const next = steps.findIndex(x => !x[0]);
+  $('stepList').innerHTML = steps.map(([done, name, how], i) =>
+    `<li class="${done ? 'done' : i === next ? 'next' : ''}" title="${esc(how.replace(/<[^>]+>/g, ''))}"><i>${done ? '✓' : i + 1}</i>${i === 5 && !done ? `<a href="#app" data-go="app">${esc(name)}</a>` : esc(name)}</li>`).join('');
+  $('steps').hidden = next < 0;   // all done: nothing to show
+  clearTimeout(stepsTimer);
+  if (next >= 0 && tab === 'ar') stepsTimer = setTimeout(renderSteps, 6000);   // the editor works in its frame: look again now and then
+}
+$('stepList').addEventListener('click', (e) => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); setTab(a.dataset.go); } });
+$('stepsHide').onclick = () => { try { localStorage.setItem(stepsKey(), '1'); } catch (e) {} $('steps').hidden = true; };
 
 /* ---------- visitor app link and QR ---------- */
 function renderApp() {
@@ -227,8 +279,17 @@ async function allLooks() {
 const visitName = (v) => `${new Date(v.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${v.count} look${v.count === 1 ? '' : 's'}${v.aud && v.aud.size ? ' · ' + [...v.aud].join(', ') : ''}`;
 // Visitor categories (picked on the phone, see the AR editor's Categories): '*' all, '-' none picked
 const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
-const audOk = (r) => { const f = $('audFilter').value || '*', l = $('langFilter').value || '*';
-  return (f === '*' || (f === '-' ? !r.audience : r.audience === f)) && (l === '*' || r.lang === l); };
+// the time range picked above (start of the look, the browser's local days)
+function dateSpan() {
+  const v = $('dateRange').value, day = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (v === 'today') return [+today, Infinity];
+  if (v === '7' || v === '30') return [+today - (+v - 1) * 864e5, Infinity];
+  if (v === 'custom') return [$('dateFrom').value ? day($('dateFrom').value) : -Infinity, $('dateTo').value ? day($('dateTo').value) + 864e5 : Infinity];
+  return [-Infinity, Infinity];
+}
+const audOk = (r) => { const f = $('audFilter').value || '*', l = $('langFilter').value || '*', [a, b] = dateSpan(), t = +r.start_unix_ms;
+  return (f === '*' || (f === '-' ? !r.audience : r.audience === f)) && (l === '*' || r.lang === l) && t >= a && t < b; };
 function renderAudFilter(rows) {
   const names = [...new Set(rows.map(r => r.audience).filter(Boolean))].sort();
   const keep = $('audFilter').value || '*';
@@ -267,10 +328,11 @@ async function loadVisits() {
 }
 const looksOf = async (vid) => (await allLooks()).filter(r => audOk(r) && (vid === '*' || (r.session_id || '') === vid));
 
-let anMod = null, anResult = null, anRun = 0;
+let anMod = null, anResult = null, anRun = 0, dashMod = null;
 async function runAnalysis() {
   const run = ++anRun, vid = $('visit').value || '*';
   $('anBody').innerHTML = '<div class="empty">Loading the looks…</div>';
+  $('dash').innerHTML = '';
   try {
     anMod = anMod || await import('../analysis.js?v=' + V);
     const rows = await looksOf(vid);
@@ -278,8 +340,18 @@ async function runAnalysis() {
     try { totalPaintings = (await db.request('ar_published?select=target_ids'))[0]?.target_ids?.length ?? null; } catch (e) {}
     if (run !== anRun) return;
     anResult = anMod.analyzeLooks(rows, { totalPaintings });
-    if (anResult.empty) { $('anBody').innerHTML = `<div class="empty">No looks yet. Share the visitor app (tab "Visitor app") and they appear here.</div>`; return; }
+    if (anResult.empty) {
+      $('anBody').innerHTML = (await allLooks()).length ? '<div class="empty">No looks with these filters (time, category, language).</div>'
+        : `<div class="empty">No looks yet. Share the visitor app (tab "Visitor app") and they appear here.</div>`;
+      return;
+    }
     anMod.renderAnalysis($('anBody'), anResult);
+    // the overview with charts: for all the visits shown
+    if (vid === '*' && rows.length) {
+      dashMod = dashMod || await import('./dashboard.js?v=' + V);
+      if (!document.getElementById('dashCss')) { const st = document.createElement('style'); st.id = 'dashCss'; st.textContent = dashMod.DASHBOARD_CSS; document.head.appendChild(st); }
+      if (run === anRun) dashMod.renderDashboard($('dash'), dashMod.dashboardData(rows, { totalImages: totalPaintings }));
+    }
     $('visitInfo').textContent = vid === '*' ? `${visits.length} visit${visits.length === 1 ? '' : 's'}: a visit is one phone, from opening the app until 2 hours without use.` : '';
   } catch (e) {
     if (run === anRun) $('anBody').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`;
@@ -287,7 +359,8 @@ async function runAnalysis() {
   $('btnDelVisit').disabled = $('visit').value === '*';
 }
 $('visit').onchange = runAnalysis;
-$('audFilter').onchange = $('langFilter').onchange = async () => { await loadVisits(); runAnalysis(); };
+$('audFilter').onchange = $('langFilter').onchange = $('dateFrom').onchange = $('dateTo').onchange = async () => { await loadVisits(); runAnalysis(); };
+$('dateRange').onchange = () => { $('dateCustom').hidden = $('dateRange').value !== 'custom'; $('audFilter').onchange(); };
 $('btnCsv').onclick = () => {
   if (!anMod || !anResult || anResult.empty) return;
   download(`${safeName(twin.name)}_${$('visit').value === '*' ? 'all' : 'visit'}_paintings.csv`, anMod.analysisCsv(anResult), 'text/csv');
@@ -316,10 +389,10 @@ $('btnJson').onclick = async () => {
 // A visit's route is made from its looks: deleting the visit deletes them (and its route)
 async function deleteVisit(vid) {
   const v = visits.find(x => x.id === vid);
-  if (!v || !confirm(`Delete this visit (${visitName(v)}) and its route? This cannot be undone.`)) return false;
+  if (!v || !(await pozyxUi.ask(`Delete this visit (${visitName(v)}) and its route? This cannot be undone.`, { ok: 'Delete', danger: true }))) return false;
   try {
     await db.request(vid ? `looks?session_id=eq.${encodeURIComponent(vid)}` : 'looks?session_id=is.null', { method: 'DELETE', prefer: 'return=minimal' });
-  } catch (e) { alert('Could not delete: ' + e.message); return false; }
+  } catch (e) { pozyxUi.toast('Could not delete: ' + e.message, 'err'); return false; }
   looksCache = null;
   if ($('visit').value === vid) $('visit').value = '*';
   await loadVisits();
@@ -504,7 +577,7 @@ $('fbxDir').onchange = async () => {
   } catch (e) { roomInfo(`Could not upload: ${e.message}`, true); }
 };
 $('btnNoModel').onclick = async () => {
-  if (!roomCfg || !confirm('Remove the 3D model of this twin?')) return;
+  if (!roomCfg || !(await pozyxUi.ask('Remove the 3D model of this twin?', { ok: 'Remove', danger: true }))) return;
   const old = roomFiles();
   try {
     await db.request('room_model', { method: 'DELETE', prefer: 'return=minimal' });
@@ -588,11 +661,11 @@ $('btnRename').onclick = async () => {
   try {
     await db.request(`twins?id=eq.${encodeURIComponent(twinId)}`, { method: 'PATCH', body: { name }, prefer: 'return=minimal' });
     twin.name = name; $('title').textContent = name; document.title = name;
-    $('setMsg').textContent = 'Saved.'; $('setMsg').className = 'msg ok';
+    $('setMsg').textContent = 'Saved.'; $('setMsg').className = 'msg ok'; pozyxUi.toast('Saved.');
   } catch (e) { $('setMsg').textContent = e.message; $('setMsg').className = 'msg err'; }
 };
 $('btnDelete').onclick = async () => {
-  if (prompt(`To delete "${twin.name}" and everything in it, write its name:`) !== twin.name) return;
+  if ((await pozyxUi.askText(`To delete "${twin.name}" and everything in it, write its name:`, { ok: 'Delete', danger: true })) !== twin.name) return;
   try {
     // its files first (the rows that name them go with the twin)
     const t = await db.request('ar_targets?select=image_path').catch(() => []);
@@ -603,7 +676,7 @@ $('btnDelete').onclick = async () => {
     for (let i = 0; i < paths.length; i += 200) await db.removeFiles(paths.filter(Boolean).slice(i, i + 200));
     await db.request(`twins?id=eq.${encodeURIComponent(twinId)}`, { method: 'DELETE', prefer: 'return=minimal' });
     location.href = 'index.html';
-  } catch (e) { alert('Could not delete: ' + e.message); }
+  } catch (e) { pozyxUi.toast('Could not delete: ' + e.message, 'err'); }
 };
 
 /* ---------- start ---------- */

@@ -18,7 +18,7 @@ button.primary, .btn.primary { background: var(--accent); border-color: var(--ac
 button.danger { color: var(--danger); }
 button:disabled { opacity: 0.55; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 500; text-decoration: underline; }
-input[type=text], input[type=email], input[type=password], select, textarea { font: 15px system-ui, sans-serif; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); width: 100%; }
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=number], select, textarea { font: 15px system-ui, sans-serif; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); width: 100%; }
 label.f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
 .msg { font-size: 14px; }
 .msg.err { color: var(--danger); }
@@ -41,3 +41,9 @@ label.f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; colo
 .logo { width: 40px; height: 40px; border-radius: 9px; flex: none; }
 a.home { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
 a.home span { text-decoration: underline; }
+.item.twin { align-items: flex-start; }
+.item.twin .thumb { width: 84px; height: 84px; border-radius: 10px; }
+.item.twin div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.item.twin b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { display: inline-block; align-self: flex-start; margin-top: 4px; font-size: 12px !important; padding: 2px 10px; border-radius: 999px; background: var(--soft); color: var(--muted); }
+.chip.ok { color: var(--ok); }

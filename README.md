@@ -416,12 +416,21 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
 - **Sign in with email and password.** Each user sees only the Digital Twins they made; the database
   enforces it (row-level security), not just the page.
 - **A Digital Twin** is a space with its own AR images and content. Its page has:
-  - **AR content**: the AR editor, inside the twin (`ar_editor.html?twin=<id>`).
+  - **AR content**: the AR editor, inside the twin (`ar_editor.html?twin=<id>`). Above it, for a new twin,
+    **Getting started** ticks off the steps (categories, languages, images, content, publish, first visit)
+    until all are done (or Hide). In the editor: **Coverage** shows how many items each image has for every
+    category and language (a dash: those visitors see nothing there; click to go there); pictures, 3D
+    models, sounds and videos can be dropped onto the image, posters onto the image list; **Undo**
+    (Ctrl+Z) takes back moves and changes of items and brings back deleted items (their file is removed a
+    minute later).
   - **Visitor app**: the link and a QR code for visitors' phones (`ar_viewer.html?twin=<id>`). Visitors
     need no account. Each phone is a *visit*, from opening the app until 2 hours without use, or until the visitor chooses another language or visitor category (each visit has one language and one category, so their data stay apart). The live
     map, sessions and phone direction (Pozyx) are not used.
   - **Visitor behaviour**: the analysis of all visits or one visit, CSV and JSON export, delete a visit;
     with visitor categories, a filter shows one category's visits only (e.g. Children).
+    A time filter (today, last 7 or 30 days, from–to) applies to everything shown and exported. For all
+    visits, charts come first (`app/dashboard.js`): visits per day, who visited (categories and
+    languages) and the categories side by side (average visit, images per visit, average look).
   - **3D space** (optional): upload a GLB or an FBX folder, then see the route of a visit, with the phone
     placed at each look from the camera's distance and angle.
     No 3D model? **Map the images** (`app/map.html?id=<twin>`, Android phone with Chrome): the phone's AR
