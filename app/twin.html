@@ -114,8 +114,7 @@
               <button id="btnFbx">Upload FBX folder</button>
               <button id="btnNoModel" class="danger" hidden>Remove</button>
             </div>
-            <p class="muted small" style="border-top:1px solid var(--border); padding-top:10px"><b>No 3D model?</b> Make a simple one with an Android phone: walk round and mark where each AR image hangs. <a id="mapLink" target="_blank" rel="noopener">Map the images</a> · <button class="link" id="btnMapQr">QR for the phone</button></p>
-            <div id="mapQr" class="qr" hidden></div>
+            <p class="muted small" style="border-top:1px solid var(--border); padding-top:10px"><b>No 3D model?</b> Make a simple one with an Android phone: walk round and mark where each AR image hangs. <a id="mapLink" target="_blank" rel="noopener">Map the images</a></p>
             <input type="file" id="glbFile" accept=".glb,.gltf" hidden>
             <input type="file" id="fbxDir" webkitdirectory multiple hidden>
           </div>
@@ -209,16 +208,6 @@ $('btnQrPng').onclick = () => {
     a.click();
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
-};
-
-$('btnMapQr').onclick = () => {
-  const box = $('mapQr');
-  box.hidden = !box.hidden;
-  if (box.hidden || box.firstChild || !window.qrcode) return;
-  const q = window.qrcode(0, 'M');
-  q.addData(new URL(`map.html?id=${encodeURIComponent(twinId)}`, location.href).href);
-  q.make();
-  box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
 };
 
 /* ---------- visits and looks ---------- */
