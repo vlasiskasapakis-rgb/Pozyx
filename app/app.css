@@ -1,5 +1,5 @@
-:root { --bg: #f4f5f6; --panel: #ffffff; --text: #1b2129; --muted: #5b6570; --border: #d9dee2; --accent: #c8371f; --accent-text: #ffffff; --ok: #1f7a4d; --danger: #b3261e; --soft: #eef0f2; }
-@media (prefers-color-scheme: dark) { :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --border: #2c343c; --accent: #f2a541; --accent-text: #1b1206; --ok: #6fd39b; --danger: #ff8a80; --soft: #232a31; color-scheme: dark; } }
+:root { --bg: #f4f5f6; --panel: #ffffff; --text: #1b2129; --muted: #5b6570; --border: #d9dee2; --accent: #6e2e46; --accent-text: #ffffff; --ok: #1f7a4d; --danger: #b3261e; --soft: #eef0f2; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111417; --panel: #1b2025; --text: #eef0f1; --muted: #a9b3bd; --border: #2c343c; --accent: #e3a0b9; --accent-text: #2a0f1a; --ok: #6fd39b; --danger: #ff8a80; --soft: #232a31; color-scheme: dark; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -38,3 +38,6 @@ label.f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; colo
 #signedOut, #newPw { max-width: 620px; width: 100%; align-self: center; }
 .card > .seg { align-self: flex-start; }
 #newForm .row { max-width: 900px; }
+.logo { width: 40px; height: 40px; border-radius: 9px; flex: none; }
+a.home { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
+a.home span { text-decoration: underline; }

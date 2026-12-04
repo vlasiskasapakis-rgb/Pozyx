@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" type="image/png" sizes="32x32" href="brand/icon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="brand/icon-64.png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
 <title>Pozyx AR Viewer</title>
 <script type="importmap">
 { "imports": {
@@ -56,6 +59,7 @@
   .player .ptime { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: #151513; z-index: 10; }
   .start h1 { margin: 0; font-size: 22px; }
+  .startlogo { width: 84px; height: 84px; border-radius: 20px; }
   .who { display: flex; flex-direction: column; gap: 10px; align-items: center; }
   .who { gap: 6px; width: min(320px, 100%); }
   .who label { font-weight: 600; }
@@ -98,6 +102,7 @@
 <div id="cross" class="cross" hidden></div>
 
 <div id="startScreen" class="start">
+  <img class="startlogo" src="brand/apple-touch-icon.png" alt="ADAPTECH">
   <h1 id="startTitle" data-no-i18n>AR viewer</h1>
   <p id="startInfo">Loading images…</p>
   <select data-lang-picker id="sitePick"></select>
