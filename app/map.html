@@ -54,8 +54,8 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05p"></script>
-<script src="../i18n.js?v=2026-12-05p"></script>
+<script src="../i18n_dict.js?v=2026-12-05q"></script>
+<script src="../i18n.js?v=2026-12-05q"></script>
 </head>
 <body>
 <main>
@@ -127,9 +127,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05p';
+import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05q';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05p';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05q';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -1173,6 +1173,30 @@ function hookPreview() {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  // wheel: fly toward the point under the pointer (not toward the room's middle), with a minimum step,
+  // so it never slows to a stop. The turning point moves along, so turning still works close up.
+  preview.ctl.enableZoom = false;
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = el.getBoundingClientRect(), cam = preview.cam, ctl = preview.ctl;
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), cam);
+    const hit = ray.intersectObjects(preview.holder.children, true)[0];
+    const toTarget = cam.position.distanceTo(ctl.target);
+    const dist = hit ? hit.distance : toTarget;
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    const amt = Math.max(-1, Math.min(1, px / 120));          // one notch ≈ 1
+    const mid = new THREE.Box3().setFromObject(preview.holder).getCenter(new THREE.Vector3());
+    if (amt > 0 && cam.position.distanceTo(mid) > 40) return;   // far enough out
+    const step = -amt * Math.max(0.08, Math.min(dist * 0.2, 3));
+    cam.position.add(ray.ray.direction.clone().multiplyScalar(step));
+    // the turning point stays straight ahead (so the view doesn't jump), as deep as what is in front
+    const fwd = cam.getWorldDirection(new THREE.Vector3());
+    ray.set(cam.position, fwd);
+    const ahead = ray.intersectObjects(preview.holder.children, true)[0];
+    const depth = Math.max(0.4, ahead ? ahead.distance : toTarget - step);
+    ctl.target.copy(cam.position).addScaledVector(fwd, depth);
+    ctl.update();
+  }, { passive: false });
 }
 $('editCard').addEventListener('click', (e) => {
   const b = e.target.closest('button');
