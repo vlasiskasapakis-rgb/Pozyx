@@ -158,3 +158,66 @@ export function modelDirToMap(d, frame) {
   return [d[0] * Math.cos(t) - d[2] * Math.sin(t), d[1], d[0] * Math.sin(t) + d[2] * Math.cos(t)];
 }
 export const PICTURE_DEPTH = PIC_D;
+
+// Walls, drawn apart from the model (shown or hidden in the views; not in the saved model, so the
+// routes and the pictures stay as they are). With the room's corners marked: along them. Otherwise
+// from the pictures: those hanging on the same plane make one wall, as long as they reach plus a
+// margin, and two walls at a right angle are stretched to meet in the corner when it is near.
+// One-sided, facing into the room: seen from outside a wall does not hide what is inside.
+const WALL_MARGIN = 0.7, CORNER_REACH = 3, SAME_PLANE_M = 0.3, SAME_DIR = Math.cos(12 * Math.PI / 180);
+export function mappedWalls(map) {
+  const n = normalizeMap(map), out = new THREE.Group();
+  out.name = 'Walls';
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xe9e5dd, roughness: 1, side: THREE.FrontSide });
+  wallMat.name = 'WALL';
+  const tops = n.paintings.map(p => p.pos[1] + p.h / 2);
+  const H = Math.max(3, ...tops.map(t => t + 0.6));
+  const segs = [];   // { n: [x, z] facing into the room, d: offset, a, b: from and to along the wall }
+  const along = (s) => [s.n[1], -s.n[0]];   // the wall's direction: up × facing
+  if (n.corners.length >= 3) {
+    const cx = n.corners.reduce((s, c) => s + c[0], 0) / n.corners.length, cz = n.corners.reduce((s, c) => s + c[1], 0) / n.corners.length;
+    n.corners.forEach(([ax, az], i) => {
+      const [bx, bz] = n.corners[(i + 1) % n.corners.length], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) return;
+      let nn = [-(bz - az) / len, (bx - ax) / len];
+      if (nn[0] * (cx - ax) + nn[1] * (cz - az) < 0) nn = nn.map(v => -v);   // into the room
+      const s = { n: nn, d: nn[0] * ax + nn[1] * az }, t = along(s);
+      const ta = t[0] * ax + t[1] * az, tb = t[0] * bx + t[1] * bz;
+      segs.push({ ...s, a: Math.min(ta, tb), b: Math.max(ta, tb) });
+    });
+  } else {
+    const onWall = n.paintings.filter(p => Math.abs(p.normal[1]) < 0.35);
+    const groups = [];
+    for (const p of onWall) {
+      const l = Math.hypot(p.normal[0], p.normal[2]), nn = [p.normal[0] / l, p.normal[2] / l], d = nn[0] * p.pos[0] + nn[1] * p.pos[2];
+      const g = groups.find(g => g.n[0] * nn[0] + g.n[1] * nn[1] > SAME_DIR && Math.abs(g.d - d) < SAME_PLANE_M);
+      if (g) { g.ps.push({ p, nn, d }); g.n = [g.n[0] + nn[0], g.n[1] + nn[1]]; const k = Math.hypot(...g.n); g.n = g.n.map(v => v / k); g.d = g.ps.reduce((s, x) => s + x.d, 0) / g.ps.length; }
+      else groups.push({ n: nn, d, ps: [{ p, nn, d }] });
+    }
+    for (const g of groups) {
+      const t = along(g), ss = g.ps.flatMap(({ p }) => { const c = t[0] * p.pos[0] + t[1] * p.pos[2]; return [c - p.w / 2, c + p.w / 2]; });
+      segs.push({ n: g.n, d: g.d, a: Math.min(...ss) - WALL_MARGIN, b: Math.max(...ss) + WALL_MARGIN });
+    }
+    // corners: two walls at about a right angle meet where their lines cross, when that is near both
+    for (const s of segs) for (const o of segs) {
+      if (s === o || Math.abs(s.n[0] * o.n[0] + s.n[1] * o.n[1]) > 0.3) continue;
+      const det = s.n[0] * o.n[1] - s.n[1] * o.n[0];
+      if (Math.abs(det) < 1e-6) continue;
+      const x = (s.d * o.n[1] - o.d * s.n[1]) / det, z = (s.n[0] * o.d - o.n[0] * s.d) / det;
+      const t = along(s), at = t[0] * x + t[1] * z;
+      if (at > s.b && at - s.b < CORNER_REACH) s.b = at; else if (at < s.a && s.a - at < CORNER_REACH) s.a = at;
+    }
+  }
+  segs.forEach((s, i) => {
+    const len = s.b - s.a;
+    if (len < 0.05) return;
+    const t = along(s), mid = (s.a + s.b) / 2, back = 0.004;   // a little behind the pictures' backs
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, H), wallMat);
+    m.position.set(s.n[0] * (s.d - back) + t[0] * mid, H / 2, s.n[1] * (s.d - back) + t[1] * mid);
+    m.rotation.y = Math.atan2(s.n[0], s.n[1]);
+    m.name = `Wall ${i + 1}`;
+    m.userData.wall = true;
+    out.add(m);
+  });
+  return out;
+}

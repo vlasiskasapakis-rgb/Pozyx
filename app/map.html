@@ -54,8 +54,8 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05n"></script>
-<script src="../i18n.js?v=2026-12-05n"></script>
+<script src="../i18n_dict.js?v=2026-12-05o"></script>
+<script src="../i18n.js?v=2026-12-05o"></script>
 </head>
 <body>
 <main>
@@ -84,7 +84,7 @@
 
   <section id="result" class="list" hidden>
     <div id="preview"></div>
-    <p id="resInfo" class="muted small"></p>
+    <div class="row" style="justify-content:space-between"><p id="resInfo" class="muted small" style="margin:0"></p><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showWalls" style="width:auto"> Walls</label></div>
     <div class="card" id="panoCard" hidden><b>360° photos</b><p id="panoInfo" class="muted small"></p><div id="panoList" class="list"></div></div>
     <div class="card" id="editCard">
       <div class="row" style="justify-content:space-between"><b>Correct the positions</b><span id="editDirty" class="chip warn" hidden>Not saved yet</span></div>
@@ -127,9 +127,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH } from './mapped_room.js?v=2026-12-05n';
+import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05o';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05n';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05o';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -909,6 +909,10 @@ function showModel(map) {
   hookPreview();
   preview.holder.clear();
   preview.holder.add(model);
+  // the walls (not saved in the model): in the model's frame, shown or hidden
+  const f = model.userData.frame, walls = mappedWalls({ ...map, lock: { turnDeg: f.turnDeg, mid: f.mid } });
+  walls.visible = $('showWalls').checked;
+  preview.holder.add(walls);
   const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
   if (!viewSet) { viewSet = true; preview.ctl.target.copy(c); preview.cam.position.set(c.x + s * 0.4, c.y + s * 0.7, c.z + s * 0.6); }
   const placed = map.paintings.length, skipped = targets.length - placed;
@@ -1182,6 +1186,11 @@ $('adjUndo').onclick = undoEdit;
 $('adjH').addEventListener('change', () => heightSel($('adjH').value));
 $('adjAllH').onclick = () => heightSel($('adjH').value, true);
 $('btnAdjust').onclick = startAdjust;
+try { $('showWalls').checked = localStorage.getItem('pozyx.walls.' + twinId) !== 'off'; } catch (e) { $('showWalls').checked = true; }
+$('showWalls').addEventListener('change', (e) => {
+  try { localStorage.setItem('pozyx.walls.' + twinId, e.target.checked ? 'on' : 'off'); } catch (x) {}
+  if (preview) preview.holder.children.forEach(o => { if (o.name === 'Walls') o.visible = e.target.checked; });
+});
 document.addEventListener('keydown', (e) => {
   if ($('result').hidden || !lastMap || e.target.closest('input, textarea, select')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); return; }

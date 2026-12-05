@@ -272,6 +272,9 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   const mirrorGroup = new THREE.Group(), upright = new THREE.Group();
   modelGroup.add(mirrorGroup);
   mirrorGroup.add(upright);
+  // things drawn with the model but not part of it (the walls of a mapped space): not looked at by the routes
+  const decor = new THREE.Group();
+  upright.add(decor);
   function setUpright(zUp) { upright.rotation.set(zUp ? -Math.PI / 2 : 0, 0, 0); needsRender = true; }
 
   // GLB: one file. FBX: opts.files maps texture file names (lower case) to their addresses, because
@@ -546,6 +549,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   function removeModel() {
     if (model) upright.remove(model);
     model = null;
+    decor.clear();
     floorGrid.visible = true;
     needsRender = true;
   }
@@ -1538,6 +1542,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   return {
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
+    setDecor(obj) { decor.clear(); if (obj) decor.add(obj); needsRender = true; },
+    setDecorVisible(v) { decor.visible = !!v; needsRender = true; },
     loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames,
     get hasModel() { return !!model; },
     get model() { return model; },

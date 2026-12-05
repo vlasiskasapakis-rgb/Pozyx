@@ -297,6 +297,14 @@ the other pages.
 The scanned mesh has no named paintings yet, so the glow and routes from looks
 cannot find paintings in it.
 
+### Walls
+
+The mapped model has no walls in its file, but both its preview and the twin's **3D space** draw them (tick
+*Walls* to show or hide them; remembered per twin). With the room corners marked they follow the corners;
+otherwise the pictures hanging on the same plane make a wall, as long as they reach plus 70 cm, and two
+walls at a right angle are stretched to meet in their corner when it is within 3 m. They face into the
+room (one-sided), so from outside the near walls do not hide what is inside. Routes ignore them.
+
 ### Correcting the positions by hand
 
 After mapping, the twin's **3D space** tab shows *✥ Correct the picture positions* (or *Map the images* →

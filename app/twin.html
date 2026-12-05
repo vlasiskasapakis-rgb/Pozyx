@@ -51,8 +51,8 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05n"></script>
-<script src="../i18n.js?v=2026-12-05n"></script>
+<script src="../i18n_dict.js?v=2026-12-05o"></script>
+<script src="../i18n.js?v=2026-12-05o"></script>
 </head>
 <body>
 <main>
@@ -121,6 +121,7 @@
             <div class="seg" role="group" aria-label="View"><button data-view="3d" aria-pressed="true">3D</button><button data-view="360" aria-pressed="false">360°</button></div>
             <div class="row" id="panoRooms" hidden></div>
           </div>
+          <div class="row" id="wallBar" hidden><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showWalls" style="width:auto"> Walls</label><span class="muted small">drawn from where the pictures hang (and the room corners, when marked)</span></div>
           <div id="room" class="roomview"></div>
           <div id="pano" class="roomview" hidden></div>
           <p id="panoHint" class="muted small" hidden>Drag to look around, scroll to zoom. The white rings on the floor are the other rooms' 360° photos: click one to go there. During Play the view follows the visitor from room to room.</p>
@@ -168,7 +169,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-05n';
+const V = '2026-12-05o';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -459,13 +460,23 @@ async function loadRoomConfig() {
 }
 /* ---------- 360° photos of the rooms (taken while mapping the images: app/map.html) ---------- */
 let panoView = null, panoList = [], viewMode = '3d';
+const wallsOn = () => { try { return localStorage.getItem('pozyx.walls.' + twinId) !== 'off'; } catch (e) { return true; } };
 async function loadPanos() {
   panoList = [];
+  $('wallBar').hidden = true;
+  if (room && room.setDecor) room.setDecor(null);
   const mp = roomCfg && roomCfg.model_files && roomCfg.model_files[':map'];
   if (mp) {
     try {
       const j = await (await fetch(db.fileUrl(mp) + '?t=' + (roomCfg.updated_at_unix_ms || Date.now()))).json();
       const frame = j.frame, list = (j.map && j.map.panos) || [];
+      if (j.map && j.map.paintings && j.map.paintings.length) {
+        const { mappedWalls } = await import('./mapped_room.js?v=' + V);
+        // the walls in the saved model's frame (the same turn and middle as when it was saved)
+        room.setDecor(mappedWalls(frame ? { ...j.map, lock: { turnDeg: frame.turnDeg, mid: frame.mid } } : j.map));
+        $('wallBar').hidden = false;
+        room.setDecorVisible($('showWalls').checked = wallsOn());
+      }
       if (frame && list.length) {
         const { mapToModel } = await import('./mapped_room.js?v=' + V);
         panoList = list.filter(p => p.path && p.center).map(p => ({ id: p.id, name: p.name, url: db.fileUrl(p.path), center: mapToModel(p.center, frame), turnDeg: frame.turnDeg }));
@@ -485,6 +496,7 @@ async function loadPanos() {
   if (room && room.routeData) panoView.setRoute(room.routeData());
   renderPanoRooms(panoView.current);
 }
+$('showWalls').addEventListener('change', (e) => { try { localStorage.setItem('pozyx.walls.' + twinId, e.target.checked ? 'on' : 'off'); } catch (x) {} if (room) room.setDecorVisible(e.target.checked); });
 function renderPanoRooms(cur) {
   $('panoRooms').hidden = viewMode !== '360' || panoList.length < 2;
   $('panoRooms').innerHTML = panoList.map((p, i) => `<button data-room="${i}" aria-pressed="${i === cur}">${esc(p.name)}</button>`).join('');

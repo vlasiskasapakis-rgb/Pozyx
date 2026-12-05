@@ -1,6 +1,8 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Walls":{"el": "Τοίχοι", "it": "Pareti", "es": "Paredes"},
+"drawn from where the pictures hang (and the room corners, when marked)":{"el": "σχεδιασμένοι από το πού κρέμονται οι πίνακες (και τις γωνίες του δωματίου, αν έχουν μαρκαριστεί)", "it": "disegnate da dove sono appesi i quadri (e dagli angoli della stanza, se segnati)", "es": "dibujadas a partir de dónde cuelgan los cuadros (y las esquinas de la sala, si se marcaron)"},
 "✥ Correct the picture positions":{"el": "✥ Διόρθωση θέσεων των πινάκων", "it": "✥ Correggi le posizioni dei quadri", "es": "✥ Corregir las posiciones de los cuadros"},
 "on this computer: move, raise or turn each picture in the mapped model":{"el": "σε αυτόν τον υπολογιστή: μετακίνηση, ανύψωση ή περιστροφή κάθε πίνακα στο μοντέλο", "it": "su questo computer: sposta, alza o ruota ogni quadro nel modello", "es": "en este ordenador: mueve, sube o gira cada cuadro en el modelo"},
 "✥ Correct the positions on this computer":{"el": "✥ Διόρθωση θέσεων σε αυτόν τον υπολογιστή", "it": "✥ Correggi le posizioni su questo computer", "es": "✥ Corregir las posiciones en este ordenador"},
