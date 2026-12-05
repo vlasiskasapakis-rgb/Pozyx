@@ -1,6 +1,17 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"🌐 Translate":{"el": "🌐 Μετάφραση", "it": "🌐 Traduci", "es": "🌐 Traducir"},
+"⏳ Translating… {} s":{"el": "⏳ Μεταφράζει… {1} s", "it": "⏳ Traduzione… {1} s", "es": "⏳ Traduciendo… {1} s"},
+"Gemini translates the selected text (or, with none selected, every text of this image) into the other languages of this space, for the same visitor category":{"el": "Το Gemini μεταφράζει το επιλεγμένο κείμενο (ή, αν δεν έχει επιλεγεί κανένα, όλα τα κείμενα της εικόνας) στις άλλες γλώσσες του χώρου, για την ίδια κατηγορία επισκεπτών", "it": "Gemini traduce il testo selezionato (o, se nessuno è selezionato, tutti i testi dell'immagine) nelle altre lingue dello spazio, per la stessa categoria di visitatori", "es": "Gemini traduce el texto seleccionado (o, si no hay ninguno, todos los textos de la imagen) a los demás idiomas del espacio, para la misma categoría de visitantes"},
+"Translate {} from {} into {}, for {}? Earlier translations at the same place are replaced.":{"el": "Μετάφραση: {1}, από {2} σε {3}, για {4}; Παλιότερες μεταφράσεις στην ίδια θέση αντικαθίστανται.", "it": "Tradurre {1} da {2} in {3}, per {4}? Le traduzioni precedenti nella stessa posizione vengono sostituite.", "es": "¿Traducir {1} del {2} al {3}, para {4}? Las traducciones anteriores en el mismo lugar se sustituyen."},
+"this text":{"el": "αυτό το κείμενο", "it": "questo testo", "es": "este texto"},
+"the {} texts of this image":{"el": "τα {1} κείμενα της εικόνας", "it": "i {1} testi dell'immagine", "es": "los {1} textos de la imagen"},
+"Translate":{"el": "Μετάφραση", "it": "Traduci", "es": "Traducir"},
+"Translating with Gemini…":{"el": "Μετάφραση με το Gemini…", "it": "Traduzione con Gemini…", "es": "Traduciendo con Gemini…"},
+"Translated into {}: {} new, {} updated. Choose the language above to see and correct them.":{"el": "Μεταφράστηκε σε {1}: {2} νέα, {3} ενημερώθηκαν. Διαλέξτε τη γλώσσα επάνω για να τα δείτε και να τα διορθώσετε.", "it": "Tradotto in {1}: {2} nuovi, {3} aggiornati. Scegli la lingua in alto per vederli e correggerli.", "es": "Traducido al {1}: {2} nuevos, {3} actualizados. Elige el idioma arriba para verlos y corregirlos."},
+"Could not translate: {}":{"el": "Δεν έγινε η μετάφραση: {1}", "it": "Impossibile tradurre: {1}", "es": "No se pudo traducir: {1}"},
+"the answer was not readable; try again":{"el": "η απάντηση δεν διαβάστηκε· δοκιμάστε ξανά", "it": "la risposta non era leggibile; riprova", "es": "la respuesta no se pudo leer; inténtalo de nuevo"},
 "⏳ Writing… {} s":{"el": "⏳ Γράφει… {1} s", "it": "⏳ Scrittura… {1} s", "es": "⏳ Escribiendo… {1} s"},
 "Draft text added on the image. Edit it on the right, under Selected item.":{"el": "Το πρόχειρο κείμενο μπήκε πάνω στην εικόνα. Διορθώστε το δεξιά, στο «Επιλεγμένο στοιχείο».", "it": "Bozza aggiunta sull'immagine. Modificala a destra, in Elemento selezionato.", "es": "Borrador añadido sobre la imagen. Edítalo a la derecha, en Elemento seleccionado."},
 "no answer in time":{"el": "δεν απάντησε εγκαίρως", "it": "nessuna risposta in tempo", "es": "sin respuesta a tiempo"},

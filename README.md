@@ -192,6 +192,10 @@ draft before publishing.
   database or this repository; change or remove it under *Tools → Gemini key…*.
 - The model is the newest `gemini-…-flash` the key can use; another one with
   `localStorage.setItem('pozyx.gemini.model', '…')` in the browser console.
+- **🌐 Translate** sends the selected text (or, with none selected, every text of the image for the chosen
+  mode, category and language) to Gemini and puts the translations into each other switched-on language of
+  the space, for the same category, at the same place, size and colours. A language that already has a text
+  at exactly that place (an earlier translation) gets it replaced instead of a second one.
 - On the free tier Google may use what is sent to improve its products, and there are limits per minute
   and per day; when they are used up the editor says so.
 

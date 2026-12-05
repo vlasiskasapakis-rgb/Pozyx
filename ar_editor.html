@@ -202,8 +202,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05f"></script>
-<script src="i18n.js?v=2026-12-05f"></script>
+<script src="i18n_dict.js?v=2026-12-05g"></script>
+<script src="i18n.js?v=2026-12-05g"></script>
 </head>
 <body>
 <header>
@@ -263,7 +263,8 @@
       <button id="btnAddModel">3D model</button>
       <button id="btnAddAudio">Audio</button>
       <button id="btnAddVideo">Video</button>
-      <button id="btnAiText" class="ai" title="Gemini writes a draft text for this image, category and language from the picture and your notes. Check it before publishing.">✨ Suggest text</button>
+      <button id="btnAiTr" class="ai" data-label="🌐 Translate" title="Gemini translates the selected text (or, with none selected, every text of this image) into the other languages of this space, for the same visitor category">🌐 Translate</button>
+      <button id="btnAiText" class="ai" data-label="✨ Suggest text" title="Gemini writes a draft text for this image, category and language from the picture and your notes. Check it before publishing.">✨ Suggest text</button>
       <span class="grow"></span>
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
@@ -334,7 +335,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05f';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05g';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -525,6 +526,7 @@ function renderTargetList() {
 function renderAddButtons() {
   for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo']) $(b).disabled = !canEdit();
   $('btnAiText').disabled = !canEdit() || aiBusy;
+  $('btnAiTr').disabled = !canEdit() || aiBusy || !trSources().length || !trLangs().length;
 }
 function selectTarget(id) {
   selTarget = targets.find(t => t.id === id) || null;
@@ -809,6 +811,7 @@ function selectOverlay(ov) {
   selOverlay = ov;
   renderStage();
   renderProps();
+  renderAddButtons();
 }
 
 const saveTimers = new Map();
@@ -867,6 +870,7 @@ function saveOverlayNow(ov) {
   return db.upsert('ar_overlays', [ov], 'id').then(() => { lastSaved.set(ov.id, snap(ov)); });
 }
 function saveOverlay(ov, now, opts = {}) {
+  if (ov.kind === 'text') renderAddButtons();
   if (!opts.noUndo && lastSaved.has(ov.id)) pushUndo({ type: 'edit', id: ov.id, before: lastSaved.get(ov.id) });
   clearTimeout(saveTimers.get(ov.id));
   const run = () => {
@@ -1004,6 +1008,38 @@ function showNewText() {
   if (ov) { ov.classList.remove('flash'); void ov.offsetWidth; ov.classList.add('flash'); }
   pozyxUi.toast('Draft text added on the image. Edit it on the right, under Selected item.');
 }
+// One request to Gemini: tries the models in turn (and without Google Search when it is not offered or
+// not free for a model) until one answers; each try has a time limit. Returns the answer's text.
+async function geminiAsk(system, parts, { search = false, json = false } = {}) {
+  const apiKey = lsGet('pozyx.gemini.key');
+  const call = (model, srch) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(srch ? 35000 : 30000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: json ? 0.2 : 0.5, ...(json ? { responseMimeType: 'application/json' } : {}) },
+      ...(srch ? { tools: [{ google_search: {} }] } : {}), contents: [{ role: 'user', parts }] }) });
+  let last = null;
+  for (const model of await geminiModels(apiKey)) {
+    for (const srch of search && !gemNoSearch.has(model) ? [true, false] : [false]) {
+      let r;
+      try { r = await call(model, srch); }
+      catch (e) { if (srch) gemNoSearch.add(model); last = { status: 0, msg: e.name === 'TimeoutError' ? 'no answer in time' : e.message, model }; continue; }
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) { gemModel = model; return ((((body.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join(''); }
+      if (srch && r.status !== 404) gemNoSearch.add(model);
+      last = { status: r.status, msg: (body.error && body.error.message) || String(r.status), model };
+      if (/API key not valid|API_KEY_INVALID/i.test(last.msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
+      if (r.status === 404) break;                  // no such model for this key: the next one
+    }
+  }
+  console.warn('Gemini:', last);
+  throw new Error(last && last.status === 429 ? `the free limit of Gemini is used up for now; try again in a minute or tomorrow (${last.model}: ${last.msg.split('\n')[0].slice(0, 160)})` : (last ? last.msg : 'no answer'));
+}
+// The answer as plain text: no markdown, no source marks [1], no quotes around it
+const clean = (t) => String(t || '').replace(/\*\*|__|`/g, '').replace(/\s*\[\d+(,\s*\d+)*\]/g, '').trim().replace(/^["«“]|["»”]$/g, '').trim();
+// The button shows that it is working and for how long; returns the function that stops it
+function busyButton(btn, label) {
+  const t0 = Date.now(), tick = () => { btn.textContent = `⏳ ${label} ${Math.round((Date.now() - t0) / 1000)} s`; };
+  tick(); const timer = setInterval(tick, 1000), was = btn.dataset.label;
+  return () => { clearInterval(timer); btn.textContent = was; };
+}
 async function imageForAi(path) {
   const bmp = await createImageBitmap(await (await fetch(fileUrl(path), { signal: AbortSignal.timeout(20000) })).blob());
   const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
@@ -1028,38 +1064,11 @@ Facts: the curator's notes are right; follow them. You may recognise the work fr
   const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt or translate one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
   aiBusy = true; renderAddButtons();
   // the button shows that it is working and for how long
-  const btn = $('btnAiText'), t0 = Date.now();
-  const tick = () => { btn.textContent = `⏳ Writing… ${Math.round((Date.now() - t0) / 1000)} s`; };
-  tick(); const timer = setInterval(tick, 1000);
+  const stop = busyButton($('btnAiText'), 'Writing…');
   setStatus('Writing a text with Gemini…');
   try {
-    const apiKey = lsGet('pozyx.gemini.key'), img = await imageForAi(t.image_path);
-    // each try has a time limit, so one slow or stuck answer does not hold everything up
-    const call = (model, search) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(search ? 35000 : 25000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: 0.5 },
-        ...(search ? { tools: [{ google_search: {} }] } : {}),
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }] }] }) });
-    let j = null, last = null;
-    try_models: for (const model of await geminiModels(apiKey)) {
-      for (const search of gemNoSearch.has(model) ? [false] : [true, false]) {         // with Google Search first; without when it is not offered or not free
-        let r;
-        try { r = await call(model, search); }
-        catch (e) { if (search) gemNoSearch.add(model); last = { status: 0, msg: e.name === 'TimeoutError' ? 'no answer in time' : e.message, model }; continue; }
-        const body = await r.json().catch(() => ({}));
-        if (r.ok) { j = body; gemModel = model; break try_models; }
-        if (search && r.status !== 404) gemNoSearch.add(model);
-        last = { status: r.status, msg: (body.error && body.error.message) || String(r.status), model };
-        if (/API key not valid|API_KEY_INVALID/i.test(last.msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
-        if (r.status === 404) break;                // no such model for this key: the next one
-        if (r.status >= 500) continue;
-      }
-    }
-    if (!j) {
-      console.warn('Gemini:', last);
-      throw new Error(last && last.status === 429 ? `the free limit of Gemini is used up for now; try again in a minute or tomorrow (${last.model}: ${last.msg.split('\n')[0].slice(0, 160)})` : (last ? last.msg : 'no answer'));
-    }
-    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-    const text = parts.map(p => p.text || '').join('').replace(/\*\*|__|`/g, '').replace(/\s*\[\d+(,\s*\d+)*\]/g, '').trim().replace(/^["«“]|["»”]$/g, '').trim();
+    const img = await imageForAi(t.image_path);
+    const text = clean(await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true }));
     if (!text) throw new Error('empty answer');
     if (selTarget !== t) return;
     await addOverlay('text', null, text);
@@ -1067,7 +1076,59 @@ Facts: the curator's notes are right; follow them. You may recognise the work fr
     showNewText();
   } catch (e) {
     setStatus(`Could not write a text: ${e.message}`, true);
-  } finally { clearInterval(timer); btn.textContent = '✨ Suggest text'; aiBusy = false; renderAddButtons(); }
+  } finally { stop(); aiBusy = false; renderAddButtons(); }
+}
+
+/* ---------- translating texts into the space's other languages (Gemini) ---------- */
+// The selected text item, or every text item of this image for the chosen mode, category and language,
+// goes into each other switched-on language of the space, for the same mode and category. A translation
+// is a copy at the same place, size and colours; when that language already has a text at exactly that
+// place (an earlier translation), its text is replaced instead of adding a second one.
+const isText = (o) => o.kind === 'text' && o.text && o.text !== 'Your text';
+const trSources = () => !selTarget ? [] : selOverlay && isText(selOverlay) ? [selOverlay] : itemsOf(selTarget.id).filter(isText);
+const trLangs = () => languages.filter(l => l.enabled !== false && l.code !== clang).map(l => l.code);
+const samePlace = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+async function translateTexts() {
+  const src = trSources(), langs = trLangs(), t = selTarget;
+  if (!canEdit() || aiBusy || !src.length || !langs.length) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  const names = langs.map(l => LANG_NAMES[l] || l).join(', ');
+  if (!(await pozyxUi.ask(`Translate ${src.length === 1 ? 'this text' : `the ${src.length} texts of this image`} from ${LANG_NAMES[clang]} into ${names}, for ${audName(aud)}? Earlier translations at the same place are replaced.`, { ok: 'Translate' }))) return;
+  aiBusy = true; renderAddButtons();
+  const stop = busyButton($('btnAiTr'), 'Translating…');
+  setStatus('Translating with Gemini…');
+  try {
+    const system = `You translate the short texts a museum shows in augmented reality over an exhibit, on the visitor's phone.
+The readers: ${audName(aud)}. Keep the meaning, the facts, the tone and the length; write natural, fluent text as a native writer would, suited to these readers. Keep names of people and works in their usual form in each language. Plain text, no markdown.
+Answer with JSON only: an object whose keys are the language codes ${langs.map(l => `"${l}"`).join(', ')}, each an array of the translations in the same order as the input.`;
+    const user = `Language of the input: ${LANG_NAMES[clang]} (${clang}). Translate into: ${langs.map(l => `${LANG_NAMES[l] || l} (${l})`).join(', ')}.\nInput (JSON array):\n${JSON.stringify(src.map(o => o.text))}`;
+    const raw = await geminiAsk(system, [{ text: user }], { json: true });
+    let out;
+    try { out = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim()); } catch (e) { throw new Error('the answer was not readable; try again'); }
+    const now = Date.now(), save = [];
+    let added = 0, replaced = 0;
+    for (const l of langs) {
+      const list = Array.isArray(out[l]) ? out[l] : [];
+      src.forEach((o, i) => {
+        const text = clean(list[i]);
+        if (!text) return;
+        const there = itemsOf(t.id, mode, aud, l).find(x => x.kind === 'text' && samePlace(x, o));
+        if (there) { there.text = text; there.updated_at_unix_ms = now; save.push(there); replaced++; }
+        else {
+          const c = { ...snap(o), id: 'o_' + newId(), lang: l, text, updated_at_unix_ms: now };
+          overlaysBy.get(t.id).push(c); save.push(c); added++;
+        }
+      });
+    }
+    if (!save.length) throw new Error('empty answer');
+    await db.upsert('ar_overlays', save, 'id');
+    for (const o of save) lastSaved.set(o.id, snap(o));
+    renderTargetList(); renderModeButtons(); schedulePreview();
+    const msg = `Translated into ${names}: ${added} new, ${replaced} updated. Choose the language above to see and correct them.`;
+    setStatus(msg); pozyxUi.toast(msg);
+  } catch (e) {
+    setStatus(`Could not translate: ${e.message}`, true);
+  } finally { stop(); aiBusy = false; renderAddButtons(); }
 }
 
 /* ---------- modes ---------- */
@@ -1503,6 +1564,7 @@ $('quality').addEventListener('change', (e) => {
 });
 $('btnAddText').onclick = () => addOverlay('text');
 $('btnAiText').onclick = suggestText;
+$('btnAiTr').onclick = translateTexts;
 $('btnAiKey').onclick = askGeminiKey;
 $('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
