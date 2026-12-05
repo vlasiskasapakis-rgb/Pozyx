@@ -190,6 +190,7 @@
   .titlerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .titlerow input { font: inherit; font-size: 16px; font-weight: 600; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); flex: 1; min-width: 120px; }
   .toolbar .grow { flex: 1; }
+  button.ai { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   /* large screens: the page fits the window and each column scrolls on its own (no page scroll) */
   @media (min-width: 1101px) {
     html, body { height: 100%; }
@@ -199,8 +200,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05a"></script>
-<script src="i18n.js?v=2026-12-05a"></script>
+<script src="i18n_dict.js?v=2026-12-05b"></script>
+<script src="i18n.js?v=2026-12-05b"></script>
 </head>
 <body>
 <header>
@@ -259,6 +260,7 @@
       <button id="btnAddModel">3D model</button>
       <button id="btnAddAudio">Audio</button>
       <button id="btnAddVideo">Video</button>
+      <button id="btnAiText" class="ai" hidden>✨ Suggest text</button>
       <span class="grow"></span>
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
@@ -519,6 +521,7 @@ function renderTargetList() {
 
 function renderAddButtons() {
   for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo']) $(b).disabled = !canEdit();
+  $('btnAiText').disabled = !canEdit() || aiBusy;
 }
 function selectTarget(id) {
   selTarget = targets.find(t => t.id === id) || null;
@@ -869,14 +872,14 @@ function saveOverlay(ov, now, opts = {}) {
   if (now) run(); else saveTimers.set(ov.id, setTimeout(run, 400));
 }
 
-async function addOverlay(kind, file) {
+async function addOverlay(kind, file, text = null) {
   if (!canEdit()) return;
   const ov = {
     // new items start near the middle, a little apart so they do not cover each other
     id: 'o_' + newId(), target_id: selTarget.id, kind, mode,
     x: 0.5 + 0.1 * ((itemsOf(selTarget.id).length % 5) - 2), y: 0.5, z: kind === 'model' ? 0 : 0.02,
     size: { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
-    text: kind === 'text' ? 'Your text' : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
+    text: kind === 'text' ? (text || 'Your text') : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
   if (aud) ov.audience = aud;
   if (clang) ov.lang = clang;
@@ -900,7 +903,7 @@ async function addOverlay(kind, file) {
   renderModeButtons();
   selectOverlay(ov);
   schedulePreview();
-  setStatus('Added. Drag it into place.');
+  if (!text) setStatus('Added. Drag it into place.');
 }
 
 async function replaceAsset(file) {
@@ -950,6 +953,65 @@ async function removeOverlay(ov) {
 // A stored file can be shared by an item and its copy in the other mode
 function fileUnused(path, except) {
   return !!path && ![...overlaysBy.values()].flat().some(o => o !== except && o.asset_path === path);
+}
+
+/* ---------- text suggestions from an AI model on this computer (Ollama) ---------- */
+// Optional. When Ollama runs on the computer the editor is opened on, "✨ Suggest text" writes a draft
+// text for the chosen image, visitor category and language from the picture and the curator's notes.
+// Nothing leaves the computer and no key is needed. The draft is an ordinary text item: the curator
+// reads and corrects it before publishing. Ollama must allow this page's address (OLLAMA_ORIGINS).
+// Another address or model: localStorage pozyx.ollama.url / pozyx.ollama.model.
+const AI_URL = (() => { try { return localStorage.getItem('pozyx.ollama.url') || 'http://localhost:11434'; } catch (e) { return 'http://localhost:11434'; } })();
+const AI_PREFER = ['gemma3:27b', 'gemma3:12b', 'qwen2.5vl', 'gemma3', 'llama3.2-vision', 'minicpm-v', 'llava'];
+let aiModel = null, aiBusy = false;
+async function findAi() {
+  try {
+    const r = await fetch(AI_URL + '/api/tags', { signal: AbortSignal.timeout(2000) });
+    const names = ((await r.json()).models || []).map(m => m.name);
+    let want = null; try { want = localStorage.getItem('pozyx.ollama.model'); } catch (e) {}
+    aiModel = (want && names.find(n => n === want || n.startsWith(want + ':'))) ||
+      AI_PREFER.map(p => names.find(n => n === p || n.startsWith(p + ':') || n.startsWith(p))).find(Boolean) || null;
+  } catch (e) { aiModel = null; }
+  $('btnAiText').hidden = !aiModel;
+  if (aiModel) $('btnAiText').title = `Writes a draft text with ${aiModel} on this computer (Ollama), from the picture and your notes. Check it before publishing.`;
+}
+async function imageForAi(path) {
+  const bmp = await createImageBitmap(await (await fetch(fileUrl(path))).blob());
+  const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+async function suggestText() {
+  if (!canEdit() || !aiModel || aiBusy) return;
+  const t = selTarget, key = 'areditor.notes.' + t.id;
+  let saved = ''; try { saved = localStorage.getItem(key) || ''; } catch (e) {}
+  const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. The text uses only these and what the picture shows. (Optional)', { value: saved, placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
+  if (notes === null) return;
+  try { localStorage.setItem(key, notes); } catch (e) {}
+  const a = audName(aud), lname = LANG_NAMES[clang] || clang;
+  const others = (overlaysBy.get(t.id) || []).filter(o => o.kind === 'text' && o.text && o.text !== 'Your text' && !(audOf(o) === aud && langOf(o) === clang && modeOf(o) === mode))
+    .slice(0, 6).map(o => `- [${audName(audOf(o))}, ${LANG_NAMES[langOf(o)] || langOf(o) || '?'}] ${o.text}`).join('\n');
+  const system = `You write the short text a museum shows in augmented reality over an exhibit, on the visitor's phone.
+Write in ${lname} only. The readers: ${a}. Match their age and interest (for children: simple words, short sentences, something to notice or imagine).
+Length: 2 to 4 sentences, at most 60 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji.
+Facts: use only the curator's notes and the texts already written below, and what can plainly be seen in the picture. Never invent names, dates, places or numbers. If you are unsure, describe what is visible.`;
+  const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
+  aiBusy = true; renderAddButtons();
+  setStatus(`Writing a text with ${aiModel}… (the first time can take a minute)`);
+  try {
+    const img = await imageForAi(t.image_path);
+    const r = await fetch(AI_URL + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: aiModel, stream: false, options: { temperature: 0.5 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user, images: [img] }] }) });
+    if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+    const text = ((await r.json()).message || {}).content?.trim().replace(/^["«“]|["»”]$/g, '').trim();
+    if (!text) throw new Error('empty answer');
+    if (selTarget !== t) return;
+    await addOverlay('text', null, text);
+    setStatus('Draft text added. Read it and correct it before you publish: AI can be wrong.');
+  } catch (e) {
+    setStatus(`Could not write a text: ${e.message}`, true);
+  } finally { aiBusy = false; renderAddButtons(); }
 }
 
 /* ---------- modes ---------- */
@@ -1384,6 +1446,9 @@ $('quality').addEventListener('change', (e) => {
   renderPoints();
 });
 $('btnAddText').onclick = () => addOverlay('text');
+$('btnAiText').onclick = suggestText;
+findAi();
+addEventListener('focus', () => { if (!aiModel) findAi(); });
 $('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
 $('visMode').onchange = () => setVisMode($('visMode').value);
