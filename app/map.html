@@ -54,8 +54,8 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05o"></script>
-<script src="../i18n.js?v=2026-12-05o"></script>
+<script src="../i18n_dict.js?v=2026-12-05p"></script>
+<script src="../i18n.js?v=2026-12-05p"></script>
 </head>
 <body>
 <main>
@@ -88,7 +88,7 @@
     <div class="card" id="panoCard" hidden><b>360° photos</b><p id="panoInfo" class="muted small"></p><div id="panoList" class="list"></div></div>
     <div class="card" id="editCard">
       <div class="row" style="justify-content:space-between"><b>Correct the positions</b><span id="editDirty" class="chip warn" hidden>Not saved yet</span></div>
-      <p id="editHint" class="muted small">Click a picture in the model to choose it, then drag it along its wall (drag elsewhere to turn the view). Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
+      <p id="editHint" class="muted small">Click a picture in the model and drag it where it belongs: it follows the pointer freely (turn the view to move it the other way; from above it moves over the floor). Drag elsewhere to turn the view. Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
       <label class="small">Picture <select id="editPick" style="width:auto"></select></label>
       <div id="editSel" hidden>
         <p class="small" hidden><b id="editName" data-no-i18n></b></p>
@@ -127,9 +127,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05o';
+import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05p';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05o';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05p';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -1142,7 +1142,9 @@ function hookPreview() {
     if (!hit) return;
     selName = hit.object.name; showSel();
     const mesh = hit.object, { N, U } = axesOf(mesh);
-    drag = { mesh, N, U, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(N, hit.point), from: hit.point.clone(), start: mesh.position.clone(), moved: false, id: e.pointerId };
+    // it follows the pointer freely, parallel to the screen (seen from above: anywhere on the floor)
+    const facing = preview.cam.getWorldDirection(new THREE.Vector3());
+    drag = { mesh, N, U, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(facing, hit.point), from: hit.point.clone(), start: mesh.position.clone(), moved: false, id: e.pointerId };
     preview.ctl.enabled = false;
     el.setPointerCapture(e.pointerId);
     $('preview').classList.add('dragging');
