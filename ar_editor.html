@@ -45,10 +45,6 @@
   main { display: grid; grid-template-columns: 220px minmax(0, 1fr) 340px; gap: 16px; padding: 16px; align-items: start; }
   @media (min-width: 1600px) { main { grid-template-columns: 260px minmax(0, 1fr) 400px; } }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
-  /* side columns stay in view while the image scrolls, each scrolling on its own when long */
-  @media (min-width: 1101px) {
-    .images, .side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
-  }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
   .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .hint, .empty { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
@@ -167,63 +163,103 @@
   .sizes input { font: inherit; width: 90px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .sizes .ok { color: var(--muted); font-size: 12px; }
   .sizes tr.missing td:nth-child(2) b::after { content: ' · no size yet'; color: #c2410c; font-weight: 400; font-size: 12px; }
+  /* header: title and status left, actions right */
+  header { flex-wrap: wrap; }
+  header h1 { margin: 0; }
+  header .status { width: auto; flex: 1; min-width: 160px; }
+  .hbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-left: auto; }
+  .menu { position: relative; }
+  .menu summary { list-style: none; user-select: none; }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menulist { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; gap: 4px; min-width: 220px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .menulist button, .menulist .btn { border: 0; text-align: left; width: 100%; }
+  .menulist button:hover, .menulist .btn:hover { background: var(--grid); }
+  button.small, .btn.small { padding: 5px 10px; font-size: 13px; }
+  button.icon { padding: 5px 9px; font-size: 15px; line-height: 1; }
+  .imghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .imghead h2 { margin: 0; }
+  /* the content being edited: one line */
+  .ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: color-mix(in srgb, var(--select) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--select) 30%, var(--border)); }
+  .ctx select, .copyrow select { font: inherit; font-weight: 600; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); max-width: 100%; }
+  .ctx .sep { color: var(--muted); }
+  .ctx .hint { flex-basis: 100%; margin: 0; }
+  .ctx .hint:empty { display: none; }
+  .warnline { color: #c2410c !important; }
+  .lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .copyrow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .titlerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .titlerow input { font: inherit; font-size: 16px; font-weight: 600; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); flex: 1; min-width: 120px; }
+  .toolbar .grow { flex: 1; }
+  /* large screens: the page fits the window and each column scrolls on its own (no page scroll) */
+  @media (min-width: 1101px) {
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; overflow: hidden; }
+    main { flex: 1; min-height: 0; align-items: stretch; }
+    main > .card, main > .side { position: static; max-height: none; height: 100%; overflow-y: auto; }
+    #stageImg { max-height: calc(100vh - 300px); }
+  }
 </style>
-<script src="i18n_dict.js?v=2026-12-04b"></script>
-<script src="i18n.js?v=2026-12-04b"></script>
+<script src="i18n_dict.js?v=2026-12-05a"></script>
+<script src="i18n.js?v=2026-12-05a"></script>
 </head>
 <body>
 <header>
   <h1>AR editor</h1>
-  <button id="btnUpload" class="primary">Upload images</button>
-  <button id="btnPublish">Publish to phone</button>
-  <span id="pubState" class="chip">–</span>
-  <label class="vismode" title="The content every visitor's phone shows; visitors cannot change it">Visitors see
-    <select id="visMode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select></label>
-  <button id="btnCoverage" title="Which images have content for each visitor category and language">Coverage</button>
-  <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes</button>
-  <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer</a>
-  <select data-lang-picker class="langpick" id="langPick"></select>
   <div id="status" class="status">Loading…</div>
+  <div class="hbar">
+    <label class="vismode" title="The content every visitor's phone shows; visitors cannot change it">Visitors see
+      <select id="visMode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select></label>
+    <details class="menu" id="toolsMenu">
+      <summary class="btn">Tools ▾</summary>
+      <div class="menulist">
+        <button id="btnCoverage" title="Which images have content for each visitor category and language">Coverage of content…</button>
+        <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes…</button>
+        <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer ↗</a>
+      </div>
+    </details>
+    <span id="pubState" class="chip">–</span>
+    <button id="btnPublish" class="primary">Publish to phone</button>
+    <select data-lang-picker class="langpick" id="langPick"></select>
+  </div>
 </header>
 
 <main>
   <aside class="card images">
-    <h2>Images</h2>
+    <div class="imghead"><h2>Images</h2><button id="btnUpload" class="primary small">+ Add images</button></div>
     <div id="targetList" class="tlist"></div>
+    <p class="hint">Or drop posters here.</p>
   </aside>
 
   <section class="card">
-    <div class="modes">
-      <div class="seg" role="group" aria-label="Content mode">
-        <button id="modeGeneric" data-mode="generic" aria-pressed="true">Generic</button>
-        <button id="modeAi" data-mode="ai" aria-pressed="false">AI assisted</button>
-      </div>
+    <div class="ctx">
+      <span class="lbl">Content for</span>
+      <select id="modeSel" aria-label="Content mode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select>
+      <span class="sep">·</span>
+      <select id="audSel" aria-label="Visitor category"></select>
+      <button id="btnAudiences" class="icon" title="Visitor categories such as children, adults or seniors: add, rename, switch on or off" aria-label="Visitor categories">⚙</button>
+      <span class="sep">·</span>
+      <select id="langSel" aria-label="Language of the items"></select>
+      <button id="btnLanguages" class="icon" title="The languages this space offers: add them one by one, switch on or off" aria-label="Languages">⚙</button>
       <p class="hint" id="modeHint"></p>
-      <p class="hint" id="modeOff" style="color:#c2410c"></p>
+      <p class="hint warnline" id="modeOff"></p>
+      <div class="copyrow" id="copyRow" hidden>
+        <span class="lbl">Copy items from:</span>
+        <select id="copyFrom" aria-label="Copy items from"></select>
+        <button id="btnCopy" title="Copies those items into the mode, category and language chosen above">Copy</button>
+      </div>
     </div>
-    <div class="modes auds">
-      <span class="lbl">Visitors:</span>
-      <div class="seg" id="audSeg" role="group" aria-label="Visitor category"></div>
-      <button id="btnAudiences" title="Visitor categories such as children, adults or seniors: add, rename, switch on or off">Categories…</button>
-    </div>
-    <div class="modes auds">
-      <span class="lbl">Language:</span>
-      <div class="seg" id="langSeg" role="group" aria-label="Language of the items"></div>
-      <button id="btnLanguages" title="The languages this space offers: add them one by one, switch on or off">Languages…</button>
-    </div>
-    <div class="modes auds">
-      <span class="lbl">Copy items from:</span>
-      <select id="copyFrom" aria-label="Copy items from"></select>
-      <button id="btnCopy" title="Copies those items into the mode, category and language chosen above">Copy</button>
+    <div class="titlerow">
+      <input type="text" id="targetName" aria-label="Image name" placeholder="Image name">
+      <button id="btnDelTarget" class="danger small" title="Delete this image and its items">Delete image</button>
     </div>
     <div class="toolbar">
-      <input type="text" id="targetName" aria-label="Image name" placeholder="Image name">
-      <button id="btnAddText">Add text</button>
-      <button id="btnAddImage">Add image</button>
-      <button id="btnAddModel">Add 3D model</button>
-      <button id="btnAddAudio">Add audio</button>
-      <button id="btnAddVideo">Add video</button>
-      <button id="btnDelTarget" class="danger">Delete image</button>
+      <span class="lbl">Add:</span>
+      <button id="btnAddText">Text</button>
+      <button id="btnAddImage">Image</button>
+      <button id="btnAddModel">3D model</button>
+      <button id="btnAddAudio">Audio</button>
+      <button id="btnAddVideo">Video</button>
+      <span class="grow"></span>
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
     <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer" data-no-i18n></div></div></div>
@@ -296,6 +332,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js';
 
 const $ = (id) => document.getElementById(id);
+const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
+// the Tools menu closes after a choice or a click elsewhere
+document.addEventListener('click', (e) => { const m = $('toolsMenu'); if (m && m.open && (!m.contains(e.target) || e.target.closest('.menulist button, .menulist a'))) m.open = false; });
 const db = window.pozyxDb;
 // ?twin=<id>: the images and content of one Digital Twin (app/), for its signed-in owner
 const TWIN = new URLSearchParams(location.search).get('twin') || '';
@@ -918,8 +957,7 @@ function setMode(m) {
   mode = m;
   try { localStorage.setItem('areditor.mode', m); } catch (e) {}
   selOverlay = null;
-  $('modeGeneric').setAttribute('aria-pressed', String(m === 'generic'));
-  $('modeAi').setAttribute('aria-pressed', String(m === 'ai'));
+  $('modeSel').value = m;
   renderModeHint();
   renderModeButtons();
   renderTargetList();
@@ -970,6 +1008,7 @@ function renderModeButtons() {
     ? sets.map(x => `<option value="${esc(x.key)}">${esc(setLabel(...x.k))} (${x.n})</option>`).join('')
     : '<option value="">Nothing else to copy on this image</option>';
   $('copyFrom').disabled = $('btnCopy').disabled = !sets.length || !canEdit();
+  $('copyRow').hidden = !sets.length || !canEdit();
   renderAddButtons();
 }
 async function copyItems() {
@@ -994,9 +1033,10 @@ async function copyItems() {
 /* ---------- languages of the content ---------- */
 // The curator adds the space's languages one by one (from those the pages support); each item is in one
 function renderLangBar() {
-  $('langSeg').innerHTML = languages.length ? languages.map(l =>
-    `<button data-lang="${l.code}" aria-pressed="${l.code === clang}" data-no-i18n${l.enabled === false ? ' class="off"' : ''}>${esc(LANG_NAMES[l.code] || l.code)}</button>`).join('')
-    : '<span class="hint" style="padding:8px 12px">No languages yet</span>';
+  $('langSel').innerHTML = languages.length ? languages.map(l =>
+    `<option value="${l.code}"${l.code === clang ? ' selected' : ''} data-no-i18n>${esc(LANG_NAMES[l.code] || l.code)}${l.enabled === false ? ' ' + tr('(off)') : ''}</option>`).join('')
+    : `<option value="">${esc(tr('No languages yet'))}</option>`;
+  $('langSel').disabled = !languages.length;
 }
 function setClang(l) {
   clang = l;
@@ -1068,9 +1108,10 @@ async function adoptItems() {
 
 /* ---------- visitor categories ---------- */
 function renderAudBar() {
-  $('audSeg').innerHTML = audiences.length ? audiences.map(a =>
-    `<button data-aud="${esc(a.id)}" aria-pressed="${a.id === aud}"${a.enabled ? '' : ' class="off" title="Switched off: not offered to visitors"'} data-no-i18n>${esc(a.name)}</button>`).join('')
-    : '<span class="hint" style="padding:8px 12px">No categories yet</span>';
+  $('audSel').innerHTML = audiences.length ? audiences.map(a =>
+    `<option value="${esc(a.id)}"${a.id === aud ? ' selected' : ''} data-no-i18n>${esc(a.name)}${a.enabled ? '' : ' ' + tr('(off)')}</option>`).join('')
+    : `<option value="">${esc(tr('No categories yet'))}</option>`;
+  $('audSel').disabled = !audiences.length;
   renderModeHint();
   renderModeButtons();
 }
@@ -1343,11 +1384,10 @@ $('quality').addEventListener('change', (e) => {
   renderPoints();
 });
 $('btnAddText').onclick = () => addOverlay('text');
-$('modeGeneric').onclick = () => setMode('generic');
-$('modeAi').onclick = () => setMode('ai');
+$('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
 $('visMode').onchange = () => setVisMode($('visMode').value);
-$('langSeg').onclick = (e) => { const b = e.target.closest('button[data-lang]'); if (b) setClang(b.dataset.lang); };
+$('langSel').onchange = (e) => { if (e.target.value) setClang(e.target.value); };
 $('btnLanguages').onclick = () => { if (!langReady) { setStatus(audMissing({ message: 'lang' }), true); return; } renderLangRows(); $('langDialog').showModal(); };
 $('langClose').onclick = () => $('langDialog').close();
 $('langAdd').onclick = addLanguage;
@@ -1357,7 +1397,7 @@ $('langRows').addEventListener('change', (e) => {
   l.enabled = e.target.checked; saveLanguage(l); renderLangBar();
 });
 $('langRows').addEventListener('click', (e) => { const b = e.target.closest('button[data-k="del"]'); if (b) deleteLanguage(b.closest('.audrow').dataset.id); });
-$('audSeg').onclick = (e) => { const b = e.target.closest('button[data-aud]'); if (b) setAud(b.dataset.aud); };
+$('audSel').onchange = (e) => { if (e.target.value) setAud(e.target.value); };
 $('btnAudiences').onclick = () => { if (!audiencesReady) { setStatus(audMissing({ message: 'audience' }), true); return; } renderAudRows(); $('audDialog').showModal(); $('audNew').focus(); };
 $('audClose').onclick = () => $('audDialog').close();
 $('audAdd').onclick = addAudience;

@@ -1,6 +1,16 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Tools ▾":{"el": "Εργαλεία ▾", "it": "Strumenti ▾", "es": "Herramientas ▾"},
+"Coverage of content…":{"el": "Κάλυψη περιεχομένου…", "it": "Copertura dei contenuti…", "es": "Cobertura del contenido…"},
+"Painting sizes…":{"el": "Μεγέθη πινάκων…", "it": "Dimensioni dei quadri…", "es": "Tamaños de los cuadros…"},
+"Open AR viewer ↗":{"el": "Άνοιγμα AR viewer ↗", "it": "Apri il visore AR ↗", "es": "Abrir el visor AR ↗"},
+"+ Add images":{"el": "+ Προσθήκη εικόνων", "it": "+ Aggiungi immagini", "es": "+ Añadir imágenes"},
+"Or drop posters here.":{"el": "Ή αφήστε εδώ αφίσες.", "it": "Oppure trascina qui i poster.", "es": "O suelta aquí los pósteres."},
+"Content for":{"el": "Περιεχόμενο για", "it": "Contenuti per", "es": "Contenido para"},
+"Add:":{"el": "Προσθήκη:", "it": "Aggiungi:", "es": "Añadir:"},
+"(off)":{"el": "(ανενεργή)", "it": "(disattivata)", "es": "(desactivada)"},
+"Delete this image and its items":{"el": "Διαγραφή της εικόνας και των στοιχείων της", "it": "Elimina l'immagine e i suoi elementi", "es": "Eliminar la imagen y sus elementos"},
 "{} images":{"el": "{1} εικόνες", "it": "{1} immagini", "es": "{1} imágenes"},
 "{} image":{"el": "{1} εικόνα", "it": "{1} immagine", "es": "{1} imagen"},
 "{} visits":{"el": "{1} επισκέψεις", "it": "{1} visite", "es": "{1} visitas"},
