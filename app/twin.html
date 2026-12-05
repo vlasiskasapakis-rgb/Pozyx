@@ -51,8 +51,8 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05m"></script>
-<script src="../i18n.js?v=2026-12-05m"></script>
+<script src="../i18n_dict.js?v=2026-12-05n"></script>
+<script src="../i18n.js?v=2026-12-05n"></script>
 </head>
 <body>
 <main>
@@ -129,6 +129,7 @@
           <div class="card">
             <h2>3D model <span class="muted small">(optional)</span></h2>
             <p id="roomInfo" class="muted small">Loading…</p>
+            <p id="adjustRow" class="small" hidden><a id="adjustLink" target="_blank" rel="noopener">✥ Correct the picture positions</a> <span class="muted">on this computer: move, raise or turn each picture in the mapped model</span></p>
             <p class="muted small">A GLB of the space in meters, or the folder with an FBX and its textures. Name the painting materials or textures like the AR images, so routes can find them.</p>
             <div class="row">
               <button id="btnGlb">Upload GLB</button>
@@ -167,7 +168,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-05m';
+const V = '2026-12-05n';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -437,6 +438,8 @@ async function loadRoomConfig() {
   try { roomCfg = (await db.request('room_model?select=*'))[0] || null; }
   catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
   $('btnNoModel').hidden = !(roomCfg && roomCfg.model_path);
+  $('adjustRow').hidden = !(roomCfg && roomCfg.model_files && roomCfg.model_files[':map']);
+  $('adjustLink').href = `map.html?id=${encodeURIComponent(twinId)}#adjust`;
   if (!roomCfg || !roomCfg.model_path) { room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
   room.setAlign(alignOf(roomCfg));
   roomInfo(`Loading ${roomCfg.model_name}…`);

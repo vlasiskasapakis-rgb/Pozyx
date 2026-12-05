@@ -27,17 +27,20 @@ export function frameOf(p) {
 // Turn and move the measurements so the floor is at y = 0, the middle at x = z = 0 and the walls run
 // along the x and z axes (the most common direction is found from the pictures: the facing of those on
 // walls, the top edge of those lying down).
+// map.lock = { turnDeg, mid }: keep that turn and middle (set while positions are corrected by hand in
+// app/map.html, so moving one picture does not move the others). A picture with fixedTurn keeps its
+// exact facing (turned by hand) instead of being squared with the room.
 export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
   let s = 0, c = 0;
   for (const p of ps) { const [x, z] = heading(p); if (Math.hypot(x, z) < 0.2) continue; const a = Math.atan2(x, z) * 4; s += Math.sin(a); c += Math.cos(a); }
-  const turn = s || c ? -Math.atan2(s, c) / 4 : 0;
+  const turn = map.lock ? map.lock.turnDeg * Math.PI / 180 : s || c ? -Math.atan2(s, c) / 4 : 0;
   const rotBy = (t) => ([x, z]) => [x * Math.cos(t) + z * Math.sin(t), -x * Math.sin(t) + z * Math.cos(t)];   // about the y axis
   const rot = rotBy(turn);
   const rot3 = (v, r = rot) => { const [x, z] = r([v[0], v[2]]); return [x, v[1], z]; };
   const pts = [...ps.map(p => [p.pos[0], p.pos[2]]), ...(map.corners || [])].map(rot);
-  const mid = pts.length ? [(Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2, (Math.min(...pts.map(q => q[1])) + Math.max(...pts.map(q => q[1]))) / 2] : [0, 0];
+  const mid = map.lock ? [...map.lock.mid] : pts.length ? [(Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2, (Math.min(...pts.map(q => q[1])) + Math.max(...pts.map(q => q[1]))) / 2] : [0, 0];
   const place = (xz) => { const [x, z] = rot(xz); return [x - mid[0], z - mid[1]]; };
   // a heading within a few degrees of an axis is put exactly on it
   const snapTurn = ([x, z]) => {
@@ -50,7 +53,7 @@ export function normalizeMap(map) {
     paintings: ps.map(p => {
       const [x, z] = place([p.pos[0], p.pos[2]]);
       let n = rot3(p.n), u = rot3(p.u);
-      const fix = rotBy(snapTurn(p.wall ? [n[0], n[2]] : [u[0], u[2]]));
+      const fix = rotBy(p.fixedTurn ? 0 : snapTurn(p.wall ? [n[0], n[2]] : [u[0], u[2]]));
       n = rot3(n, fix); u = rot3(u, fix);
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
@@ -144,3 +147,14 @@ export function mapToModel(p, frame) {
   const t = frame.turnDeg * Math.PI / 180, [x, y, z] = p;
   return [x * Math.cos(t) + z * Math.sin(t) - frame.mid[0], y - frame.floorY, -x * Math.sin(t) + z * Math.cos(t) - frame.mid[1]];
 }
+
+// And back: a point / a direction of the model in the map's coordinates (the inverse of mapToModel)
+export function modelToMap(p, frame) {
+  const t = frame.turnDeg * Math.PI / 180, x = p[0] + frame.mid[0], z = p[2] + frame.mid[1];
+  return [x * Math.cos(t) - z * Math.sin(t), p[1] + frame.floorY, x * Math.sin(t) + z * Math.cos(t)];
+}
+export function modelDirToMap(d, frame) {
+  const t = frame.turnDeg * Math.PI / 180;
+  return [d[0] * Math.cos(t) - d[2] * Math.sin(t), d[1], d[0] * Math.sin(t) + d[2] * Math.cos(t)];
+}
+export const PICTURE_DEPTH = PIC_D;

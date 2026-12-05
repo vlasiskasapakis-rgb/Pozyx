@@ -297,6 +297,16 @@ the other pages.
 The scanned mesh has no named paintings yet, so the glow and routes from looks
 cannot find paintings in it.
 
+### Correcting the positions by hand
+
+After mapping, the twin's **3D space** tab shows *✥ Correct the picture positions* (or *Map the images* →
+*Correct the positions on this computer*). Click a picture in the model (or choose it from the list) and
+drag it along its own wall, or use the buttons: move 1/5/20 cm, out from or onto the wall, the height of
+its middle above the floor, turn 1°/5°, *Square with the room*, and *All pictures on walls at this height*.
+Arrow keys move 1 cm (Shift: 10 cm), `[` `]` turn 1°, Ctrl+Z undoes. *Save as this twin's 3D model* keeps
+it. The changes are written into the map (`map.lock` keeps the model's turn and middle, so moving one
+picture never moves the others; `fixedTurn` keeps a hand-made turn from being squared again).
+
 ## 6. Room view (3D model of the space)
 
 The side panels fold away: click a panel's title (Room model, Tags, Anchors,
