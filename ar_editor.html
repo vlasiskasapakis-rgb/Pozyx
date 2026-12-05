@@ -202,8 +202,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05e"></script>
-<script src="i18n.js?v=2026-12-05e"></script>
+<script src="i18n_dict.js?v=2026-12-05f"></script>
+<script src="i18n.js?v=2026-12-05f"></script>
 </head>
 <body>
 <header>
@@ -334,7 +334,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05f';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -880,8 +880,8 @@ async function addOverlay(kind, file, text = null) {
   const ov = {
     // new items start near the middle, a little apart so they do not cover each other
     id: 'o_' + newId(), target_id: selTarget.id, kind, mode,
-    x: 0.5 + 0.1 * ((itemsOf(selTarget.id).length % 5) - 2), y: 0.5, z: kind === 'model' ? 0 : 0.02,
-    size: { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
+    x: text ? 0.5 : 0.5 + 0.1 * ((itemsOf(selTarget.id).length % 5) - 2), y: 0.5, z: kind === 'model' ? 0 : 0.02,
+    size: kind === 'text' && text && text.length > 60 ? 0.7 : { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
     text: kind === 'text' ? (text || 'Your text') : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
   if (aud) ov.audience = aud;

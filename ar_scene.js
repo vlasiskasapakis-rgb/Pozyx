@@ -28,13 +28,30 @@ export async function imagePlane(target, url) {
 }
 
 // Text overlay drawn on a canvas (also shown as-is in the editor)
+// Long lines wrap at about 30 characters, so a paragraph reads as a block and not as one long strip;
+// short texts look as before. A text that wraps is aligned left, like a paragraph.
+const TEXT_MAX_W = 64 * 15;
+function wrapLines(ctx, text) {
+  const out = [];
+  let wrapped = false;
+  for (const para of String(text || ' ').split('\n')) {
+    let line = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      const next = line ? line + ' ' + w : w;
+      if (line && ctx.measureText(next).width > TEXT_MAX_W) { out.push(line); line = w; wrapped = true; }
+      else line = next;
+    }
+    out.push(line);
+  }
+  return { lines: out, wrapped };
+}
 export function textCanvas(ov) {
   const fontPx = 64, pad = 28, lineH = fontPx * 1.25;
-  const lines = String(ov.text || ' ').split('\n');
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   const font = `600 ${fontPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   ctx.font = font;
+  const { lines, wrapped } = wrapLines(ctx, ov.text);
   canvas.width = Math.ceil(Math.max(...lines.map(l => ctx.measureText(l).width), fontPx) + pad * 2);
   canvas.height = Math.ceil(lines.length * lineH + pad * 2);
   ctx.font = font;   // resizing the canvas resets it
@@ -46,8 +63,8 @@ export function textCanvas(ov) {
   }
   ctx.fillStyle = ov.color || '#ffffff';
   ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  lines.forEach((l, i) => ctx.fillText(l, canvas.width / 2, pad + lineH * (i + 0.5)));
+  ctx.textAlign = wrapped ? 'left' : 'center';
+  lines.forEach((l, i) => ctx.fillText(l, wrapped ? pad : canvas.width / 2, pad + lineH * (i + 0.5)));
   return canvas;
 }
 
