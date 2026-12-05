@@ -221,8 +221,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05j"></script>
-<script src="i18n.js?v=2026-12-05j"></script>
+<script src="i18n_dict.js?v=2026-12-05k"></script>
+<script src="i18n.js?v=2026-12-05k"></script>
 </head>
 <body>
 <header>
@@ -371,7 +371,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05j';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05k';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -1084,6 +1084,15 @@ async function geminiAsk(system, parts, { search = false, json = false } = {}) {
   console.warn('Gemini:', last);
   throw new Error(last && last.status === 429 ? `the free limit of Gemini is used up for now; try again in a minute or tomorrow (${last.model}: ${last.msg.split('\n')[0].slice(0, 160)})` : (last ? last.msg : 'no answer'));
 }
+// JSON from a model's answer: the part between the first { and the last }, with stray backslashes
+// (escapes JSON does not know, e.g. a broken \u) kept as plain backslashes
+function parseJsonLoose(raw) {
+  const s = String(raw || ''), a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('no JSON');
+  const body = s.slice(a, b + 1);
+  try { return JSON.parse(body); }
+  catch (e) { return JSON.parse(body.replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\').replace(/[\u0000-\u001f]/g, ' ')); }
+}
 // The answer as plain text: no markdown, no source marks [1], no quotes around it
 const clean = (t) => String(t || '').replace(/\*\*|__|`/g, '').replace(/\s*\[\d+(,\s*\d+)*\]/g, '').trim().replace(/^["«“]|["»”]$/g, '').trim();
 // The button shows that it is working and for how long; returns the function that stops it
@@ -1156,7 +1165,7 @@ Answer with JSON only: an object whose keys are the language codes ${langs.map(l
     const user = `Language of the input: ${LANG_NAMES[clang]} (${clang}). Translate into: ${langs.map(l => `${LANG_NAMES[l] || l} (${l})`).join(', ')}.\nInput (JSON array):\n${JSON.stringify(src.map(o => o.text))}`;
     const raw = await geminiAsk(system, [{ text: user }], { json: true });
     let out;
-    try { out = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim()); } catch (e) { throw new Error('the answer was not readable; try again'); }
+    try { out = parseJsonLoose(raw); } catch (e) { throw new Error('the answer was not readable; try again'); }
     const now = Date.now(), save = [];
     let added = 0, replaced = 0;
     for (const l of langs) {
@@ -1236,12 +1245,12 @@ Each text: 2 to 4 sentences, at most 60 words. Plain text: no title, no quotes, 
 Follow the curator's instructions for all images. Facts: the curator's instructions and notes and the texts already written are right; agree with them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.
 Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} with exactly the groups and language codes asked.`;
     const user = `Curator's instructions for all images: ${general || '(none)'}\nImage name in the museum's list: ${t.name}\nCurator's notes for this image: ${notes.trim() || '(none)'}\n` + (known ? `Texts already written for this image:\n${known}\n` : '') + `Write for these groups:\n${want}`;
-    let out = null;
+    let out = null, strict = false;
     for (let attempt = 0; attempt < 4 && !out && !fillStop; attempt++) {
       try {
-        const raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t.image_path) } }, { text: user }], { search: true });
-        const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
-        out = JSON.parse(raw.slice(a, b + 1));
+        // first with Google Search (its answer is plain text holding JSON); again in strict JSON mode when unreadable
+        const raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t.image_path) } }, { text: user }], strict ? { json: true } : { search: true });
+        try { out = parseJsonLoose(raw); } catch (e) { if (strict) throw new Error('the answer was not readable'); strict = true; attempt--; continue; }
       } catch (e) {
         if (/free limit/.test(e.message) && attempt < 3) {
           // per-minute limit: wait and try again; still refused after three waits: the day's limit
