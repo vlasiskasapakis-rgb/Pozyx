@@ -69,6 +69,26 @@ export function poseInWorld(found, widthM, view) {
   return { pos: point(toView(c)), normal: dir(toView(n)), up: dir(toView(up)), distance: Math.hypot(...c) };
 }
 
+// The picture's real width from where the aim (the middle of the camera picture) meets it: the AR hit
+// there gives the distance in meters, the recognised pose the same distance in image pixels.
+// hit: { p, cam } in AR meters. Returns { widthM } or { why: 'nohit' | 'off' }.
+export function widthFromAim(found, K, W, H, hit) {
+  if (!hit || !hit.cam) return { why: 'nohit' };
+  const { R, t, dims } = found, [mw, mh] = dims;
+  const d = [(W / 2 - K.cx) / K.fx, (H / 2 - K.cy) / K.fy, 1];            // the aim's ray, camera axes
+  const n = [R[0][2], R[1][2], R[2][2]];                                    // the picture plane's normal
+  const nd = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+  if (Math.abs(nd) < 1e-6) return { why: 'off' };
+  const k = (n[0] * t[0] + n[1] * t[1] + n[2] * t[2]) / nd;
+  if (!(k > 0)) return { why: 'off' };
+  const P = d.map(v => v * k), q = [0, 1].map(j => R[0][j] * (P[0] - t[0]) + R[1][j] * (P[1] - t[1]) + R[2][j] * (P[2] - t[2]));
+  const m = 0.04;                                                           // a little beyond the edge still counts (frame)
+  if (q[0] < -m * mw || q[0] > mw * (1 + m) || q[1] < -m * mh || q[1] > mh * (1 + m)) return { why: 'off' };
+  const unit = Math.hypot(...P), real = Math.hypot(hit.p[0] - hit.cam[0], hit.p[1] - hit.cam[1], hit.p[2] - hit.cam[2]);
+  const widthM = mw * real / unit;
+  return widthM > 0.03 && widthM < 15 ? { widthM } : { why: 'off' };
+}
+
 // The middle of the image on the camera picture (pixels), to tell whether it is near the aim
 export function centreOnPicture(found, K) {
   const { R, t, dims } = found, [mw, mh] = dims;

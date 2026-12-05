@@ -48,8 +48,8 @@
   #aim.hold { border-color: #ffd23f; box-shadow: 0 0 0 4px rgba(255, 210, 63, 0.5); }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05k"></script>
-<script src="../i18n.js?v=2026-12-05k"></script>
+<script src="../i18n_dict.js?v=2026-12-05l"></script>
+<script src="../i18n.js?v=2026-12-05l"></script>
 </head>
 <body>
 <main>
@@ -107,7 +107,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-12-02a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture } from './recognize.js?v=2026-11-30f';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05l';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -605,15 +605,11 @@ function placeFound(found, shot, t, at) {
   // its real width: as typed in, or measured from where the circle hit it (when the circle is on it)
   let widthM = +t.width_m, measured = false;
   if (!widthM) {
-    const [u, v] = centreOnPicture(found, shot.K), h = shot.hit;
-    const nearAim = Math.abs(u - shot.W / 2) < shot.W * 0.15 && Math.abs(v - shot.H / 2) < shot.H * 0.15;
-    if (h && h.cam && nearAim) {
-      const unit = poseInWorld(found, found.dims[0], shot.view);   // 1 image pixel = 1 m: distance in image pixels
-      const d = Math.hypot(h.p[0] - h.cam[0], h.p[1] - h.cam[1], h.p[2] - h.cam[2]);
-      widthM = found.dims[0] * d / unit.distance;
-      measured = widthM > 0.03 && widthM < 15;
-    }
-    if (!measured) return failRecognition('Found, but its size is needed to know how far it is: type the size below, or aim the circle at its middle and tap Mark again.');
+    const r = widthFromAim(found, shot.K, shot.W, shot.H, shot.hit);
+    if (r.widthM) { widthM = r.widthM; measured = true; }
+    else return failRecognition(r.why === 'nohit'
+      ? 'Found, but the phone has not found the wall yet: move it slowly left and right until the circle sits on the picture, then tap Mark again. Or type the size below.'
+      : 'Found. To measure its size, keep the circle on the picture (anywhere on it) and tap Mark again. Or type the size below.');
     setSize(t, String(widthM * 100), '');
   }
   const pose = poseInWorld(found, widthM, shot.view), { w, h: hh } = sizeOf(t);
