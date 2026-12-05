@@ -200,8 +200,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05b"></script>
-<script src="i18n.js?v=2026-12-05b"></script>
+<script src="i18n_dict.js?v=2026-12-05c"></script>
+<script src="i18n.js?v=2026-12-05c"></script>
 </head>
 <body>
 <header>
@@ -215,6 +215,7 @@
       <div class="menulist">
         <button id="btnCoverage" title="Which images have content for each visitor category and language">Coverage of content…</button>
         <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes…</button>
+        <button id="btnAiKey" title="The Google Gemini key that ✨ Suggest text uses, kept only in this browser">Gemini key…</button>
         <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer ↗</a>
       </div>
     </details>
@@ -260,7 +261,7 @@
       <button id="btnAddModel">3D model</button>
       <button id="btnAddAudio">Audio</button>
       <button id="btnAddVideo">Video</button>
-      <button id="btnAiText" class="ai" hidden>✨ Suggest text</button>
+      <button id="btnAiText" class="ai" title="Gemini writes a draft text for this image, category and language from the picture and your notes. Check it before publishing.">✨ Suggest text</button>
       <span class="grow"></span>
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
@@ -955,25 +956,39 @@ function fileUnused(path, except) {
   return !!path && ![...overlaysBy.values()].flat().some(o => o !== except && o.asset_path === path);
 }
 
-/* ---------- text suggestions from an AI model on this computer (Ollama) ---------- */
-// Optional. When Ollama runs on the computer the editor is opened on, "✨ Suggest text" writes a draft
-// text for the chosen image, visitor category and language from the picture and the curator's notes.
-// Nothing leaves the computer and no key is needed. The draft is an ordinary text item: the curator
-// reads and corrects it before publishing. Ollama must allow this page's address (OLLAMA_ORIGINS).
-// Another address or model: localStorage pozyx.ollama.url / pozyx.ollama.model.
-const AI_URL = (() => { try { return localStorage.getItem('pozyx.ollama.url') || 'http://localhost:11434'; } catch (e) { return 'http://localhost:11434'; } })();
-const AI_PREFER = ['gemma3:27b', 'gemma3:12b', 'qwen2.5vl', 'gemma3', 'llama3.2-vision', 'minicpm-v', 'llava'];
-let aiModel = null, aiBusy = false;
-async function findAi() {
+/* ---------- text suggestions from Google Gemini ---------- */
+// "✨ Suggest text" writes a draft text for the chosen image, visitor category and language from the
+// picture, the curator's notes and the texts already written for the image. Gemini may search Google to
+// recognise the work and check facts. The draft is an ordinary text item: the curator reads and corrects
+// it before publishing. The curator's own API key (aistudio.google.com) is kept only in this browser
+// (localStorage pozyx.gemini.key), never in the database or the code. Model: pozyx.gemini.model, else
+// the newest "gemini-…-flash" the key can use.
+const GEM = 'https://generativelanguage.googleapis.com/v1beta';
+const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+let aiBusy = false, gemModel = null;
+async function askGeminiKey() {
+  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.',
+    { value: lsGet('pozyx.gemini.key'), placeholder: 'AIza…', ok: 'Save' });
+  if (k === null) return false;
+  lsSet('pozyx.gemini.key', k.trim()); gemModel = null;
+  setStatus(k.trim() ? 'Gemini key saved in this browser.' : 'Gemini key removed from this browser.');
+  return !!k.trim();
+}
+async function geminiModel(key) {
+  const set = lsGet('pozyx.gemini.model');
+  if (set) return set;
+  if (gemModel) return gemModel;
   try {
-    const r = await fetch(AI_URL + '/api/tags', { signal: AbortSignal.timeout(2000) });
-    const names = ((await r.json()).models || []).map(m => m.name);
-    let want = null; try { want = localStorage.getItem('pozyx.ollama.model'); } catch (e) {}
-    aiModel = (want && names.find(n => n === want || n.startsWith(want + ':'))) ||
-      AI_PREFER.map(p => names.find(n => n === p || n.startsWith(p + ':') || n.startsWith(p))).find(Boolean) || null;
-  } catch (e) { aiModel = null; }
-  $('btnAiText').hidden = !aiModel;
-  if (aiModel) $('btnAiText').title = `Writes a draft text with ${aiModel} on this computer (Ollama), from the picture and your notes. Check it before publishing.`;
+    const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+    if (r.ok) {
+      const ver = (n) => (n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1];
+      const names = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => ver(b) - ver(a));
+      if (names[0]) return (gemModel = names[0]);
+    }
+  } catch (e) {}
+  return 'gemini-2.5-flash';
 }
 async function imageForAi(path) {
   const bmp = await createImageBitmap(await (await fetch(fileUrl(path))).blob());
@@ -983,28 +998,40 @@ async function imageForAi(path) {
   return c.toDataURL('image/jpeg', 0.85).split(',')[1];
 }
 async function suggestText() {
-  if (!canEdit() || !aiModel || aiBusy) return;
+  if (!canEdit() || aiBusy) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
   const t = selTarget, key = 'areditor.notes.' + t.id;
-  let saved = ''; try { saved = localStorage.getItem(key) || ''; } catch (e) {}
-  const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. The text uses only these and what the picture shows. (Optional)', { value: saved, placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
+  const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. Optional: Gemini also tries to recognise the work itself.', { value: lsGet(key), placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
   if (notes === null) return;
-  try { localStorage.setItem(key, notes); } catch (e) {}
+  lsSet(key, notes);
   const a = audName(aud), lname = LANG_NAMES[clang] || clang;
   const others = (overlaysBy.get(t.id) || []).filter(o => o.kind === 'text' && o.text && o.text !== 'Your text' && !(audOf(o) === aud && langOf(o) === clang && modeOf(o) === mode))
     .slice(0, 6).map(o => `- [${audName(audOf(o))}, ${LANG_NAMES[langOf(o)] || langOf(o) || '?'}] ${o.text}`).join('\n');
-  const system = `You write the short text a museum shows in augmented reality over an exhibit, on the visitor's phone.
+  const system = `You write the short text a museum shows in augmented reality over an exhibit, on the visitor's phone, while they look at it.
 Write in ${lname} only. The readers: ${a}. Match their age and interest (for children: simple words, short sentences, something to notice or imagine).
-Length: 2 to 4 sentences, at most 60 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji.
-Facts: use only the curator's notes and the texts already written below, and what can plainly be seen in the picture. Never invent names, dates, places or numbers. If you are unsure, describe what is visible.`;
-  const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
+Length: 2 to 4 sentences, at most 60 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
+Facts: the curator's notes are right; follow them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.`;
+  const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt or translate one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
   aiBusy = true; renderAddButtons();
-  setStatus(`Writing a text with ${aiModel}… (the first time can take a minute)`);
+  setStatus('Writing a text with Gemini…');
   try {
-    const img = await imageForAi(t.image_path);
-    const r = await fetch(AI_URL + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: aiModel, stream: false, options: { temperature: 0.5 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user, images: [img] }] }) });
-    if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
-    const text = ((await r.json()).message || {}).content?.trim().replace(/^["«“]|["»”]$/g, '').trim();
+    const apiKey = lsGet('pozyx.gemini.key'), model = await geminiModel(apiKey), img = await imageForAi(t.image_path);
+    const call = (search) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: 0.5 },
+        ...(search ? { tools: [{ google_search: {} }] } : {}),
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }] }] }) });
+    let r = await call(true);
+    if (r.status === 400 || r.status === 403) r = await call(false);   // search not offered for this key or model: try without   // search not offered for this key or model
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = (j.error && j.error.message) || r.status;
+      if (r.status === 429) throw new Error('the free limit of Gemini is used up for now; try again in a minute or tomorrow');
+      if (/API key not valid|API_KEY_INVALID/i.test(msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
+      if (r.status === 404) { lsSet('pozyx.gemini.model', ''); gemModel = null; }
+      throw new Error(msg);
+    }
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = parts.map(p => p.text || '').join('').replace(/\*\*|__|`/g, '').replace(/\s*\[\d+(,\s*\d+)*\]/g, '').trim().replace(/^["«“]|["»”]$/g, '').trim();
     if (!text) throw new Error('empty answer');
     if (selTarget !== t) return;
     await addOverlay('text', null, text);
@@ -1447,8 +1474,7 @@ $('quality').addEventListener('change', (e) => {
 });
 $('btnAddText').onclick = () => addOverlay('text');
 $('btnAiText').onclick = suggestText;
-findAi();
-addEventListener('focus', () => { if (!aiModel) findAi(); });
+$('btnAiKey').onclick = askGeminiKey;
 $('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
 $('visMode').onchange = () => setVisMode($('visMode').value);

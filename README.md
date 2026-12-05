@@ -179,26 +179,21 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
   and the Looks list are coloured by mode (orange Generic, purple AI assisted). Replays in the live map show looks as bars under the
    timeline and in a "Looks" list.
 
-### Text suggestions with a local AI (optional)
+### Text suggestions with Google Gemini (optional)
 
-With [Ollama](https://ollama.com) running on the computer the editor is opened on, the editor shows
-**✨ Suggest text** next to *Add:*. It asks for a few notes (title, artist, year, facts), sends the
-image and the notes to the model on that computer, and adds the answer as an ordinary text item for
-the chosen visitor category and language. Texts already written for the image (other categories or
-languages) go along, so it can adapt or translate them. Nothing leaves the computer and no key is needed.
-The model is told to use only the notes and what the picture shows, but it can still be wrong:
-read every draft before publishing.
+**✨ Suggest text** (next to *Add:*) asks for a few notes (title, artist, year, facts; optional) and sends
+the image, the notes and the texts already written for the image (other categories or languages) to
+Google Gemini. The answer is added as an ordinary text item for the chosen visitor category and language.
+Gemini may search Google to recognise the work and check facts, but it can still be wrong: read every
+draft before publishing.
 
-1. Install Ollama and a model that reads images, e.g. `ollama pull gemma3:27b` (24 GB graphics card;
-   `gemma3:12b` for 12–16 GB, `gemma3:4b` for less).
-2. Let the editor's address talk to it: set the environment variable
-   `OLLAMA_ORIGINS=https://vlasiskasapakis-rgb.github.io,https://adaptech.aegean.gr` (add `http://` too if
-   the server has no certificate yet) and restart Ollama. Pages opened from `localhost` work without it.
-3. Reload the editor. Chrome may ask to allow access to devices on the local network: allow it.
-
-Without Ollama the button simply does not appear. Another address or model: in the browser console
-`localStorage.setItem('pozyx.ollama.url', 'http://…:11434')` / `localStorage.setItem('pozyx.ollama.model', 'gemma3:12b')`.
-Never open port 11434 to the internet: Ollama has no password (use Tailscale to reach it from elsewhere).
+- The first time it asks for a Gemini API key: free at [aistudio.google.com](https://aistudio.google.com)
+  → *Get API key*. The key is kept only in that browser (localStorage `pozyx.gemini.key`), never in the
+  database or this repository; change or remove it under *Tools → Gemini key…*.
+- The model is the newest `gemini-…-flash` the key can use; another one with
+  `localStorage.setItem('pozyx.gemini.model', '…')` in the browser console.
+- On the free tier Google may use what is sent to improve its products, and there are limits per minute
+  and per day; when they are used up the editor says so.
 
 ### Painting sizes and distance (test)
 
