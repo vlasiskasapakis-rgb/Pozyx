@@ -48,8 +48,8 @@
   #aim.hold { border-color: #ffd23f; box-shadow: 0 0 0 4px rgba(255, 210, 63, 0.5); }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05l"></script>
-<script src="../i18n.js?v=2026-12-05l"></script>
+<script src="../i18n_dict.js?v=2026-12-05m"></script>
+<script src="../i18n.js?v=2026-12-05m"></script>
 </head>
 <body>
 <main>
@@ -107,7 +107,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildMappedRoom, frameOf } from './mapped_room.js?v=2026-12-02a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05l';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05m';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -446,7 +446,17 @@ const CAM_W = 480;
 let camWanted = null;
 // everyone waiting for the next camera picture gets the same one
 let camWaiters = [];
-function nextCamera(width = CAM_W) { return new Promise((resolve) => { camWaiters.push({ resolve, width }); camWanted = true; }); }
+function nextCamera(width = CAM_W) { return new Promise((resolve) => { camWaiters.push({ resolve, width }); camWanted = true; }).then(gotShot); }
+// Some phones skip the camera picture now and then (a frame without it, a busy moment): once a picture
+// has come, a miss is only a miss and the next frame is tried. Only a phone that never gives one is
+// taken as one without camera pictures for web pages.
+let camEver = false, camMiss = 0;
+function gotShot(shot) {
+  if (shot) { camEver = true; camMiss = 0; return shot; }
+  camMiss++;
+  if (!camEver && camMiss >= 12 && camAccess) { camAccess = false; renderStep(); }
+  return null;
+}
 // one small copy per size asked for (480 px for recognition, larger for 360° photos)
 let camCopies = new Map(), camBinding = null, camSession = null;
 function grabCamera(frame, ref) {
@@ -539,7 +549,7 @@ async function scanOnce() {
   const at = stepKey(), t = curTarget(), shot = await nextCamera();
   const found = shot ? await findIn(shot, recIndex(t)) : null;
   scanning = false;
-  if (!shot) { camAccess = false; renderStep(); return; }
+  if (!shot) return;   // a frame without the camera picture: the next try comes soon
   if (stepKey() !== at || busy) return;
   liveFound = found ? { found, shot, step: at, at: performance.now() } : (liveFound && performance.now() - liveFound.at < 700 ? liveFound : null);
   showLive();
@@ -589,11 +599,14 @@ async function markByRecognition() {
   busy = true; markEnabled = null;
   busyText = 'Looking for the picture… hold still.';
   let found = null, shot = null;
-  for (let attempt = 0; attempt < 6 && !found; attempt++) {
-    shot = await nextCamera();
-    if (!shot) { busyText = ''; busy = false; camAccess = false; renderStep(); return failRecognition('This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'); }
+  let shots = 0;
+  for (let attempt = 0; attempt < 12 && shots < 6 && !found; attempt++) {
+    const s = await nextCamera();
+    if (!s) { if (!camAccess) { busyText = ''; busy = false; renderStep(); return failRecognition('This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'); } await new Promise(r => setTimeout(r, 120)); continue; }
+    shot = s; shots++;
     found = await findIn(shot, idx);
   }
+  if (!shot && !found) { busy = false; busyText = ''; markEnabled = null; return failRecognition('The camera picture did not come just now. Hold still and tap Mark again.'); }
   busy = false; busyText = ''; markEnabled = null;
   if (stepKey() !== at) return;
   if (!found) return failRecognition('Not recognised. Move closer so it fills more of the screen, hold still and tap Mark again (or Skip it).');
@@ -774,6 +787,7 @@ async function start(cont) {
   pendingPanos = []; panoMode = null; panoWanted = false;
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
+  camMiss = 0;
   // draw the marks at 70% of the screen's resolution: the camera picture itself stays sharp (the phone
   // shows it on its own), and the phone has more time left for following where it is
   renderer.xr.setFramebufferScaleFactor(0.7);
