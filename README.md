@@ -196,6 +196,12 @@ draft before publishing.
   mode, category and language) to Gemini and puts the translations into each other switched-on language of
   the space, for the same category, at the same place, size and colours. A language that already has a text
   at exactly that place (an earlier translation) gets it replaced instead of a second one.
+- **✨ Texts for all images…** (under the image list) fills every image at once: for each image, one request
+  writes the missing texts for all the ticked visitor categories and languages together (the same content in
+  every language), only where the image has no text yet for the chosen mode. Written texts are kept and given
+  to Gemini as facts, with the notes from ✨ Suggest text. Requests are spaced 4 s apart; at a per-minute limit
+  it waits and tries again; when the day's limit is used up it stops, and starting again goes on where it
+  stopped. About 15 minutes for 70 images.
 - On the free tier Google may use what is sent to improve its products, and there are limits per minute
   and per day; when they are used up the editor says so.
 

@@ -138,6 +138,23 @@
   /* painting sizes */
   #sizesDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
   #sizesDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #fillDialog { border: 1px solid var(--border); border-radius: 14px; padding: 0; background: var(--panel); color: var(--text); width: min(720px, 94vw); max-height: 88vh; }
+  #fillDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #fillDialog .head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  #fillDialog .head h2 { margin: 0; flex: 1; color: var(--text); font-size: 16px; }
+  #fillDialog .body { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .fillopts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .fillopts fieldset { border: 1px solid var(--border); border-radius: 10px; margin: 0; padding: 8px 12px; }
+  .fillopts legend { font-size: 13px; color: var(--muted); font-weight: 600; padding: 0 4px; }
+  .fillopts label { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+  .fillplan { margin: 0; font-weight: 600; }
+  .fillprog .bar { height: 10px; border-radius: 5px; background: var(--grid); overflow: hidden; }
+  .fillprog .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .fillprog p { margin: 6px 0 0; }
+  .filllog { margin: 0; padding-left: 22px; font-size: 13px; max-height: 30vh; overflow: auto; }
+  .filllog li.err { color: var(--danger); }
+  .fillbtns { display: flex; justify-content: flex-end; gap: 8px; }
+  button.fillall { width: 100%; margin-top: 10px; }
   #covDialog { border: 1px solid var(--border); border-radius: 14px; padding: 0; background: var(--panel); color: var(--text); width: min(1100px, 94vw); max-height: 86vh; }
   #covDialog .head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
   #covDialog .head h2 { margin: 0 auto 0 0; }
@@ -202,8 +219,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05g"></script>
-<script src="i18n.js?v=2026-12-05g"></script>
+<script src="i18n_dict.js?v=2026-12-05h"></script>
+<script src="i18n.js?v=2026-12-05h"></script>
 </head>
 <body>
 <header>
@@ -232,6 +249,7 @@
     <div class="imghead"><h2>Images</h2><button id="btnUpload" class="primary small">+ Add images</button></div>
     <div id="targetList" class="tlist"></div>
     <p class="hint">Or drop posters here.</p>
+    <button id="btnFillAll" class="ai fillall" title="Gemini writes the missing texts of every image, for the visitor categories and languages you choose">✨ Texts for all images…</button>
   </aside>
 
   <section class="card">
@@ -323,6 +341,20 @@
     <div id="covTable" style="overflow:auto"></div>
   </div>
 </dialog>
+<dialog id="fillDialog">
+  <div class="head"><h2>✨ Texts for all images</h2><button id="fillClose">Close</button></div>
+  <div class="body">
+    <p class="hint">Gemini looks at each image and writes a short text for every visitor category and language ticked below, only where the image has no text yet (for the content mode chosen in the editor). Texts you have written are not touched; they are given to Gemini so the new ones agree with them. Notes you wrote for an image with ✨ Suggest text are used too.</p>
+    <div class="fillopts">
+      <fieldset><legend>Visitor categories</legend><div id="fillAuds"></div></fieldset>
+      <fieldset><legend>Languages</legend><div id="fillLangs"></div></fieldset>
+    </div>
+    <p id="fillPlan" class="fillplan"></p>
+    <div class="fillprog" id="fillProg" hidden><div class="bar"><i id="fillBar"></i></div><p id="fillNow" class="hint"></p></div>
+    <ol id="fillLog" class="filllog"></ol>
+    <div class="fillbtns"><button id="fillStop" hidden>Stop</button><button id="fillStart" class="primary">Start</button></div>
+  </div>
+</dialog>
 <div id="dropHint" hidden>Drop to add</div>
 <input type="file" id="fileTargets" accept="image/*" multiple hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
@@ -335,7 +367,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05g';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05h';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -526,6 +558,7 @@ function renderTargetList() {
 function renderAddButtons() {
   for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo']) $(b).disabled = !canEdit();
   $('btnAiText').disabled = !canEdit() || aiBusy;
+  $('btnFillAll').disabled = !targets.length || !audiences.length || !languages.length;
   $('btnAiTr').disabled = !canEdit() || aiBusy || !trSources().length || !trLangs().length;
 }
 function selectTarget(id) {
@@ -972,12 +1005,12 @@ function fileUnused(path, except) {
 const GEM = 'https://generativelanguage.googleapis.com/v1beta';
 const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
-let aiBusy = false, gemModel = null, gemNoSearch = new Set();   // gemModel: the model that last answered
+let aiBusy = false, gemModel = null, gemList = null, gemNoSearch = new Set();   // gemModel: the model that last answered
 async function askGeminiKey() {
   const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.',
     { value: lsGet('pozyx.gemini.key'), placeholder: 'AIza…', ok: 'Save' });
   if (k === null) return false;
-  lsSet('pozyx.gemini.key', k.trim()); gemModel = null;
+  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
   setStatus(k.trim() ? 'Gemini key saved in this browser.' : 'Gemini key removed from this browser.');
   return !!k.trim();
 }
@@ -985,14 +1018,15 @@ async function askGeminiKey() {
 // "lite" last), then known names. Some (the newest ones, or with Google Search) have no free quota: the
 // editor moves on to the next and remembers the first that answers.
 async function geminiModels(key) {
-  const out = [lsGet('pozyx.gemini.model'), gemModel];
-  try {
+  const out = [lsGet('pozyx.gemini.model'), gemModel, ...(gemList || [])];
+  if (!gemList) try {
     const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
     if (r.ok) {
       const ver = (n) => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-      out.push(...((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      gemList = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
         .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n))
-        .sort((a, b) => (a.endsWith('lite') - b.endsWith('lite')) || ver(b) - ver(a)));
+        .sort((a, b) => (a.endsWith('lite') - b.endsWith('lite')) || ver(b) - ver(a));
+      out.push(...gemList);
     }
   } catch (e) {}
   out.push('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite');
@@ -1129,6 +1163,100 @@ Answer with JSON only: an object whose keys are the language codes ${langs.map(l
   } catch (e) {
     setStatus(`Could not translate: ${e.message}`, true);
   } finally { stop(); aiBusy = false; renderAddButtons(); }
+}
+
+/* ---------- texts for all images at once (Gemini) ---------- */
+// For every image, one request writes the missing texts for every chosen category and language
+// together (so the languages agree with each other). Only empty places are filled, for the chosen
+// content mode. Requests are spaced out for the free limits; when a limit is hit it waits and tries
+// again, and when the day's limit is used up it stops: starting again goes on where it stopped.
+let fillStop = false;
+function fillChoice() {
+  const auds = [...document.querySelectorAll('#fillAuds input:checked')].map(i => i.value);
+  const langs = [...document.querySelectorAll('#fillLangs input:checked')].map(i => i.value);
+  return { auds, langs };
+}
+function fillTodo({ auds, langs }) {
+  return targets.map(t => ({ t, cells: auds.flatMap(a => langs.map(l => ({ a, l }))).filter(c => !itemsOf(t.id, mode, c.a, c.l).some(isText)) })).filter(x => x.cells.length);
+}
+function renderFillPlan() {
+  const todo = fillTodo(fillChoice()), n = todo.reduce((s, x) => s + x.cells.length, 0);
+  $('fillPlan').textContent = n ? `${n} texts to write on ${todo.length} of ${targets.length} images (${MODES[mode]}).` : 'Nothing to write: every image already has a text for these categories and languages.';
+  $('fillStart').disabled = !n || aiBusy;
+}
+function openFill() {
+  $('fillAuds').innerHTML = audiences.filter(a => a.enabled).map(a => `<label><input type="checkbox" value="${esc(a.id)}" checked><span data-no-i18n>${esc(a.name)}</span></label>`).join('') || '<p class="hint">No categories yet</p>';
+  $('fillLangs').innerHTML = languages.filter(l => l.enabled !== false).map(l => `<label><input type="checkbox" value="${l.code}" checked><span data-no-i18n>${esc(LANG_NAMES[l.code] || l.code)}</span></label>`).join('') || '<p class="hint">No languages yet</p>';
+  if (!aiBusy) { $('fillLog').innerHTML = ''; $('fillProg').hidden = true; }
+  renderFillPlan();
+  $('fillDialog').showModal();
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function fillLog(msg, err) { const li = document.createElement('li'); li.textContent = msg; if (err) li.className = 'err'; $('fillLog').appendChild(li); li.scrollIntoView({ block: 'nearest' }); }
+async function fillAll() {
+  const choice = fillChoice(), todo = fillTodo(choice);
+  if (!todo.length || aiBusy) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  aiBusy = true; fillStop = false; renderAddButtons();
+  $('fillStart').disabled = true; $('fillStop').hidden = false; $('fillProg').hidden = false; $('fillLog').innerHTML = '';
+  let done = 0, written = 0, failed = 0;
+  const audN = (id) => audName(id);
+  for (const { t, cells } of todo) {
+    if (fillStop) { fillLog('Stopped. Start again to go on where it stopped.'); break; }
+    $('fillNow').textContent = `${done + 1} / ${todo.length}: ${t.name}`;
+    const auds = [...new Set(cells.map(c => c.a))];
+    const keyOf = (a) => 'c' + (auds.indexOf(a) + 1);
+    const known = (overlaysBy.get(t.id) || []).filter(isText).slice(0, 8).map(o => `- [${audN(audOf(o))}, ${LANG_NAMES[langOf(o)] || langOf(o) || '?'}] ${o.text}`).join('\n');
+    const notes = lsGet('areditor.notes.' + t.id);
+    const want = auds.map(a => `"${keyOf(a)}": readers "${audN(a)}", languages ${cells.filter(c => c.a === a).map(c => `"${c.l}" (${LANG_NAMES[c.l] || c.l})`).join(', ')}`).join('\n');
+    const system = `You write the short texts a museum shows in augmented reality over an exhibit, on the visitor's phone, while they look at it.
+For each group of readers write one text, and give it in each language asked for that group: the same content in every language, natural and fluent as a native writer would write it. Match the readers' age and interest (for children: simple words, short sentences, something to notice or imagine).
+Each text: 2 to 4 sentences, at most 60 words. Plain text: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
+Facts: the curator's notes and texts already written are right; agree with them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.
+Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} with exactly the groups and language codes asked.`;
+    const user = `Image name in the museum's list: ${t.name}\nCurator's notes: ${notes.trim() || '(none)'}\n` + (known ? `Texts already written for this image:\n${known}\n` : '') + `Write for these groups:\n${want}`;
+    let out = null;
+    for (let attempt = 0; attempt < 4 && !out && !fillStop; attempt++) {
+      try {
+        const raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t.image_path) } }, { text: user }], { search: true });
+        const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
+        out = JSON.parse(raw.slice(a, b + 1));
+      } catch (e) {
+        if (/free limit/.test(e.message) && attempt < 3) {
+          // per-minute limit: wait and try again; still refused after three waits: the day's limit
+          for (let w = 60; w > 0 && !fillStop; w--) { $('fillNow').textContent = `${done + 1} / ${todo.length}: ${t.name} · free limit reached, waiting ${w} s…`; await sleep(1000); }
+          continue;
+        }
+        if (/key is not valid/.test(e.message)) { fillLog(e.message, true); fillStop = true; break; }
+        if (attempt >= 1 || /free limit/.test(e.message)) { fillLog(`${t.name}: ${e.message}`, true); if (/free limit/.test(e.message)) { fillLog('The free limit for today seems used up. Start again tomorrow to go on.', true); fillStop = true; } break; }
+      }
+    }
+    if (out) {
+      const now = Date.now(), add = [];
+      for (const c of cells) {
+        const text = clean(((out[keyOf(c.a)] || {})[c.l]) || '');
+        if (!text) continue;
+        add.push({ id: 'o_' + newId(), target_id: t.id, kind: 'text', mode, audience: c.a, lang: c.l, x: 0.5, y: 0.5, z: 0.02,
+          size: text.length > 60 ? 0.7 : 0.4, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false, text, color: '#ffffff', background: '#000000cc',
+          asset_path: null, asset_name: null, updated_at_unix_ms: now });
+      }
+      try {
+        if (add.length) await db.upsert('ar_overlays', add, 'id');
+        overlaysBy.get(t.id).push(...add);
+        for (const o of add) lastSaved.set(o.id, snap(o));
+        written += add.length;
+        fillLog(`${t.name}: ${add.length} text${add.length === 1 ? '' : 's'}`);
+        if (selTarget === t) { renderStage(); renderModeButtons(); }
+        renderTargetList();
+      } catch (e) { failed++; fillLog(`${t.name}: could not save: ${e.message}`, true); }
+    } else if (!fillStop) failed++;
+    done++;
+    $('fillBar').style.width = `${Math.round(done / todo.length * 100)}%`;
+    if (!fillStop && done < todo.length) await sleep(4000);    // about 15 a minute at most, within the free limits
+  }
+  $('fillNow').textContent = `Done: ${written} texts written on ${done} images${failed ? `, ${failed} images failed` : ''}. Read them before you publish: AI can be wrong.`;
+  setStatus(`${written} texts written by Gemini. Read them before you publish.`);
+  aiBusy = false; $('fillStop').hidden = true; renderAddButtons(); renderFillPlan(); schedulePreview();
 }
 
 /* ---------- modes ---------- */
@@ -1565,6 +1693,11 @@ $('quality').addEventListener('change', (e) => {
 $('btnAddText').onclick = () => addOverlay('text');
 $('btnAiText').onclick = suggestText;
 $('btnAiTr').onclick = translateTexts;
+$('btnFillAll').onclick = openFill;
+$('fillClose').onclick = () => $('fillDialog').close();
+$('fillStart').onclick = fillAll;
+$('fillStop').onclick = () => { fillStop = true; $('fillStop').hidden = true; };
+$('fillDialog').addEventListener('change', renderFillPlan);
 $('btnAiKey').onclick = askGeminiKey;
 $('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
