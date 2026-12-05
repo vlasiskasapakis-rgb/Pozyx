@@ -191,6 +191,8 @@
   .titlerow input { font: inherit; font-size: 16px; font-weight: 600; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); flex: 1; min-width: 120px; }
   .toolbar .grow { flex: 1; }
   button.ai { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  @keyframes flash { 0%, 60% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  .card.flash, .ov.flash { animation: flash 2.4s ease-out; }
   /* large screens: the page fits the window and each column scrolls on its own (no page scroll) */
   @media (min-width: 1101px) {
     html, body { height: 100%; }
@@ -200,8 +202,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05d"></script>
-<script src="i18n.js?v=2026-12-05d"></script>
+<script src="i18n_dict.js?v=2026-12-05e"></script>
+<script src="i18n.js?v=2026-12-05e"></script>
 </head>
 <body>
 <header>
@@ -981,7 +983,7 @@ async function askGeminiKey() {
 async function geminiModels(key) {
   const out = [lsGet('pozyx.gemini.model'), gemModel];
   try {
-    const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+    const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
     if (r.ok) {
       const ver = (n) => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
       out.push(...((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
@@ -992,8 +994,18 @@ async function geminiModels(key) {
   out.push('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite');
   return [...new Set(out.filter(Boolean))].slice(0, 5);
 }
+// Where the draft went: it is selected on the image, and its text is open for editing on the right
+function showNewText() {
+  const box = $('props').closest('.card'), ta = $('props').querySelector('textarea');
+  box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.style.height = Math.max(120, ta.scrollHeight + 4) + 'px'; }
+  const ov = document.querySelector('#ovLayer .ov.sel');
+  if (ov) { ov.classList.remove('flash'); void ov.offsetWidth; ov.classList.add('flash'); }
+  pozyxUi.toast('Draft text added on the image. Edit it on the right, under Selected item.');
+}
 async function imageForAi(path) {
-  const bmp = await createImageBitmap(await (await fetch(fileUrl(path))).blob());
+  const bmp = await createImageBitmap(await (await fetch(fileUrl(path), { signal: AbortSignal.timeout(20000) })).blob());
   const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
@@ -1015,17 +1027,24 @@ Length: 2 to 4 sentences, at most 60 words. Plain text only: no title, no quotes
 Facts: the curator's notes are right; follow them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.`;
   const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt or translate one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
   aiBusy = true; renderAddButtons();
+  // the button shows that it is working and for how long
+  const btn = $('btnAiText'), t0 = Date.now();
+  const tick = () => { btn.textContent = `⏳ Writing… ${Math.round((Date.now() - t0) / 1000)} s`; };
+  tick(); const timer = setInterval(tick, 1000);
   setStatus('Writing a text with Gemini…');
   try {
     const apiKey = lsGet('pozyx.gemini.key'), img = await imageForAi(t.image_path);
-    const call = (model, search) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    // each try has a time limit, so one slow or stuck answer does not hold everything up
+    const call = (model, search) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(search ? 35000 : 25000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: 0.5 },
         ...(search ? { tools: [{ google_search: {} }] } : {}),
         contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }] }] }) });
     let j = null, last = null;
     try_models: for (const model of await geminiModels(apiKey)) {
       for (const search of gemNoSearch.has(model) ? [false] : [true, false]) {         // with Google Search first; without when it is not offered or not free
-        const r = await call(model, search);
+        let r;
+        try { r = await call(model, search); }
+        catch (e) { if (search) gemNoSearch.add(model); last = { status: 0, msg: e.name === 'TimeoutError' ? 'no answer in time' : e.message, model }; continue; }
         const body = await r.json().catch(() => ({}));
         if (r.ok) { j = body; gemModel = model; break try_models; }
         if (search && r.status !== 404) gemNoSearch.add(model);
@@ -1045,9 +1064,10 @@ Facts: the curator's notes are right; follow them. You may recognise the work fr
     if (selTarget !== t) return;
     await addOverlay('text', null, text);
     setStatus('Draft text added. Read it and correct it before you publish: AI can be wrong.');
+    showNewText();
   } catch (e) {
     setStatus(`Could not write a text: ${e.message}`, true);
-  } finally { aiBusy = false; renderAddButtons(); }
+  } finally { clearInterval(timer); btn.textContent = '✨ Suggest text'; aiBusy = false; renderAddButtons(); }
 }
 
 /* ---------- modes ---------- */

@@ -1,6 +1,9 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"⏳ Writing… {} s":{"el": "⏳ Γράφει… {1} s", "it": "⏳ Scrittura… {1} s", "es": "⏳ Escribiendo… {1} s"},
+"Draft text added on the image. Edit it on the right, under Selected item.":{"el": "Το πρόχειρο κείμενο μπήκε πάνω στην εικόνα. Διορθώστε το δεξιά, στο «Επιλεγμένο στοιχείο».", "it": "Bozza aggiunta sull'immagine. Modificala a destra, in Elemento selezionato.", "es": "Borrador añadido sobre la imagen. Edítalo a la derecha, en Elemento seleccionado."},
+"no answer in time":{"el": "δεν απάντησε εγκαίρως", "it": "nessuna risposta in tempo", "es": "sin respuesta a tiempo"},
 "Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.":{"el": "Επικολλήστε το κλειδί API του Google Gemini. Το παίρνετε δωρεάν στο aistudio.google.com → Get API key. Φυλάσσεται μόνο σε αυτόν τον browser, σε αυτόν τον υπολογιστή. Αφήστε το κενό για να το αφαιρέσετε.", "it": "Incolla la tua chiave API di Google Gemini. La ottieni gratis su aistudio.google.com → Get API key. Resta solo in questo browser, su questo computer. Lascia vuoto per rimuoverla.", "es": "Pega tu clave API de Google Gemini. La consigues gratis en aistudio.google.com → Get API key. Se guarda solo en este navegador, en este ordenador. Déjalo vacío para quitarla."},
 "Gemini key saved in this browser.":{"el": "Το κλειδί Gemini αποθηκεύτηκε σε αυτόν τον browser.", "it": "Chiave Gemini salvata in questo browser.", "es": "Clave de Gemini guardada en este navegador."},
 "Gemini key removed from this browser.":{"el": "Το κλειδί Gemini αφαιρέθηκε από αυτόν τον browser.", "it": "Chiave Gemini rimossa da questo browser.", "es": "Clave de Gemini eliminada de este navegador."},
