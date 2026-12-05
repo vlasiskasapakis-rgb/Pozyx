@@ -1511,6 +1511,44 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   });
   function pick(cb) { pickCb = cb; renderer.domElement.style.cursor = cb ? 'crosshair' : ''; }
 
+  // Wheel: fly toward the point under the pointer (not toward the middle of the room), with a minimum
+  // step, so it never slows to a stop; the turning point stays straight ahead, as deep as what is there.
+  const wheelRay = new THREE.Ray(), wheelLocal = new THREE.Ray(), wheelInv = new THREE.Matrix4();
+  function wheelHit(origin, dir) {   // distance to the model along dir (BVH per mesh, built once), or null
+    if (!model) return null;
+    let best = null;
+    wheelRay.set(origin, dir);
+    model.traverse((o) => {
+      if (!o.isMesh || !o.visible || !o.geometry.attributes.position) return;
+      if (!o.geometry.boundsTree) o.geometry.boundsTree = new MeshBVH(o.geometry);
+      wheelLocal.copy(wheelRay).applyMatrix4(wheelInv.copy(o.matrixWorld).invert());
+      const h = o.geometry.boundsTree.raycastFirst(wheelLocal, THREE.DoubleSide);
+      if (!h) return;
+      const d = h.point.applyMatrix4(o.matrixWorld).distanceTo(origin);
+      if (best === null || d < best) best = d;
+    });
+    return best;
+  }
+  controls.enableZoom = false;
+  renderer.domElement.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+    const dir = ray.ray.direction.clone();
+    const toTarget = camera.position.distanceTo(controls.target);
+    const dist = wheelHit(camera.position, dir) ?? toTarget;
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    const amt = Math.max(-1, Math.min(1, px / 120));          // one notch ≈ 1
+    if (amt > 0 && camera.position.length() > camera.far / 3) return;   // far enough out
+    const step = -amt * Math.max(0.08, Math.min(dist * 0.2, 3));
+    camera.position.addScaledVector(dir, step);
+    const fwd = camera.getWorldDirection(new THREE.Vector3());
+    const ahead = wheelHit(camera.position, fwd);
+    controls.target.copy(camera.position).addScaledVector(fwd, Math.max(0.4, ahead ?? toTarget - step));
+    controls.update();
+    needsRender = true;
+  }, { passive: false });
+
   // Alignment that puts model point p1 on the floor below A1 and p2 in the direction of A2
   // (scale is kept). a1, a2 = anchor positions in mm.
   function alignFromPoints(m1, m2, a1, a2, scale) {
@@ -1540,6 +1578,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
 
 
   return {
+    _camera: camera, _controls: controls,   // for testing
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
     setDecor(obj) { decor.clear(); if (obj) decor.add(obj); needsRender = true; },

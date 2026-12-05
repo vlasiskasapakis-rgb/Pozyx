@@ -54,8 +54,8 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-05q"></script>
-<script src="../i18n.js?v=2026-12-05q"></script>
+<script src="../i18n_dict.js?v=2026-12-05r"></script>
+<script src="../i18n.js?v=2026-12-05r"></script>
 </head>
 <body>
 <main>
@@ -127,9 +127,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05q';
+import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-05r';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05q';
+import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-05r';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
