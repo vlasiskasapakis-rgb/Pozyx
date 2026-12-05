@@ -221,8 +221,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05i"></script>
-<script src="i18n.js?v=2026-12-05i"></script>
+<script src="i18n_dict.js?v=2026-12-05j"></script>
+<script src="i18n.js?v=2026-12-05j"></script>
 </head>
 <body>
 <header>
@@ -371,7 +371,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05i';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05j';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -1024,17 +1024,21 @@ async function askGeminiKey() {
 async function geminiModels(key) {
   const out = [lsGet('pozyx.gemini.model'), gemModel, ...(gemList || [])];
   if (!gemList) try {
-    const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`${GEM}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
     if (r.ok) {
+      // text models of the flash family, also with a suffix (…-preview-09-2025): newest first, stable
+      // before preview, flash before flash-lite. Not the image, speech, live or embedding ones.
       const ver = (n) => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+      const odd = (n) => /preview|exp/.test(n);
       gemList = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-        .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n))
-        .sort((a, b) => (a.endsWith('lite') - b.endsWith('lite')) || ver(b) - ver(a));
+        .map(m => m.name.replace(/^models\//, ''))
+        .filter(n => /^gemini-([\d.]+-)?flash/.test(n) && !/image|tts|audio|live|embed|native|computer|thinking|robotics/.test(n))
+        .sort((a, b) => ver(b) - ver(a) || (odd(a) - odd(b)) || (/lite/.test(a) - /lite/.test(b)));
       out.push(...gemList);
     }
   } catch (e) {}
-  out.push('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite');
-  return [...new Set(out.filter(Boolean))].slice(0, 5);
+  out.push('gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite');
+  return [...new Set(out.filter(Boolean))].slice(0, 8);
 }
 // Where the draft went: it is selected on the image, and its text is open for editing on the right
 function showNewText() {
@@ -1054,7 +1058,9 @@ async function geminiAsk(system, parts, { search = false, json = false } = {}) {
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: json ? 0.2 : 0.5, ...(json ? { responseMimeType: 'application/json' } : {}) },
       ...(srch ? { tools: [{ google_search: {} }] } : {}), contents: [{ role: 'user', parts }] }) });
   let last = null;
-  for (const model of await geminiModels(apiKey)) {
+  const models = await geminiModels(apiKey);
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
     for (const srch of search && !gemNoSearch.has(model) ? [true, false] : [false]) {
       let r;
       try { r = await call(model, srch); }
@@ -1064,7 +1070,15 @@ async function geminiAsk(system, parts, { search = false, json = false } = {}) {
       if (srch && r.status !== 404) gemNoSearch.add(model);
       last = { status: r.status, msg: (body.error && body.error.message) || String(r.status), model };
       if (/API key not valid|API_KEY_INVALID/i.test(last.msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
-      if (r.status === 404) break;                  // no such model for this key: the next one
+      // a model Google no longer offers: try the one its message names (if any) next, and forget this one
+      const instead = (last.msg.match(/use (?:models\/)?(gemini-[\w.-]*\w)/) || [])[1];
+      if (instead && !models.slice(i + 1, i + 2).includes(instead)) models.splice(i + 1, 0, instead);
+      if (/no longer available|not found|not supported|deprecated/i.test(last.msg) || r.status === 404) {
+        if (lsGet('pozyx.gemini.model') === model) lsSet('pozyx.gemini.model', '');
+        if (gemModel === model) gemModel = null;
+        if (gemList) gemList = gemList.filter(n => n !== model);
+        break;                                      // no such model for this key: the next one
+      }
     }
   }
   console.warn('Gemini:', last);
