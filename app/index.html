@@ -57,13 +57,6 @@
       <h2>My Digital Twins</h2>
       <div id="list" class="list"><p class="muted">Loading…</p></div>
     </div>
-    <details class="card" id="importCard">
-      <summary><b>Bring in the existing data</b> <span class="muted small">(the AR images, content, looks and 3D model of the first version)</span></summary>
-      <p class="muted small">Copies everything from the older pages (AR editor, AR app and live map without a twin) into a new Digital Twin of yours. The older pages keep working as they are; the copy is independent. Pozyx recordings are not copied.</p>
-      <div class="row"><select id="impInto" aria-label="Copy into" style="width:auto"><option value="">into a new twin named</option></select><input type="text" id="impName" value="Tériade Museum" style="flex:1; min-width:180px"><button id="btnImport">Copy</button></div>
-      <p class="muted small">Copying again into the same twin is safe: it only adds what is missing (e.g. files that failed because the server was busy).</p>
-      <p id="impMsg" class="msg"></p>
-    </details>
   </section>
   <p id="cfgMsg" class="msg err" hidden>No database set in pozyx_db.js.</p>
 </main>
@@ -112,11 +105,6 @@ function ago(ms) {
 async function loadTwins() {
   try {
     const twins = await db.request('twins?select=id,name,created_at&order=created_at.desc');
-    const into = importedInto || $('impInto').value;
-    importedInto = '';
-    $('impInto').innerHTML = '<option value="">into a new twin named</option>' + twins.map(t => `<option value="${esc(t.id)}">into "${esc(t.name)}"</option>`).join('');
-    if (into && twins.some(t => t.id === into)) $('impInto').value = into;
-    $('impName').hidden = !!$('impInto').value;
     if (!twins.length) { $('list').innerHTML = '<p class="muted">No Digital Twins yet: create one above.</p>'; return; }
     // how many images and looks each has (counted in two small requests)
     const ids = twins.map(t => t.id).join(',');
@@ -185,91 +173,6 @@ $('newForm').onsubmit = async (e) => {
   } catch (err) { msg('newMsg', /twins/.test(err.message) ? 'Run supabase/accounts.sql in Supabase first (SQL Editor).' : err.message, 'err'); }
 };
 
-/* ---------- copy the first version's data into a new twin ---------- */
-let importedInto = '';   // after a copy, the list offers that twin for copying again
-async function importLegacy() {
-  const name = $('impName').value.trim() || 'Imported';
-  const say = (t, k) => msg('impMsg', t, k);
-  $('btnImport').disabled = true;
-  try {
-    say('Reading the existing data…');
-    const anon = { anon: true };   // the older tables are open to the pages, not to signed-in users
-    const all = async (table, order) => {
-      const out = [];
-      for (let off = 0; ; off += 1000) {
-        const page = await db.request(`${table}?select=*${order ? '&order=' + order : ''}&limit=1000&offset=${off}`, anon);
-        out.push(...page);
-        if (page.length < 1000) return out;
-      }
-    };
-    const targets = await all('ar_targets', 'created_at_unix_ms.asc');
-    const overlays = await all('ar_overlays');
-    const published = (await db.request('ar_published?select=*&id=eq.current', anon))[0] || null;
-    const looks = await all('looks', 'start_unix_ms.asc');
-    let room = null;
-    try { room = (await db.request('room_model?select=*&id=eq.current', anon))[0] || null; } catch (e) {}
-    let tid = $('impInto').value;
-    if (!tid) {
-      const [twin] = await db.request('twins?select=id', { method: 'POST', body: [{ name }], prefer: 'return=representation' });
-      tid = twin.id;
-    }
-    // files: copied under twins/<twin>/ with the same names
-    const files = new Set();
-    targets.forEach(t => files.add(t.image_path));
-    overlays.forEach(o => o.asset_path && files.add(o.asset_path));
-    if (published) files.add(published.mind_path);
-    if (room) { if (room.model_path) files.add(room.model_path); Object.values(room.model_files || {}).flat().forEach(p => p && files.add(p)); }
-    const list = [...files].filter(Boolean);
-    let done = 0, failed = 0, skipped = 0;
-    const queue = [...list];
-    const worker = async () => {
-      while (queue.length) {
-        const p = queue.shift();
-        try {
-          // already copied (an earlier copy into this twin)? A small ranged request tells without downloading it
-          const have = await db.fetchPatiently(db.fileUrl(`twins/${tid}/${p}`) + '?t=' + Date.now(), { headers: { Range: 'bytes=0-0' } });
-          if (have.ok) { skipped++; }
-          else {
-            const res = await db.fetchPatiently(db.fileUrl(p));   // public address of the older file
-            if (!res.ok) throw new Error(res.status);
-            const blob = await res.blob();
-            await db.uploadFile(`twins/${tid}/${p}`, blob, blob.type || 'application/octet-stream');
-          }
-        } catch (e) { failed++; }
-        done++;
-        say(`Copying files… ${done} of ${list.length}${skipped ? ` (${skipped} already there)` : ''}${failed ? ` (${failed} failed)` : ''}`);
-      }
-    };
-    await Promise.all([worker(), worker()]);   // two at a time: gentle on the file server
-    say('Copying the database rows…');
-    const put = async (table, rows, conflict) => {
-      for (let i = 0; i < rows.length; i += 500) {
-        await db.request(`${table}?on_conflict=${conflict}`, { method: 'POST', body: rows.slice(i, i + 500), prefer: 'resolution=merge-duplicates,return=minimal' });
-      }
-    };
-    const strip = (r, ...drop) => { const o = { ...r }; for (const k of drop) delete o[k]; return o; };
-    // ids are kept: the same ids in a different table cannot clash with the older ones
-    await put('tw_targets', targets.map(t => ({ ...t, twin_id: tid })), 'id');
-    await put('tw_overlays', overlays.map(o => ({ ...o, twin_id: tid })), 'id');
-    if (published) await put('tw_published', [{ ...published, twin_id: tid }], 'twin_id');
-    // looks: generated columns are left for the database to fill in; looks without a session form one visit per day
-    const lk = looks.map(l => {
-      const o = strip(l, 'duration_ms', 'start_time', 'uploaded_at');
-      if (!o.session_id) { const d = new Date(+o.start_unix_ms); o.session_id = 'day-' + d.toISOString().slice(0, 10); o.session_name = 'Looks of ' + d.toLocaleDateString(); }
-      return { ...o, twin_id: tid };
-    });
-    await put('tw_looks', lk, 'id');
-    if (room && room.model_path) await put('tw_room', [{ ...room, twin_id: tid }], 'twin_id');
-    importedInto = tid;
-    say(`Done: ${targets.length} images, ${overlays.length} items, ${looks.length} looks${room && room.model_path ? ', the 3D model' : ''}${failed ? `. ${failed} files could not be copied: click Copy again later to add them` : ''}.`, failed ? 'err' : 'ok');
-    loadTwins();
-  } catch (e) {
-    say(`Could not copy: ${e.message}`, 'err');
-  }
-  $('btnImport').disabled = false;
-}
-$('btnImport').onclick = importLegacy;
-$('impInto').onchange = () => { $('impName').hidden = !!$('impInto').value; };
 
 (async () => {
   if (!db.configured()) { $('cfgMsg').hidden = false; return; }
