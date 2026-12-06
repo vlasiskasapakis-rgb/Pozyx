@@ -425,7 +425,10 @@ It uses the AR looks (and, for one session, its Pozyx recording):
 - **Figures:** visit length, paintings looked at (of all published), number of
   looks, time spent looking, quick glances (under 2 s), engaged looks (10 s or
   more), typical and closest distance, share of AI assisted content, and the
-  metres walked when the session has a Pozyx recording.
+  metres walked: in a twin's *Visitor behaviour* an estimate for the visit chosen, worked out like
+  its route in the 3D space (in front of each picture looked at, where the camera put the phone, and
+  around walls and cases from one to the next; the 3D model is loaded for it); in the live map, from
+  the session's Pozyx recording.
 - **What stood out:** longest look, most time, paintings the visitor came back
   to, the usual time between looks, from which side they looked, and how often
   they stepped closer during a look.

@@ -51,8 +51,8 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-06a"></script>
-<script src="../i18n.js?v=2026-12-06a"></script>
+<script src="../i18n_dict.js?v=2026-12-06b"></script>
+<script src="../i18n.js?v=2026-12-06b"></script>
 </head>
 <body>
 <main>
@@ -169,7 +169,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-06a';
+const V = '2026-12-06b';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -341,13 +341,26 @@ async function runAnalysis() {
     let totalPaintings = null;
     try { totalPaintings = (await db.request('ar_published?select=target_ids'))[0]?.target_ids?.length ?? null; } catch (e) {}
     if (run !== anRun) return;
-    anResult = anMod.analyzeLooks(rows, { totalPaintings });
+    const one = vid !== '*';
+    anResult = anMod.analyzeLooks(rows, { totalPaintings, walkedLabel: 'Walked (estimate)', walkedNote: one ? 'working it out…' : '' });
     if (anResult.empty) {
       $('anBody').innerHTML = (await allLooks()).length ? '<div class="empty">No looks with these filters (time, category, language).</div>'
         : `<div class="empty">No looks yet. Share the visitor app (tab "Visitor app") and they appear here.</div>`;
       return;
     }
     anMod.renderAnalysis($('anBody'), anResult);
+    if (one) {   // filled in when worked out (the 3D model may need loading)
+      const shown = anResult;
+      estimateWalk(rows).then((w) => {
+        if (run !== anRun || anResult !== shown) return;
+        Object.assign(anResult, { walked: w.walked, walkedNote: w.note });
+        anMod.renderAnalysis($('anBody'), anResult);
+      }).catch((e) => {
+        if (run !== anRun || anResult !== shown) return;
+        Object.assign(anResult, { walkedNote: `could not work it out: ${e.message}` });
+        anMod.renderAnalysis($('anBody'), anResult);
+      });
+    }
     // the overview with charts: for all the visits shown
     if (vid === '*' && rows.length) {
       dashMod = dashMod || await import('./dashboard.js?v=' + V);
@@ -625,20 +638,38 @@ function routeStopsFrom(rows) {
   return stops.filter(x => x.seconds >= 1);
 }
 const hms = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// the stops as the 3D view takes them: where the camera put the phone at each look, and for how long
+function routeItems(stops) {
+  for (const x of stops) {
+    const tw = x.dists.reduce((t, d) => t + d.w, 0), wa = x.dists.filter(d => d.h != null), aw = wa.reduce((t, d) => t + d.w, 0);
+    x.dist = tw ? { avg: x.dists.reduce((t, d) => t + d.avg * d.w, 0) / tw, min: Math.min(...x.dists.map(d => d.min)), max: Math.max(...x.dists.map(d => d.max)),
+      h: aw ? wa.reduce((t, d) => t + d.h * d.w, 0) / aw : null, v: aw ? wa.reduce((t, d) => t + (d.v || 0) * d.w, 0) / aw : null } : null;
+  }
+  return stops.map(x => ({ name: x.name, seconds: x.seconds, dist: x.dist ? x.dist.avg : null, distRange: x.dist ? [x.dist.min, x.dist.max] : null,
+    looks: x.dists.filter(d => d.h != null).map(d => ({ dist: d.avg, h: d.h, v: d.v, path: d.path })),
+    angleH: x.dist ? x.dist.h : null, angleV: x.dist ? x.dist.v : null, label: hms(x.start) }));
+}
+// How far a visitor walked, estimated like the route in the 3D space: in front of each picture looked
+// at (where the camera put the phone), and from one to the next around walls and cases. The 3D model
+// is loaded for it if the 3D space has not been opened yet.
+async function estimateWalk(rows) {
+  const stops = routeStopsFrom(rows);
+  if (stops.length < 2) return { walked: stops.length ? 0 : null, note: stops.length ? 'one picture looked at' : 'no looks of a second or more' };
+  if (!spaceOpened) await openSpace();
+  await (roomLoading || Promise.resolve());
+  if (!room || !room.hasModel) return { walked: null, note: 'needs a 3D model of the space (tab "3D space")' };
+  const res = await room.showRoute(routeItems(stops), null, { dryRun: true });
+  if (!res || res.stops < 2) return { walked: null, note: 'the pictures looked at were not found in the 3D model' };
+  const miss = new Set(res.missing).size;
+  return { walked: res.total, note: miss ? `from the pictures looked at; ${miss} not in the 3D model` : 'from the pictures looked at, around walls and cases' };
+}
 async function showRoute() {
   if (!room || !room.hasModel) { $('routeInfo').textContent = 'Upload a 3D model first: the route is drawn in it.'; return; }
   const vid = $('routeVisit').value;
   if (!visits.length) { $('routeInfo').textContent = 'No visits yet.'; return; }
   const stops = routeStopsFrom(await looksOf(vid));
   if (!stops.length) { $('routeInfo').textContent = 'No looks in this visit (looks under a second are left out).'; $('routeList').innerHTML = ''; return; }
-  for (const x of stops) {
-    const tw = x.dists.reduce((t, d) => t + d.w, 0), wa = x.dists.filter(d => d.h != null), aw = wa.reduce((t, d) => t + d.w, 0);
-    x.dist = tw ? { avg: x.dists.reduce((t, d) => t + d.avg * d.w, 0) / tw, min: Math.min(...x.dists.map(d => d.min)), max: Math.max(...x.dists.map(d => d.max)),
-      h: aw ? wa.reduce((t, d) => t + d.h * d.w, 0) / aw : null, v: aw ? wa.reduce((t, d) => t + (d.v || 0) * d.w, 0) / aw : null } : null;
-  }
-  const items = stops.map(x => ({ name: x.name, seconds: x.seconds, dist: x.dist ? x.dist.avg : null, distRange: x.dist ? [x.dist.min, x.dist.max] : null,
-    looks: x.dists.filter(d => d.h != null).map(d => ({ dist: d.avg, h: d.h, v: d.v, path: d.path })),
-    angleH: x.dist ? x.dist.h : null, angleV: x.dist ? x.dist.v : null, label: hms(x.start) }));
+  const items = routeItems(stops);
   const res = await room.showRoute(items, (m) => { $('routeInfo').textContent = m; });
   if (!res) return;
   room.setLookPhones($('routePhones').checked);

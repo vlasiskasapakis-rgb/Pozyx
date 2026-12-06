@@ -1,6 +1,16 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Walked (estimate)":{"el": "Περπάτησε (εκτίμηση)", "it": "Percorso a piedi (stima)", "es": "Caminó (estimación)"},
+"working it out…":{"el": "υπολογίζεται…", "it": "in calcolo…", "es": "calculando…"},
+"one picture looked at":{"el": "κοίταξε μία μόνο εικόνα", "it": "ha guardato una sola immagine", "es": "miró una sola imagen"},
+"no looks of a second or more":{"el": "καμία ματιά διάρκειας ενός δευτερολέπτου ή περισσότερο", "it": "nessuno sguardo di un secondo o più", "es": "ninguna mirada de un segundo o más"},
+"needs a 3D model of the space (tab \"3D space\")":{"el": "χρειάζεται 3D μοντέλο του χώρου (καρτέλα «Χώρος 3D»)", "it": "serve un modello 3D dello spazio (scheda «Spazio 3D»)", "es": "necesita un modelo 3D del espacio (pestaña «Espacio 3D»)"},
+"the pictures looked at were not found in the 3D model":{"el": "οι εικόνες που κοίταξε δεν βρέθηκαν στο 3D μοντέλο", "it": "le immagini guardate non sono state trovate nel modello 3D", "es": "las imágenes miradas no se encontraron en el modelo 3D"},
+"from the pictures looked at; {} not in the 3D model":{"el": "από τις εικόνες που κοίταξε· {1} δεν υπάρχουν στο 3D μοντέλο", "it": "dalle immagini guardate; {1} non sono nel modello 3D", "es": "a partir de las imágenes miradas; {1} no están en el modelo 3D"},
+"from the pictures looked at, around walls and cases":{"el": "από τις εικόνες που κοίταξε, γύρω από τοίχους και προθήκες", "it": "dalle immagini guardate, aggirando pareti e vetrine", "es": "a partir de las imágenes miradas, rodeando paredes y vitrinas"},
+"could not work it out: {}":{"el": "δεν ήταν δυνατός ο υπολογισμός: {1}", "it": "impossibile calcolarlo: {1}", "es": "no se pudo calcular: {1}"},
+"≈ {} m":{"el": "≈ {1} m", "it": "≈ {1} m", "es": "≈ {1} m"},
 "📷 Photo":{"el": "📷 Φωτογραφία", "it": "📷 Foto", "es": "📷 Foto"},
 "Take a photo of a picture with the phone's camera, then straighten it":{"el": "Φωτογραφίστε έναν πίνακα με την κάμερα του κινητού και μετά ισιώστε τον", "it": "Fotografa un quadro con la fotocamera del telefono, poi raddrizzalo", "es": "Fotografía un cuadro con la cámara del móvil y luego enderézalo"},
 "📷 Straighten the photo":{"el": "📷 Ίσιωμα της φωτογραφίας", "it": "📷 Raddrizza la foto", "es": "📷 Enderezar la foto"},

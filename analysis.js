@@ -72,7 +72,7 @@ export function analyzeLooks(rows, opts = {}) {
     straight: angled.filter(l => Math.abs(l.h) < STRAIGHT_DEG).length, angled: angled.length,
     withPath: withPath.length, closer,
     paintings, looks,
-    walked: opts.walked ?? null, totalPaintings: opts.totalPaintings ?? null,
+    walked: opts.walked ?? null, walkedLabel: opts.walkedLabel || '', walkedNote: opts.walkedNote || '', totalPaintings: opts.totalPaintings ?? null,
   };
 }
 
@@ -117,7 +117,9 @@ function tiles(a) {
     t('Engaged looks', a.engaged, `${ENGAGED_S} s or longer`) +
     t('Typical distance', fmtM(a.medianDist), a.measured ? `closest ${fmtM(a.closest)} · ${a.measured} measured` : 'no distances saved') +
     t('AI assisted', `${pct(a.aiSecs, a.total)}%`, 'of the looking time') +
-    (a.single ? t('Walked (Pozyx)', a.walked != null ? fmtM(a.walked) : '–', a.walked != null ? 'from the recording' : 'no recording') : '') +
+    (a.single ? (a.walkedLabel   // an estimate from the pictures looked at (twins), or the Pozyx recording (live map)
+      ? t(a.walkedLabel, a.walked != null ? `≈ ${Math.round(a.walked)} m` : '–', a.walkedNote)
+      : t('Walked (Pozyx)', a.walked != null ? fmtM(a.walked) : '–', a.walked != null ? 'from the recording' : 'no recording')) : '') +
     `</div>`;
 }
 

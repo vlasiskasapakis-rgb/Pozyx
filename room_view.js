@@ -1138,8 +1138,9 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     return { spot: p, poster: c, face: best.d.clone(), flat };
   }
   // list: [{name, seconds, label}] in visiting order. Returns what was found.
-  async function showRoute(list, progress) {
-    clearRoute();
+  // opts.dryRun: only work the walk out (its length), nothing is drawn and a route shown stays
+  async function showRoute(list, progress, opts = {}) {
+    if (!opts.dryRun) clearRoute();
     if (!model) return null;
     if (!navGrid) await buildNav(p => progress && progress(`Reading the floor of the model… ${p}%`));
     const stops = [], missing = [];
@@ -1204,6 +1205,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       z.ptIndex = pts.length - 1;
     }
     if (stops.length) stops[0].ptIndex = 0;
+    if (opts.dryRun) return { stops: stops.length, missing, total: legs.reduce((t, l) => t + l.len, 0) };
     routeStops = stops; routePts = pts;
     routeLen = legs.reduce((t, l) => t + l.len, 0);
     drawRoute();
