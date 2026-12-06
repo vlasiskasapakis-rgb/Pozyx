@@ -179,6 +179,19 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
   and the Looks list are coloured by mode (orange Generic, purple AI assisted). Replays in the live map show looks as bars under the
    timeline and in a "Looks" list.
 
+### Markers from a phone photo (📷 Photo)
+
+No photographer needed: in the AR editor on a phone, **📷 Photo** (next to *+ Add images*) opens the
+back camera. After the shot, drag the 4 dots onto the picture's corners (just inside the frame; a
+magnifier shows the corner being dragged), give it a name and press **Use this photo**. The editor
+cuts the picture out and straightens it into a rectangle, as if photographed from the front, with
+its true width:height worked out from the perspective (the phone's usual lens is assumed when the
+photo alone can't tell). It is saved like an uploaded image (at most 1280 px) and its marker quality
+is checked at once, so a poor shot can be taken again on the spot. **⟳ Turn** turns the photo, and
+**Whole photo** keeps all of it. Sizes are not entered here: they come later from *Map the images*.
+Tips: avoid reflections (step a little to the side of lamps and glass), fill the screen with the
+picture, and keep it sharp.
+
 ### Text suggestions with Google Gemini (optional)
 
 **✨ Suggest text** (next to *Add:*) asks for a few notes (title, artist, year, facts; optional) and sends

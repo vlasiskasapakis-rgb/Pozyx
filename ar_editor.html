@@ -197,6 +197,23 @@
   button.icon { padding: 5px 9px; font-size: 15px; line-height: 1; }
   .imghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .imghead h2 { margin: 0; }
+  .imghead { flex-wrap: wrap; }
+  .imgbtns { display: flex; gap: 6px; margin-left: auto; }
+  .imgbtns button { white-space: nowrap; }
+  #shotDialog { border: 1px solid var(--border); border-radius: 14px; padding: 0; background: var(--panel); color: var(--text); width: min(900px, 96vw); height: 92vh; max-height: 92vh; }
+  #shotDialog[open] { display: flex; flex-direction: column; }
+  #shotDialog::backdrop { background: rgba(0, 0, 0, .5); }
+  #shotDialog .head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  #shotDialog .head h2 { margin: 0; flex: 1; color: var(--text); font-size: 16px; }
+  #shotDialog .body { padding: 8px 14px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+  #shotDialog .hint { margin: 0; }
+  .shotwrap { flex: 1; min-height: 0; background: #222; border-radius: 8px; overflow: hidden; }
+  #shotCanvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  .shotname { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .shotname input { flex: 1; font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  .shotbtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .shotbtns .primary { min-width: 140px; }
+  @media (max-width: 700px) { #shotDialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; } }
   /* the content being edited: one line */
   .ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: color-mix(in srgb, var(--select) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--select) 30%, var(--border)); }
   .ctx select, .copyrow select { font: inherit; font-weight: 600; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); max-width: 100%; }
@@ -221,8 +238,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-05r"></script>
-<script src="i18n.js?v=2026-12-05r"></script>
+<script src="i18n_dict.js?v=2026-12-06a"></script>
+<script src="i18n.js?v=2026-12-06a"></script>
 </head>
 <body>
 <header>
@@ -248,7 +265,7 @@
 
 <main>
   <aside class="card images">
-    <div class="imghead"><h2>Images</h2><button id="btnUpload" class="primary small">+ Add images</button></div>
+    <div class="imghead"><h2>Images</h2><span class="imgbtns"><button id="btnPhoto" class="small" title="Take a photo of a picture with the phone's camera, then straighten it">📷 Photo</button><button id="btnUpload" class="primary small">+ Add images</button></span></div>
     <div id="targetList" class="tlist"></div>
     <p class="hint">Or drop posters here.</p>
     <button id="btnFillAll" class="ai fillall" title="Gemini writes the missing texts of every image, for the visitor categories and languages you choose">✨ Texts for all images…</button>
@@ -359,8 +376,18 @@
     <div class="fillbtns"><button id="fillStop" hidden>Stop</button><button id="fillStart" class="primary">Start</button></div>
   </div>
 </dialog>
+<dialog id="shotDialog">
+  <div class="head"><h2>📷 Straighten the photo</h2><button id="shotClose">Cancel</button></div>
+  <div class="body">
+    <p class="hint">Drag the 4 dots onto the corners of the picture, just inside its frame. It is straightened into an exact rectangle, as if photographed from the front.</p>
+    <div class="shotwrap"><canvas id="shotCanvas"></canvas></div>
+    <label class="shotname">Name <input id="shotName" autocomplete="off"></label>
+    <div class="shotbtns"><button id="shotTurn" title="Turn the photo a quarter turn">⟳ Turn</button><button id="shotWhole">Whole photo</button><button id="shotRetake">Retake</button><button id="shotUse" class="primary">Use this photo</button></div>
+  </div>
+</dialog>
 <div id="dropHint" hidden>Drop to add</div>
 <input type="file" id="fileTargets" accept="image/*" multiple hidden>
+<input type="file" id="fileShot" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
 <input type="file" id="fileModel" accept=".glb,.gltf" hidden>
 <input type="file" id="fileAudio" accept="audio/*" hidden>
@@ -371,7 +398,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-05r';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-06a';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -596,15 +623,7 @@ async function addImages(files) {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       c.getContext('2d').drawImage(img, 0, 0, w, h);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
-      const id = 't_' + newId();
-      const path = `targets/${id}.jpg`;
-      await db.uploadFile(path, blob, 'image/jpeg');
-      const row = { id, name: f.name.replace(/\.[^.]+$/, ''), image_path: path, width_px: w, height_px: h, created_at_unix_ms: Date.now() };
-      await db.upsert('ar_targets', [row], 'id');
-      targets.push(row);
-      overlaysBy.set(id, []);
-      last = id;
+      last = await saveTarget(c, f.name.replace(/\.[^.]+$/, ''));
     } catch (e) {
       setStatus(`Could not upload ${f.name}: ${e.message}`, true);
       return;
@@ -614,6 +633,179 @@ async function addImages(files) {
   renderPublishState();
   checkMissingQuality();
   setStatus(`Uploaded ${files.length} image${files.length === 1 ? '' : 's'}. Click "Publish to phone" when your images are ready.`);
+}
+
+// a new image (a canvas) saved as a marker
+async function saveTarget(c, name) {
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+  const id = 't_' + newId();
+  const path = `targets/${id}.jpg`;
+  await db.uploadFile(path, blob, 'image/jpeg');
+  const row = { id, name, image_path: path, width_px: c.width, height_px: c.height, created_at_unix_ms: Date.now() };
+  await db.upsert('ar_targets', [row], 'id');
+  targets.push(row);
+  overlaysBy.set(id, []);
+  return id;
+}
+
+/* ---------- 📷 photo of a picture, straightened ---------- */
+// The curator photographs a picture with the phone (a little from the side, with wall and frame around
+// it); 4 corners are dragged onto the picture's corners and it is straightened into a rectangle.
+// Its width:height comes from the perspective (the corners as a rectangle seen by a camera whose middle
+// is the photo's middle), so a picture photographed at an angle keeps its true proportions.
+let shot = null;   // { src: canvas, pts: [[x,y] TL, TR, BR, BL] in its pixels, drag, view }
+const SHOT_MAX = 2400, SHOT_OUT = 1280;
+async function openShot(file) {
+  const url = URL.createObjectURL(file);
+  let img;
+  try { img = await loadImg(url); } catch (e) { setStatus(`Could not read the photo: ${e.message}`, true); return; } finally { URL.revokeObjectURL(url); }
+  const k = Math.min(1, SHOT_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  const src = document.createElement('canvas');
+  src.width = Math.round(img.naturalWidth * k); src.height = Math.round(img.naturalHeight * k);
+  src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+  shot = { src, pts: insetPts(src, 0.12), drag: null };
+  const n = targets.length + 1;
+  $('shotName').value = `${tr('Photo')} ${n}`;
+  $('shotDialog').showModal();
+  requestAnimationFrame(drawShot);
+}
+function insetPts(c, f) { const W = c.width, H = c.height; return [[W * f, H * f], [W * (1 - f), H * f], [W * (1 - f), H * (1 - f)], [W * f, H * (1 - f)]]; }
+function shotView() {
+  const cv = $('shotCanvas'), dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = cv.clientWidth, ch = cv.clientHeight;
+  if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+  const s = Math.min(cw / shot.src.width, ch / shot.src.height);
+  return { dpr, s, ox: (cw - shot.src.width * s) / 2, oy: (ch - shot.src.height * s) / 2, cw, ch };
+}
+function drawShot() {
+  if (!shot || !$('shotDialog').open) return;
+  const cv = $('shotCanvas'), g = cv.getContext('2d'), v = shot.view = shotView(), { src, pts } = shot;
+  const P = ([x, y]) => [v.ox + x * v.s, v.oy + y * v.s];
+  g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  g.clearRect(0, 0, v.cw, v.ch);
+  g.drawImage(src, v.ox, v.oy, src.width * v.s, src.height * v.s);
+  // darken what is cut away
+  g.beginPath(); g.rect(0, 0, v.cw, v.ch);
+  pts.map(P).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+  g.fillStyle = 'rgba(0,0,0,.5)'; g.fill('evenodd');
+  g.beginPath(); pts.map(P).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+  g.lineWidth = 2; g.strokeStyle = '#ffd23f'; g.stroke();
+  pts.map(P).forEach(([x, y], i) => {
+    g.beginPath(); g.arc(x, y, shot.drag === i ? 9 : 12, 0, Math.PI * 2);
+    g.fillStyle = shot.drag === i ? 'rgba(255,210,63,.35)' : 'rgba(255,210,63,.85)'; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#000'; g.stroke();
+  });
+  // magnifier while a corner is dragged, in the corner of the view away from the finger
+  if (shot.drag !== null) {
+    const [px, py] = pts[shot.drag], [sx] = P(pts[shot.drag]);
+    const R = Math.min(70, v.cw / 5), zoom = 3, cx = sx < v.cw / 2 ? v.cw - R - 10 : R + 10, cy = R + 10;
+    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#222'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+    const z = v.s * zoom;
+    g.drawImage(src, cx - px * z, cy - py * z, src.width * z, src.height * z);
+    g.restore();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+    g.beginPath(); g.moveTo(cx - 12, cy); g.lineTo(cx + 12, cy); g.moveTo(cx, cy - 12); g.lineTo(cx, cy + 12); g.lineWidth = 1.5; g.strokeStyle = '#ff3b30'; g.stroke();
+  }
+}
+function shotPoint(e) { const r = $('shotCanvas').getBoundingClientRect(), v = shot.view; return [(e.clientX - r.left - v.ox) / v.s, (e.clientY - r.top - v.oy) / v.s]; }
+$('shotCanvas').addEventListener('pointerdown', (e) => {
+  if (!shot || !shot.view) return;
+  const [x, y] = shotPoint(e), reach = (e.pointerType === 'touch' ? 44 : 24) / shot.view.s;
+  let best = -1, bd = Infinity;
+  shot.pts.forEach(([px, py], i) => { const d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = i; } });
+  if (bd > reach) return;
+  shot.drag = best;
+  shot.grab = [shot.pts[best][0] - x, shot.pts[best][1] - y];   // keeps the dot where it was grabbed, not under the finger
+  $('shotCanvas').setPointerCapture(e.pointerId);
+  drawShot();
+});
+$('shotCanvas').addEventListener('pointermove', (e) => {
+  if (!shot || shot.drag === null) return;
+  const [x, y] = shotPoint(e);
+  shot.pts[shot.drag] = [Math.max(0, Math.min(shot.src.width, x + shot.grab[0])), Math.max(0, Math.min(shot.src.height, y + shot.grab[1]))];
+  drawShot();
+});
+const shotUp = () => { if (shot && shot.drag !== null) { shot.drag = null; drawShot(); } };
+$('shotCanvas').addEventListener('pointerup', shotUp);
+$('shotCanvas').addEventListener('pointercancel', shotUp);
+new ResizeObserver(() => drawShot()).observe($('shotCanvas'));
+$('shotTurn').onclick = () => {   // a quarter turn clockwise; the corners turn with it (and stay TL, TR, BR, BL)
+  const a = shot.src, b = document.createElement('canvas');
+  b.width = a.height; b.height = a.width;
+  const g = b.getContext('2d'); g.translate(b.width, 0); g.rotate(Math.PI / 2); g.drawImage(a, 0, 0);
+  const t = shot.pts.map(([x, y]) => [a.height - y, x]);
+  shot.src = b; shot.pts = [t[3], t[0], t[1], t[2]];
+  drawShot();
+};
+$('shotWhole').onclick = () => { shot.pts = insetPts(shot.src, 0); drawShot(); };
+$('shotClose').onclick = () => { $('shotDialog').close(); shot = null; };
+$('shotRetake').onclick = () => { $('shotDialog').close(); shot = null; $('fileShot').click(); };
+$('shotUse').onclick = async () => {
+  const name = $('shotName').value.trim() || `${tr('Photo')} ${targets.length + 1}`;
+  let out;
+  try { out = straighten(shot.src, shot.pts); } catch (e) { setStatus(e.message, true); return; }
+  $('shotDialog').close(); shot = null;
+  setStatus(`Uploading ${name}…`);
+  try {
+    const id = await saveTarget(out, name);
+    selectTarget(id);
+    renderPublishState();
+    checkMissingQuality();
+    setStatus(`Saved "${name}". Take the next one with 📷 Photo; click "Publish to phone" when your images are ready.`);
+  } catch (e) { setStatus(`Could not upload ${name}: ${e.message}`, true); }
+};
+// width:height of the rectangle whose photo is the quadrilateral TL, TR, BR, BL (Zhang & He, whiteboard
+// scanning), the camera's middle taken as the photo's middle
+function trueAspect(pts, W, H) {
+  const [tl, tr, br, bl] = pts, len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const plain = (len(tl, tr) + len(bl, br)) / (len(tl, bl) + len(tr, br));
+  const m1 = [...tl, 1], m2 = [...tr, 1], m3 = [...bl, 1], m4 = [...br, 1];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const c14 = cross(m1, m4);
+  const k2 = dot(c14, m3) / dot(cross(m2, m4), m3), k3 = dot(c14, m2) / dot(cross(m3, m4), m2);
+  const n2 = m2.map((v, i) => k2 * v - m1[i]), n3 = m3.map((v, i) => k3 * v - m1[i]);
+  const u0 = W / 2, v0 = H / 2, L = Math.max(W, H);
+  // the camera's focal length: from the photo when both pairs of sides converge, else a phone's main
+  // camera (about 26 mm equivalent: 0.75× the photo's long side)
+  let f2 = -((n2[0] * n3[0] - (n2[0] * n3[2] + n2[2] * n3[0]) * u0 + n2[2] * n3[2] * u0 * u0) +
+             (n2[1] * n3[1] - (n2[1] * n3[2] + n2[2] * n3[1]) * v0 + n2[2] * n3[2] * v0 * v0)) / (n2[2] * n3[2]);
+  if (!(f2 > (0.4 * L) ** 2 && f2 < (3 * L) ** 2)) f2 = (0.75 * L) ** 2;
+  const q = (n) => ((n[0] - u0 * n[2]) ** 2 + (n[1] - v0 * n[2]) ** 2) / f2 + n[2] * n[2];
+  const r = Math.sqrt(q(n2) / q(n3));
+  return isFinite(r) && r > 0.05 && r < 20 ? r : plain;
+}
+function straighten(src, pts) {
+  const area = Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % 4]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  if (area < 400) throw new Error(tr('Drag the dots onto the corners of the picture first.'));
+  const asp = trueAspect(pts, src.width, src.height);
+  const longSide = Math.min(SHOT_OUT, Math.max(...pts.map((p, i) => Math.hypot(p[0] - pts[(i + 1) % 4][0], p[1] - pts[(i + 1) % 4][1]))));
+  const w = Math.max(16, Math.round(asp >= 1 ? longSide : longSide * asp)), h = Math.max(16, Math.round(asp >= 1 ? longSide / asp : longSide));
+  // unit square → quadrilateral (Heckbert)
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = pts;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const G = den ? (dx3 * dy2 - dx2 * dy3) / den : 0, Hh = den ? (dx1 * dy3 - dx3 * dy1) / den : 0;
+  const a = x1 - x0 + G * x1, b = x3 - x0 + Hh * x3, c = x0, d = y1 - y0 + G * y1, e = y3 - y0 + Hh * y3, f = y0;
+  const S = src.getContext('2d').getImageData(0, 0, src.width, src.height), sd = S.data, SW = src.width, SH = src.height;
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const O = out.getContext('2d').createImageData(w, h), od = O.data;
+  for (let j = 0; j < h; j++) {
+    const v = (j + 0.5) / h;
+    for (let i = 0; i < w; i++) {
+      const u = (i + 0.5) / w, z = G * u + Hh * v + 1;
+      let x = (a * u + b * v + c) / z - 0.5, y = (d * u + e * v + f) / z - 0.5;
+      x = Math.max(0, Math.min(SW - 1.001, x)); y = Math.max(0, Math.min(SH - 1.001, y));
+      const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, p = (yi * SW + xi) * 4, q = p + SW * 4, o = (j * w + i) * 4;
+      for (let k = 0; k < 3; k++) {
+        od[o + k] = (sd[p + k] * (1 - fx) + sd[p + 4 + k] * fx) * (1 - fy) + (sd[q + k] * (1 - fx) + sd[q + 4 + k] * fx) * fy;
+      }
+      od[o + 3] = 255;
+    }
+  }
+  out.getContext('2d').putImageData(O, 0, 0);
+  return out;
 }
 
 let renameTimer = null;
@@ -1658,6 +1850,8 @@ renderer.setAnimationLoop(() => {
 
 /* ---------- wiring ---------- */
 $('btnUpload').onclick = () => $('fileTargets').click();
+$('btnPhoto').onclick = () => $('fileShot').click();
+$('fileShot').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openShot(f); };
 $('btnUndo').onclick = undo;
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea, select, [contenteditable]')) { e.preventDefault(); undo(); }

@@ -1,6 +1,19 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"📷 Photo":{"el": "📷 Φωτογραφία", "it": "📷 Foto", "es": "📷 Foto"},
+"Take a photo of a picture with the phone's camera, then straighten it":{"el": "Φωτογραφίστε έναν πίνακα με την κάμερα του κινητού και μετά ισιώστε τον", "it": "Fotografa un quadro con la fotocamera del telefono, poi raddrizzalo", "es": "Fotografía un cuadro con la cámara del móvil y luego enderézalo"},
+"📷 Straighten the photo":{"el": "📷 Ίσιωμα της φωτογραφίας", "it": "📷 Raddrizza la foto", "es": "📷 Enderezar la foto"},
+"Drag the 4 dots onto the corners of the picture, just inside its frame. It is straightened into an exact rectangle, as if photographed from the front.":{"el": "Σύρετε τις 4 κουκκίδες στις γωνίες του πίνακα, λίγο μέσα από την κορνίζα. Ισιώνεται σε ακριβές ορθογώνιο, σαν να φωτογραφήθηκε από μπροστά.", "it": "Trascina i 4 punti sugli angoli del quadro, appena dentro la cornice. Viene raddrizzato in un rettangolo esatto, come se fosse fotografato di fronte.", "es": "Arrastra los 4 puntos a las esquinas del cuadro, justo dentro del marco. Se endereza en un rectángulo exacto, como si se hubiera fotografiado de frente."},
+"Turn the photo a quarter turn":{"el": "Γυρίστε τη φωτογραφία κατά ένα τέταρτο", "it": "Ruota la foto di un quarto di giro", "es": "Gira la foto un cuarto de vuelta"},
+"⟳ Turn":{"el": "⟳ Γύρισμα", "it": "⟳ Ruota", "es": "⟳ Girar"},
+"Whole photo":{"el": "Όλη η φωτογραφία", "it": "Tutta la foto", "es": "Toda la foto"},
+"Retake":{"el": "Ξανά λήψη", "it": "Rifai", "es": "Repetir"},
+"Use this photo":{"el": "Χρήση αυτής της φωτογραφίας", "it": "Usa questa foto", "es": "Usar esta foto"},
+"Photo":{"el": "Φωτογραφία", "it": "Foto", "es": "Foto"},
+"Drag the dots onto the corners of the picture first.":{"el": "Σύρετε πρώτα τις κουκκίδες στις γωνίες του πίνακα.", "it": "Trascina prima i punti sugli angoli del quadro.", "es": "Arrastra primero los puntos a las esquinas del cuadro."},
+"Could not read the photo: {}":{"el": "Δεν ήταν δυνατή η ανάγνωση της φωτογραφίας: {1}", "it": "Impossibile leggere la foto: {1}", "es": "No se pudo leer la foto: {1}"},
+"Saved \"{}\". Take the next one with 📷 Photo; click \"Publish to phone\" when your images are ready.":{"el": "Αποθηκεύτηκε το «{1}». Τραβήξτε το επόμενο με 📷 Φωτογραφία· πατήστε «Δημοσίευση στο κινητό» όταν οι εικόνες είναι έτοιμες.", "it": "Salvato «{1}». Scatta il prossimo con 📷 Foto; fai clic su «Pubblica sul telefono» quando le immagini sono pronte.", "es": "Guardado «{1}». Toma el siguiente con 📷 Foto; haz clic en «Publicar en el móvil» cuando las imágenes estén listas."},
 "Walls":{"el": "Τοίχοι", "it": "Pareti", "es": "Paredes"},
 "drawn from where the pictures hang (and the room corners, when marked)":{"el": "σχεδιασμένοι από το πού κρέμονται οι πίνακες (και τις γωνίες του δωματίου, αν έχουν μαρκαριστεί)", "it": "disegnate da dove sono appesi i quadri (e dagli angoli della stanza, se segnati)", "es": "dibujadas a partir de dónde cuelgan los cuadros (y las esquinas de la sala, si se marcaron)"},
 "✥ Correct the picture positions":{"el": "✥ Διόρθωση θέσεων των πινάκων", "it": "✥ Correggi le posizioni dei quadri", "es": "✥ Corregir las posiciones de los cuadros"},
