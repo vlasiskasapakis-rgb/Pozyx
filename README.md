@@ -516,8 +516,6 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     tilted keep their angle (from the recognition) and are drawn on a stand; the phone of each look is then placed correctly for
     them too, not only for upright paintings.
   - **Settings**: rename or delete the twin.
-- **Bring in the existing data** (on the twins list) copies the first version's AR images, content,
-  published file, looks and 3D model into a new twin. The older pages keep working on their own data.
 
 **Set up once in Supabase:**
 
