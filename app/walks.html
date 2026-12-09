@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" type="image/png" sizes="32x32" href="../brand/icon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="../brand/icon-64.png">
+<link rel="apple-touch-icon" href="../brand/apple-touch-icon.png">
+<title>Walks</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js"
+} }
+</script>
+<link rel="stylesheet" href="app.css?v=4">
+<style>
+  .wgrid { display: grid; grid-template-columns: 260px minmax(0, 1fr) 400px; gap: 14px; align-items: start; }
+  @media (max-width: 1250px) { .wgrid { grid-template-columns: 240px minmax(0, 1fr); } .wside { grid-column: 1 / -1; } }
+  @media (max-width: 760px) { .wgrid { grid-template-columns: 1fr; } }
+  .wlist .item { cursor: pointer; padding: 10px 12px; }
+  .wlist .item.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .wlist .item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wlist .item div { min-width: 0; display: flex; flex-direction: column; }
+  textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
+  .stops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .stop { border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+  .stop .head { display: flex; gap: 10px; align-items: center; }
+  .stop .head img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--soft); flex: none; }
+  .stop .head .num { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .stop .head .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .stop .head .nm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stop .head button { padding: 6px 10px; }
+  .stop label.f { font-size: 13px; }
+  .hint { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 999px; background: var(--soft); color: var(--muted); align-self: flex-start; }
+  .hint.warn { color: var(--danger); }
+  .bridge { border-left: 3px solid var(--accent); padding-left: 8px; }
+  .seg button { padding: 6px 14px; }
+  .roomview { position: relative; width: 100%; height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
+  .roomview canvas { display: block; }
+  .roomlabel { position: absolute; transform: translate(-50%, -100%); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .routelabel { border-color: #3567d6; color: #2a52ad; }
+  .routelabel.now { background: #3567d6; color: #fff; }
+  .planlabel { border-color: #e8812a; color: #b85d10; }
+  .qr { background: #fff; padding: 10px; border-radius: 12px; width: max-content; }
+  .qr svg { display: block; width: 160px; height: 160px; }
+  code.url { word-break: break-all; background: var(--soft); padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+  dialog.wd { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); width: min(600px, 94vw); padding: 0; }
+  dialog.wd::backdrop { background: rgba(0, 0, 0, .42); }
+  dialog.wd form { padding: 20px; display: flex; flex-direction: column; gap: 12px; margin: 0; }
+  .ai { border-color: #7b61c9; color: #5a3fb0; }
+  @media (prefers-color-scheme: dark) { .ai { color: #c2b2ff; border-color: #8f7ad9; } }
+  .busy { font-size: 14px; color: var(--muted); }
+  .unsaved { color: var(--danger); font-size: 13px; }
+</style>
+<script src="../i18n_dict.js?v=2026-12-09a"></script>
+<script src="../i18n.js?v=2026-12-09a"></script>
+</head>
+<body>
+<main>
+  <div class="top">
+    <a id="back" href="index.html" class="home"><img class="logo" src="../brand/icon-64.png" alt=""><span class="muted small">← Digital Twin</span></a>
+    <span class="spacer"></span>
+    <span id="who" class="muted small"></span>
+    <select data-lang-picker style="width:auto"></select>
+  </div>
+  <h1><span>Walks</span> · <span id="title" data-no-i18n>…</span></h1>
+  <p id="pageMsg" class="msg err" hidden></p>
+
+  <div id="page" class="wgrid" hidden>
+    <div class="list">
+      <div class="card">
+        <p class="muted small">A walk takes visitors from picture to picture in an order, with a narration: what to see at each picture and how to get to the next. Visitors open the walk's own link on their phone.</p>
+        <button id="btnAiWalk" class="primary">✨ New walk with Gemini…</button>
+        <button id="btnEmpty">+ Empty walk</button>
+        <button id="btnAiKey" class="link" title="The Google Gemini key, kept only in this browser">Gemini key…</button>
+      </div>
+      <div id="walkList" class="list wlist"></div>
+    </div>
+
+    <div class="card" id="editor">
+      <p class="muted" id="noWalk">Create a walk on the left: Gemini chooses the pictures that fit your theme, puts them in an order that makes sense in the space and writes the narration.</p>
+      <div id="ed" class="list" style="gap:12px" hidden>
+        <div class="row">
+          <div class="seg" id="langTabs" role="group" aria-label="Language"></div>
+          <span class="spacer"></span>
+          <span id="dirty" class="unsaved" hidden>Not saved yet</span>
+          <button id="btnSave" class="primary">Save</button>
+        </div>
+        <label class="f">Title <input type="text" id="wTitle" data-no-i18n></label>
+        <div class="row">
+          <label class="f" style="flex:1; min-width:180px">For <select id="wAud"></select></label>
+          <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wPub" style="width:auto"> On visitors' phones</label>
+        </div>
+        <p id="wInfo" class="muted small"></p>
+        <label class="f">Introduction <span class="muted small">(before the first picture)</span><textarea id="wIntro" rows="3" data-no-i18n></textarea></label>
+        <ol id="stops" class="stops"></ol>
+        <div class="row"><select id="addStop" style="flex:1; min-width:200px"></select></div>
+        <label class="f">Ending <span class="muted small">(after the last picture)</span><textarea id="wOutro" rows="2" data-no-i18n></textarea></label>
+        <div class="row">
+          <button id="btnRewrite" class="ai" title="Gemini writes the narration again for the pictures in this order, in every language">✨ Write the narration again</button>
+          <button id="btnTranslate" class="ai" title="Gemini translates this language's narration into the walk's other languages">🌐 Translate to the other languages</button>
+          <span class="spacer"></span>
+          <button id="btnDelete" class="danger">Delete walk</button>
+        </div>
+        <p id="busy" class="busy" hidden></p>
+      </div>
+    </div>
+
+    <div class="list wside">
+      <div class="card">
+        <h2>In the space</h2>
+        <p id="roomInfo" class="muted small">Loading…</p>
+        <div id="room" class="roomview"></div>
+      </div>
+      <div class="card" id="share" hidden>
+        <h2>On the phones</h2>
+        <p class="muted small">Visitors open this link or scan the QR code, choose their language and start the camera. The walk then shows them which picture to find next.</p>
+        <code class="url" id="walkUrl" data-no-i18n></code>
+        <div class="row"><button id="btnCopy">Copy link</button><a class="btn" id="btnOpen" target="_blank" rel="noopener">Open</a></div>
+        <div class="qr" id="qr"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<dialog id="aiDlg" class="wd">
+  <form method="dialog">
+    <h2>✨ New walk with Gemini</h2>
+    <label class="f">What should the walk be about? <textarea id="aiPrompt" rows="4" placeholder="e.g. A walk for children about the animals in Chagall's paintings, about 15 minutes"></textarea></label>
+    <div class="row">
+      <label class="f" style="flex:1; min-width:160px">For <select id="aiAud"></select></label>
+      <label class="f" style="width:150px">Pictures, at most <input type="number" id="aiMax" min="2" max="30" value="8"></label>
+    </div>
+    <p class="muted small" id="aiNote"></p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="aiGo">✨ Create</button></div>
+  </form>
+</dialog>
+
+<script src="../ui.js?v=2026-12-04a"></script>
+<script src="../pozyx_db.js?v=2026-12-03a"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module">
+import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort } from '../walks.js?v=2026-12-09a';
+const V = '2026-12-09a';
+const $ = (id) => document.getElementById(id);
+const db = window.pozyxDb, auth = db.auth;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const I18N = window.pozyxI18n;
+const T = (s) => I18N ? I18N.t(s) : s;
+const twinId = new URLSearchParams(location.search).get('id') || '';
+const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
+const LANG_EN = { el: 'Greek', en: 'English', it: 'Italian', es: 'Spanish' };
+
+let twin = null, targets = [], targetById = new Map(), overlays = [], audiences = [], languages = [], published = null;
+let data = { version: 1, walks: [] }, cur = null, lang = '', dirty = false, busy = false;
+let room = null, roomReady = Promise.resolve(), hasModel = false;
+
+const LANGS = () => languages.length ? languages : [''];   // '' = the walk's texts are for every language
+const langName = (c) => c ? LANG_EN[c] || c : LANG_EN[I18N ? I18N.lang : 'en'] || 'English';
+const audName = (id) => { const a = audiences.find(x => x.id === id); return a ? a.name : ''; };
+const thumbUrl = (t) => db.fileUrl(t.image_path);
+
+function fail(m) { $('pageMsg').textContent = m; $('pageMsg').hidden = false; }
+function setDirty(d = true) { dirty = d; $('dirty').hidden = !d; }
+function setBusy(text) { $('busy').hidden = !text; $('busy').textContent = text || ''; }
+
+/* ---------- the 3D model of the space (room_view.js): where the pictures are ---------- */
+const roomState = () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null });
+const roomInfo = (t, err) => { $('roomInfo').textContent = t; $('roomInfo').className = 'small ' + (err ? 'msg err' : 'muted'); };
+async function openRoom() {
+  let cfg = null;
+  try { cfg = (await db.request('room_model?select=*'))[0] || null; } catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
+  if (!cfg || !cfg.model_path) {
+    $('room').hidden = true;
+    roomInfo('No 3D model of the space: walks work, but the narration cannot say where the next picture is. Map the images (tab "3D space" of the twin) to add directions.');
+    return;
+  }
+  try {
+    const { createRoomView } = await import('../room_view.js?v=' + V);
+    room = createRoomView($('room'), roomState, 'balanced');
+    room.show();
+    room.setAlign({ ox: cfg.offset_x || 0, oy: cfg.offset_y || 0, oz: cfg.offset_z || 0, rot: cfg.rotation_deg || 0, scale: cfg.scale || 1 });
+    const isFbx = cfg.model_type === 'fbx', files = {};
+    for (const [name, path] of Object.entries(cfg.model_files || {})) if (name !== ':parts') files[name] = db.fileUrl(path);
+    const parts = ((cfg.model_files || {})[':parts'] || []).map(p => db.fileUrl(p));
+    roomInfo(`Loading ${cfg.model_name}…`);
+    await room.loadModel(db.fileUrl(cfg.model_path), (p) => roomInfo(`Loading ${cfg.model_name}… ${Math.round(p * 100)}%`),
+      isFbx ? { type: 'fbx', files, parts, zUp: cfg.z_up } : { parts });
+    room.resetView();
+    hasModel = !!room.hasModel;
+    roomInfo(hasModel ? 'The walk is drawn in the model: the numbers are the stops.' : 'The 3D model could not be loaded.');
+    if (cur) drawRoute();
+  } catch (e) { roomInfo(`Could not load the 3D model: ${e.message}`, true); }
+}
+// Where every stop of the order is and the walk between them; the hints are kept on the stops
+async function routeOf(ids, draw) {
+  await roomReady;
+  if (!room || !hasModel || ids.length < 1) return null;
+  const items = ids.map((id, i) => ({ name: (targetById.get(id) || {}).name || id, label: String(i + 1) }));
+  try { return await room.showRoute(items, (m) => roomInfo(m), { geometry: true, dryRun: !draw }); }
+  catch (e) { console.warn(e); return null; }
+}
+async function drawRoute() {
+  if (!cur || !room || !hasModel) return;
+  const ids = cur.stops.map(s => s.target_id);
+  if (!ids.length) { room.showRoute([], null); roomInfo('No pictures in this walk yet.'); return; }
+  const res = await routeOf(ids, true);
+  if (!res) return;
+  const miss = new Set(res.missing).size;
+  roomInfo(`${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, ≈ ${Math.round(res.total)} m of walking` + (miss ? ` · ${miss} picture${miss === 1 ? '' : 's'} not in the 3D model` : ''));
+  if (room.setRouteLabels) room.setRouteLabels(true);
+  // the hints follow the order now shown
+  const hints = hintsFrom(geoFor(res, ids));
+  let changed = false;
+  cur.stops.forEach((s, i) => { const h = hints[i] || null; if (JSON.stringify(h) !== JSON.stringify(s.hint || null)) { s.hint = h; changed = true; } });
+  cur.walk_m = Math.round(res.total);
+  if (changed) { renderStops(); renderInfo(); }
+}
+// showRoute leaves out pictures it cannot find: line the geometry up with the order again
+function geoFor(res, ids) {
+  if (!res || !res.geo) return null;
+  const out = { stops: [], legs: [] };
+  // the stops come back in order, without the missing ones
+  let k = 0;
+  const names = ids.map(id => (targetById.get(id) || {}).name || id);
+  const idx = names.map(n => { if (k < res.geo.stops.length && res.geo.stops[k].name === n) return k++; return -1; });
+  for (let i = 0; i < ids.length; i++) {
+    const a = idx[i], b = idx[i + 1];
+    out.stops.push(a >= 0 ? res.geo.stops[a] : { name: names[i] });
+    if (i < ids.length - 1) out.legs.push(a >= 0 && b === a + 1 ? res.geo.legs[a] : null);
+  }
+  return out;
+}
+
+/* ---------- Google Gemini (the curator's own key, kept only in this browser, as in the AR editor) ---------- */
+const GEM = 'https://generativelanguage.googleapis.com/v1beta';
+const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+let gemModel = null, gemList = null;
+async function askGeminiKey() {
+  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.',
+    { value: lsGet('pozyx.gemini.key'), placeholder: 'AIza…', ok: 'Save' });
+  if (k === null) return false;
+  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
+  pozyxUi.toast(k.trim() ? 'Gemini key saved in this browser.' : 'Gemini key removed from this browser.');
+  return !!k.trim();
+}
+async function geminiModels(key) {
+  const out = [lsGet('pozyx.gemini.model'), gemModel, ...(gemList || [])];
+  if (!gemList) try {
+    const r = await fetch(`${GEM}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) {
+      const ver = (n) => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+      const odd = (n) => /preview|exp/.test(n);
+      gemList = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map(m => m.name.replace(/^models\//, ''))
+        .filter(n => /^gemini-([\d.]+-)?flash/.test(n) && !/image|tts|audio|live|embed|native|computer|thinking|robotics/.test(n))
+        .sort((a, b) => ver(b) - ver(a) || (odd(a) - odd(b)) || (/lite/.test(a) - /lite/.test(b)));
+      out.push(...gemList);
+    }
+  } catch (e) {}
+  out.push('gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite');
+  return [...new Set(out.filter(Boolean))].slice(0, 8);
+}
+async function geminiJson(system, parts) {
+  const apiKey = lsGet('pozyx.gemini.key');
+  let last = null;
+  const models = await geminiModels(apiKey);
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    let r;
+    try {
+      r = await fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(120000),
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: 0.6, responseMimeType: 'application/json' }, contents: [{ role: 'user', parts }] }) });
+    } catch (e) { last = { status: 0, msg: e.name === 'TimeoutError' ? 'no answer in time' : e.message, model }; continue; }
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) {
+      gemModel = model;
+      return parseJsonLoose(((((body.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join(''));
+    }
+    last = { status: r.status, msg: (body.error && body.error.message) || String(r.status), model };
+    if (/API key not valid|API_KEY_INVALID/i.test(last.msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
+    if (/no longer available|not found|not supported|deprecated/i.test(last.msg) || r.status === 404) { if (gemList) gemList = gemList.filter(n => n !== model); continue; }
+  }
+  throw new Error(last && last.status === 429 ? 'the free limit of Gemini is used up for now; try again in a minute or tomorrow' : (last ? last.msg : 'no answer'));
+}
+function parseJsonLoose(raw) {
+  const s = String(raw || ''), a = s.search(/[[{]/), b = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+  if (a < 0 || b < a) throw new Error('no JSON in the answer');
+  const body = s.slice(a, b + 1);
+  try { return JSON.parse(body); }
+  catch (e) { return JSON.parse(body.replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\').replace(/[\u0000-\u001f]/g, ' ')); }
+}
+const clean = (t) => String(t || '').replace(/\*\*|__|`/g, '').replace(/\s*\[\d+(,\s*\d+)*\]/g, '').trim();
+const imgCache = new Map();
+async function imageForAi(t, size = 448) {
+  const k = t.id + ':' + size;
+  if (imgCache.has(k)) return imgCache.get(k);
+  const bmp = await createImageBitmap(await (await fetch(thumbUrl(t), { signal: AbortSignal.timeout(20000) })).blob());
+  const s = Math.min(1, size / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const d = c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  imgCache.set(k, d);
+  return d;
+}
+// What the AR editor already says about a picture (for the visitors of this category and language, else any)
+function knownText(tid, aud, lg) {
+  const texts = overlays.filter(o => o.target_id === tid && o.kind === 'text' && o.text && o.text !== 'Your text');
+  const score = (o) => ((o.audience || '') === (aud || '') ? 2 : 0) + ((o.lang || '') === (lg || '') ? 1 : 0) + ((o.mode || 'generic') === 'generic' ? 0.5 : 0);
+  const best = texts.sort((a, b) => score(b) - score(a)).slice(0, 2).map(o => o.text.trim());
+  return best.join(' / ').slice(0, 500);
+}
+async function needKey() { return !!lsGet('pozyx.gemini.key') || await askGeminiKey(); }
+
+// 1. Which pictures and in what order (Gemini sees them, what the editor says about them and where they hang)
+async function planWalk(prompt, aud, max) {
+  const pool = targets.filter(t => published && published.target_ids.includes(t.id));
+  const list = pool.length ? pool : targets;
+  if (list.length < 2) throw new Error('the twin needs at least 2 published AR images');
+  let where = '';
+  setBusy('Finding where the pictures hang…');
+  const res = await routeOf(list.map(t => t.id), false);
+  const geo = res && geoFor(res, list.map(t => t.id));
+  if (geo) {
+    where = list.map((t, i) => {
+      const s = geo.stops[i];
+      return s && s.poster ? `#${i + 1}: x ${s.poster[0].toFixed(1)}, y ${(-s.poster[2]).toFixed(1)}` + (s.face ? `, faces ${compass(s.face)}` : '') : `#${i + 1}: position not known`;
+    }).join('\n');
+  }
+  const parts = [];
+  for (let i = 0; i < list.length; i++) {
+    setBusy(`Showing the pictures to Gemini… ${i + 1} of ${list.length}`);
+    const t = list[i];
+    parts.push({ text: `#${i + 1} "${t.name}"` + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
+    try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
+  }
+  parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
+    + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
+  const system = `You plan a walk through a museum space: a narrated tour from picture to picture.
+Choose the pictures that fit the curator's request (look at them: what they show, their colours, animals, people, stories) and put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
+Use only the pictures listed (#1, #2…). At least 2, at most the number asked.
+Answer with JSON only: {"title": "a short inviting title in English", "stops": [numbers of the pictures in walking order], "why": "one sentence"}`;
+  setBusy('Gemini is choosing the pictures and their order…');
+  const ans = await geminiJson(system, parts);
+  const nums = (ans.stops || []).map(n => parseInt(String(n).replace('#', ''), 10)).filter(n => n >= 1 && n <= list.length);
+  const ids = [...new Set(nums.map(n => list[n - 1].id))].slice(0, max);
+  if (ids.length < 2) throw new Error('Gemini found fewer than 2 pictures for this theme; try another wording');
+  return { ids, title: clean(ans.title), why: clean(ans.why) };
+}
+function compass(face) {   // the model's -z is "north" on the plan
+  const a = (Math.atan2(face[0], -face[2]) * 180 / Math.PI + 360) % 360;
+  return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(a / 45) % 8];
+}
+
+// 2. The narration for the pictures in their order, in one language
+async function writeNarration(w, lg) {
+  const aud = audName(w.audience) || 'all visitors';
+  const parts = [];
+  for (let i = 0; i < w.stops.length; i++) {
+    const s = w.stops[i], t = targetById.get(s.target_id);
+    if (!t) continue;
+    const next = i < w.stops.length - 1 ? targetById.get(w.stops[i + 1].target_id) : null;
+    parts.push({ text: `Stop ${i + 1}: "${t.name}"` + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '')
+      + (next ? `\nThe next picture, "${next.name}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
+    try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t) } }); } catch (e) {}
+  }
+  parts.push({ text: `The theme of the walk: ${w.prompt || pick(w.title, lg) || 'the pictures of this space'}.\nWrite everything in ${langName(lg)}, for ${aud}.` });
+  const system = `You write the narration of a museum walk that a visitor follows on their phone, picture by picture.
+Write in ${langName(lg)} only, for ${aud}: match their age (for children: simple words, short sentences, questions, things to find in the picture).
+For each stop:
+- "here": what the visitor hears in front of the picture: 2 to 5 sentences (at most 80 words) about what to notice, linked to the theme of the walk and to the previous pictures.
+- "bridge": 1 to 3 sentences (at most 45 words) that lead to the next picture: a link in the story, and where to go, using exactly the direction given (distance, left/right, same or opposite wall; never invent a direction; if none is given, describe what the next picture looks like so it can be recognised). The last stop has an empty bridge.
+Also "title" (at most 7 words), "intro" (1 to 3 sentences before the first picture, saying where to find it if known) and "outro" (1 to 2 sentences that close the walk).
+Facts: follow what the museum says; include a name, date or number only if you are sure. Plain text: no markdown, no emoji, no lists.
+Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", "bridge": ""}], "outro": ""} with exactly ${w.stops.length} stops in the same order.`;
+  const ans = await geminiJson(system, parts);
+  const st = Array.isArray(ans.stops) ? ans.stops : [];
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v) o[lg] = clean(v); return o; };
+  w.title = set(w.title, ans.title);
+  w.intro = set(w.intro, ans.intro);
+  w.outro = set(w.outro, ans.outro);
+  w.stops.forEach((s, i) => { s.here = set(s.here, (st[i] || {}).here); s.bridge = set(s.bridge, i < w.stops.length - 1 ? (st[i] || {}).bridge : ''); });
+}
+// 3. The other languages, translated from one
+async function translateNarration(w, from, to) {
+  const src = { title: pick(w.title, from), intro: pick(w.intro, from), outro: pick(w.outro, from), stops: w.stops.map(s => ({ here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' })) };
+  const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly; translate only the texts. Answer with JSON only.`;
+  const ans = await geminiJson(system, [{ text: JSON.stringify(src) }]);
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v) o[to] = clean(v); return o; };
+  w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); w.outro = set(w.outro, ans.outro);
+  w.stops.forEach((s, i) => { const x = (ans.stops || [])[i] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); });
+}
+async function narrateAll(w) {
+  const langs = LANGS(), first = langs.includes(lang) ? lang : langs[0];
+  setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…`);
+  await writeNarration(w, first);
+  for (const lg of langs.filter(l => l !== first)) {
+    setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`);
+    try { await translateNarration(w, first, lg); } catch (e) { pozyxUi.toast(T('Could not translate:') + ' ' + e.message, 'err'); }
+  }
+}
+
+/* ---------- the list of walks ---------- */
+function renderList() {
+  const lg = lang;
+  $('walkList').innerHTML = data.walks.length ? data.walks.map(w => {
+    const t0 = targetById.get((w.stops[0] || {}).target_id);
+    return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" src="${esc(thumbUrl(t0))}">` : '<span class="thumb">🚶</span>'}`
+      + `<div><b data-no-i18n>${esc(pick(w.title, lg) || T('Untitled walk'))}</b><span>${w.stops.length} ${T(w.stops.length === 1 ? 'stop' : 'stops')}${w.audience ? ' · <span data-no-i18n>' + esc(audName(w.audience)) + '</span>' : ''}</span>`
+      + `<span class="chip ${w.published ? 'ok' : ''}">${T(w.published ? 'On the phones' : 'Draft')}</span></div></div>`;
+  }).join('') : `<p class="muted small">${T('No walks yet.')}</p>`;
+}
+$('walkList').addEventListener('click', async (e) => {
+  const it = e.target.closest('[data-id]');
+  if (!it) return;
+  const w = data.walks.find(x => x.id === it.dataset.id);
+  if (w === cur) return;
+  if (dirty && !(await pozyxUi.ask('This walk has changes that are not saved. Leave them?', { ok: 'Leave them' }))) return;
+  if (dirty) { data = await loadWalks(db); setDirty(false); }
+  select(data.walks.find(x => x.id === it.dataset.id));
+});
+
+/* ---------- one walk ---------- */
+function select(w) {
+  cur = w || null;
+  $('noWalk').hidden = !!cur;
+  $('ed').hidden = !cur;
+  $('share').hidden = !cur;
+  renderList();
+  if (!cur) { if (room && hasModel) room.showRoute([], null); return; }
+  renderLangTabs();
+  $('wAud').innerHTML = `<option value="">${T('Everyone')}</option>` + audiences.map(a => `<option value="${esc(a.id)}" data-no-i18n>${esc(a.name)}</option>`).join('');
+  $('wAud').value = cur.audience || '';
+  $('wPub').checked = !!cur.published;
+  renderTexts();
+  renderStops();
+  renderInfo();
+  renderShare();
+  drawRoute();
+}
+function renderLangTabs() {
+  const ls = LANGS();
+  if (!ls.includes(lang)) lang = ls.includes(I18N && I18N.lang) ? I18N.lang : ls[0];
+  $('langTabs').hidden = ls.length < 2;
+  $('langTabs').innerHTML = ls.map(c => `<button type="button" data-lang="${c}" aria-pressed="${c === lang}" data-no-i18n>${esc(LANG_NAMES[c] || c)}</button>`).join('');
+}
+$('langTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (!b) return; lang = b.dataset.lang; renderLangTabs(); renderTexts(); renderStops(); renderList(); });
+function renderTexts() {
+  $('wTitle').value = (cur.title || {})[lang] || '';
+  $('wIntro').value = (cur.intro || {})[lang] || '';
+  $('wOutro').value = (cur.outro || {})[lang] || '';
+}
+function setText(obj, v) { const o = obj && typeof obj === 'object' ? obj : {}; o[lang] = v; return o; }
+$('wTitle').oninput = () => { cur.title = setText(cur.title, $('wTitle').value); setDirty(); renderList(); };
+$('wIntro').oninput = () => { cur.intro = setText(cur.intro, $('wIntro').value); setDirty(); };
+$('wOutro').oninput = () => { cur.outro = setText(cur.outro, $('wOutro').value); setDirty(); renderInfo(); };
+$('wAud').onchange = () => { cur.audience = $('wAud').value; setDirty(); renderList(); };
+$('wPub').onchange = () => { cur.published = $('wPub').checked; setDirty(); renderList(); };
+
+function renderStops() {
+  const n = cur.stops.length;
+  $('stops').innerHTML = cur.stops.map((s, i) => {
+    const t = targetById.get(s.target_id);
+    const unpub = t && published && !published.target_ids.includes(t.id);
+    const next = i < n - 1;
+    return `<li class="stop" data-i="${i}">
+      <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" src="${esc(thumbUrl(t))}">` : ''}
+        <div class="nm"><b data-no-i18n>${esc(t ? t.name : T('(deleted image)'))}</b>
+          ${unpub ? `<span class="hint warn">${T('Not published yet: click "Publish to phone" in the AR editor')}</span>` : ''}
+          ${next && s.hint ? `<span class="hint" title="${esc(T('Where the next picture is, from the 3D model of the space'))}">→ ${esc(T(hintShort(s.hint)))}</span>` : ''}</div>
+        <button type="button" data-act="up" title="Earlier" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" data-act="down" title="Later" ${i === n - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" data-act="del" title="Take out of the walk" class="danger">✕</button></div>
+      <label class="f">${T('Here: in front of the picture')}<textarea data-k="here" rows="3" data-no-i18n>${esc((s.here || {})[lang] || '')}</textarea></label>
+      ${next ? `<label class="f bridge">${T('To the next picture')}<textarea data-k="bridge" rows="2" data-no-i18n>${esc((s.bridge || {})[lang] || '')}</textarea></label>` : ''}
+    </li>`;
+  }).join('');
+  const used = new Set(cur.stops.map(s => s.target_id));
+  const rest = targets.filter(t => !used.has(t.id));
+  $('addStop').hidden = !rest.length;
+  $('addStop').innerHTML = `<option value="">${T('+ Add a picture…')}</option>` + rest.map(t => `<option value="${esc(t.id)}" data-no-i18n>${esc(t.name)}</option>`).join('');
+}
+$('stops').addEventListener('input', (e) => {
+  const ta = e.target.closest('textarea[data-k]');
+  if (!ta) return;
+  const s = cur.stops[+ta.closest('[data-i]').dataset.i];
+  s[ta.dataset.k] = setText(s[ta.dataset.k], ta.value);
+  setDirty(); renderInfo();
+});
+$('stops').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const i = +b.closest('[data-i]').dataset.i, st = cur.stops;
+  if (b.dataset.act === 'up' && i > 0) [st[i - 1], st[i]] = [st[i], st[i - 1]];
+  else if (b.dataset.act === 'down' && i < st.length - 1) [st[i + 1], st[i]] = [st[i], st[i + 1]];
+  else if (b.dataset.act === 'del') st.splice(i, 1);
+  else return;
+  orderChanged();
+});
+$('addStop').onchange = () => {
+  const id = $('addStop').value;
+  if (!id) return;
+  cur.stops.push({ target_id: id, here: {}, bridge: {}, hint: null });
+  orderChanged();
+};
+function orderChanged() {
+  setDirty();
+  renderStops(); renderInfo(); renderList();
+  drawRoute().then(() => pozyxUi.toast(T('The order changed: the texts that lead to the next picture may need ✨ Write the narration again.')));
+}
+// minutes: walking at 0.8 m/s, reading at 2.5 words a second, and half a minute of looking at each picture
+function renderInfo() {
+  const words = (o) => String((o || {})[lang] || '').split(/\s+/).filter(Boolean).length;
+  const w = words(cur.intro) + words(cur.outro) + cur.stops.reduce((t, s) => t + words(s.here) + words(s.bridge), 0);
+  const sec = (cur.walk_m || 0) / 0.8 + w / 2.5 + cur.stops.length * 30;
+  const min = Math.max(1, Math.round(sec / 60));
+  cur.minutes = min;
+  $('wInfo').textContent = `${cur.stops.length} ${cur.stops.length === 1 ? 'stop' : 'stops'} · ≈ ${min} min` + (cur.walk_m ? ` · ≈ ${cur.walk_m} m of walking` : '');
+}
+const walkUrl = (w) => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}&walk=${encodeURIComponent(w.id)}`, location.href).href;
+function renderShare() {
+  const url = walkUrl(cur);
+  $('walkUrl').textContent = url;
+  $('btnOpen').href = url;
+  if (window.qrcode) { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); }
+}
+$('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(walkUrl(cur)); pozyxUi.toast(T('Link copied.')); } catch (e) {} };
+
+async function save() {
+  if (!cur) return;
+  cur.updated_at_unix_ms = Date.now();
+  $('btnSave').disabled = true;
+  try { await saveWalks(db, data); setDirty(false); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
+  catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
+  $('btnSave').disabled = false;
+}
+$('btnSave').onclick = save;
+$('btnDelete').onclick = async () => {
+  if (!(await pozyxUi.ask('Delete this walk? Visitors can no longer open it.', { ok: 'Delete', danger: true }))) return;
+  data.walks = data.walks.filter(w => w !== cur);
+  try { await saveWalks(db, data); setDirty(false); select(null); } catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
+};
+$('btnEmpty').onclick = () => {
+  const w = { id: newId(), title: { [LANGS().includes(lang) ? lang : LANGS()[0]]: T('New walk') }, audience: '', published: false, intro: {}, outro: {}, stops: [], prompt: '' };
+  data.walks.unshift(w);
+  setDirty();
+  select(w);
+};
+$('btnAiKey').onclick = askGeminiKey;
+
+async function withBusy(label, fn) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll('#ed button, #btnAiWalk, #btnEmpty').forEach(b => { b.disabled = true; });
+  const t0 = Date.now(), timer = setInterval(() => { $('busy').dataset.s = Math.round((Date.now() - t0) / 1000); }, 1000);
+  try { await fn(); }
+  catch (e) { pozyxUi.toast(`${T(label)}: ${e.message}`, 'err'); }
+  finally {
+    clearInterval(timer); setBusy(''); busy = false;
+    document.querySelectorAll('#ed button, #btnAiWalk, #btnEmpty').forEach(b => { b.disabled = false; });
+    if (cur) renderStops();
+  }
+}
+$('btnRewrite').onclick = async () => {
+  if (!cur || cur.stops.length < 1 || !(await needKey())) return;
+  if (!(await pozyxUi.ask('Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
+  withBusy('Could not write', async () => {
+    await drawRoute();
+    await narrateAll(cur);
+    setDirty(); renderTexts(); renderStops(); renderInfo(); renderList();
+    pozyxUi.toast(T('Done. Read the texts and correct them, then Save: AI can be wrong.'));
+  });
+};
+$('btnTranslate').onclick = async () => {
+  if (!cur || LANGS().length < 2 || !(await needKey())) { if (LANGS().length < 2) pozyxUi.toast(T('This space has one language: add more with Languages… in the AR editor.')); return; }
+  withBusy('Could not translate', async () => {
+    for (const lg of LANGS().filter(l => l !== lang)) { setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`); await translateNarration(cur, lang, lg); }
+    setDirty(); renderList();
+    pozyxUi.toast(T('Translated. Check the other languages, then Save.'));
+  });
+};
+
+/* ---------- a new walk with Gemini ---------- */
+$('btnAiWalk').onclick = async () => {
+  if (busy || !(await needKey())) return;
+  if (dirty && !(await pozyxUi.ask('This walk has changes that are not saved. Leave them?', { ok: 'Leave them' }))) return;
+  $('aiAud').innerHTML = `<option value="">${T('Everyone')}</option>` + audiences.map(a => `<option value="${esc(a.id)}" data-no-i18n>${esc(a.name)}</option>`).join('');
+  $('aiNote').textContent = T(hasModel ? 'Gemini sees the pictures, what the AR editor says about them and where they hang, so the order is easy to walk. The directions to each next picture come from the 3D model of the space.'
+    : 'Gemini sees the pictures and what the AR editor says about them. Without a 3D model of the space the narration cannot say where the next picture is.') + ' ' + T(`Languages: ${LANGS().map(c => LANG_NAMES[c] || T('the page language')).join(', ')}`);
+  $('aiDlg').returnValue = '';
+  $('aiDlg').showModal();
+};
+$('aiDlg').addEventListener('close', () => {
+  if ($('aiDlg').returnValue !== 'ok') return;
+  const prompt = $('aiPrompt').value.trim();
+  if (!prompt) { pozyxUi.toast(T('Write what the walk should be about.'), 'err'); return; }
+  const aud = $('aiAud').value, max = Math.max(2, Math.min(30, +$('aiMax').value || 8));
+  withBusy('Could not create the walk', async () => {
+    await roomReady;
+    const plan = await planWalk(prompt, aud, max);
+    const w = { id: newId(), title: {}, audience: aud, published: false, intro: {}, outro: {}, prompt, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
+    if (dirty) { data = await loadWalks(db); setDirty(false); }
+    data.walks.unshift(w);
+    select(w);
+    setBusy('Working out the way from picture to picture…');
+    await drawRoute();
+    await narrateAll(w);
+    if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
+    setDirty(); select(w);
+    pozyxUi.toast(T('The walk is ready. Read it, change what you like, then Save.'));
+  });
+});
+
+/* ---------- start ---------- */
+(async () => {
+  if (!db.configured()) { fail('No database set in pozyx_db.js.'); return; }
+  if (!auth.user) { location.href = 'index.html?next=' + encodeURIComponent(`walks.html?id=${twinId}`); return; }
+  $('who').textContent = auth.user.email || '';
+  $('back').href = `twin.html?id=${encodeURIComponent(twinId)}`;
+  db.setTwin(twinId);
+  try { twin = (await db.request(`twins?select=*&id=eq.${encodeURIComponent(twinId)}`))[0] || null; }
+  catch (e) { fail(`Could not load: ${e.message}`); return; }
+  if (!twin) { fail('This Digital Twin does not exist or is not yours.'); return; }
+  $('title').textContent = twin.name;
+  document.title = twin.name;
+  try {
+    [targets, overlays, published] = await Promise.all([
+      db.request('ar_targets?select=*&order=created_at_unix_ms.asc'),
+      db.request('ar_overlays?select=target_id,kind,text,audience,lang,mode').catch(() => []),
+      db.request('ar_published?select=*').then(r => r[0] || null).catch(() => null)]);
+    audiences = (await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])).filter(a => a.enabled !== false);
+    languages = (await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])).filter(l => l.enabled !== false).map(l => l.code);
+    data = await loadWalks(db);
+  } catch (e) { fail(`Could not load: ${e.message}`); return; }
+  targetById = new Map(targets.map(t => [t.id, t]));
+  lang = languages.includes(I18N && I18N.lang) ? I18N.lang : languages[0] || '';
+  $('page').hidden = false;
+  if (!targets.length) { $('noWalk').textContent = T('This twin has no AR images yet: upload them in the AR editor first.'); $('btnAiWalk').disabled = $('btnEmpty').disabled = true; }
+  roomReady = openRoom();
+  select(data.walks[0] || null);
+  if (I18N) I18N.onChange(() => { renderList(); if (cur) { renderStops(); renderInfo(); } });
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  window.__walks = { get data() { return data; }, get cur() { return cur; }, select, drawRoute, planWalk, writeNarration, get room() { return room; }, roomReady: () => roomReady };   // for testing
+})();
+</script>
+</body>
+</html>

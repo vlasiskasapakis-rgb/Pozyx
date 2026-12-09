@@ -1,0 +1,97 @@
+// Walks (narrated tours) of a Digital Twin: shared by the curator's page (app/walks.html) and the
+// visitors' page (walk.html).
+//
+// A walk is an ordered list of the twin's AR images with a narration: an introduction, for each stop
+// the text "here" (in front of the picture) and a "bridge" to the next picture, and an ending, in each
+// of the twin's languages. All walks of a twin are kept in one file, twins/<twin>/walks/walks.json in
+// the "ar" bucket (the owner writes it, anyone may read it), so no new database table is needed and
+// the AR editor and the visitor app are not touched.
+//
+// { version: 1, walks: [ { id, title: {lang: text}, audience, published, minutes,
+//     intro: {lang: text}, outro: {lang: text},
+//     stops: [ { target_id, here: {lang: text}, bridge: {lang: text}, hint: {m, side, wall, around} | null } ],
+//     prompt, updated_at_unix_ms } ] }
+//
+// hint: where the next picture is, from the visitor standing in front of this one: about m meters,
+// side 'ahead' | 'left' | 'right' | 'behind-left' | 'behind-right' | 'behind', wall 'same' | 'opposite' | '' and around (true when the
+// way goes round a wall or a case). Worked out from the 3D model of the space (mapping), never guessed.
+
+export const WALKS_FILE = 'walks/walks.json';
+
+export async function loadWalks(db) {
+  const r = await fetch(db.fileUrl(WALKS_FILE) + '?t=' + Date.now(), { cache: 'no-store' });
+  if (r.status === 404 || r.status === 400) return { version: 1, walks: [] };   // none yet (Supabase answers 400 for a missing file)
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  const data = await r.json().catch(() => null);
+  return data && Array.isArray(data.walks) ? data : { version: 1, walks: [] };
+}
+
+export async function saveWalks(db, data) {
+  const blob = new Blob([JSON.stringify({ version: 1, walks: data.walks })], { type: 'application/json' });
+  await db.uploadFile(WALKS_FILE, blob, 'application/json');
+}
+
+export const newId = () => { try { return crypto.randomUUID(); } catch (e) { return Date.now().toString(36) + Math.random().toString(36).slice(2, 12); } };
+
+// A text of a walk in a language: that language, else the first one written
+export function pick(obj, lang) {
+  if (!obj) return '';
+  if (typeof obj === 'string') return obj;
+  return obj[lang] || obj[''] || Object.values(obj).find(Boolean) || '';
+}
+
+/* ---------- where the next picture is ---------- */
+// geo: room_view showRoute(..., { geometry: true }).geo for the stops in order
+export function hintsFrom(geo) {
+  if (!geo || !geo.stops) return [];
+  const H = (v) => v ? [v[0], v[2]] : null;                   // on the floor: x, z
+  const norm = (v) => { const l = Math.hypot(v[0], v[1]); return l > 1e-6 ? [v[0] / l, v[1] / l] : null; };
+  const out = [];
+  for (let i = 0; i < geo.stops.length - 1; i++) {
+    const a = geo.stops[i], b = geo.stops[i + 1], leg = geo.legs[i];
+    const at = H(a.at), pa = H(a.poster), pb = H(b.poster);
+    if (!at || !pa || !pb || !leg) { out.push(null); continue; }
+    // the visitor stands at a.at looking at the picture: facing f; their right hand r
+    const f = norm([pa[0] - at[0], pa[1] - at[1]]) || (a.face ? norm([-a.face[0], -a.face[2]]) : null);
+    if (!f) { out.push(null); continue; }
+    const r = [-f[1], f[0]];
+    const to = [pb[0] - at[0], pb[1] - at[1]];
+    const ahead = to[0] * f[0] + to[1] * f[1], side = to[0] * r[0] + to[1] * r[1];
+    const ang = Math.atan2(side, ahead) * 180 / Math.PI;
+    const lr = ang > 0 ? 'right' : 'left', abs = Math.abs(ang);
+    let where = abs < 35 ? 'ahead' : abs < 110 ? lr : abs < 155 ? 'behind-' + lr : 'behind';
+    // the same wall or the opposite one (pictures facing the same way, on one line / facing each other)
+    let wall = '';
+    if (a.face && b.face) {
+      const fa = norm([a.face[0], a.face[2]]), fb = norm([b.face[0], b.face[2]]);
+      if (fa && fb) {
+        const d = fa[0] * fb[0] + fa[1] * fb[1];
+        const off = Math.abs((pb[0] - pa[0]) * fa[0] + (pb[1] - pa[1]) * fa[1]);   // how far out of the first wall's line
+        if (d > 0.9 && off < 0.5) { wall = 'same'; where = side >= 0 ? 'right' : 'left'; }
+        else if (d < -0.8) wall = 'opposite';
+      }
+    }
+    const straight = Math.hypot(to[0], to[1]);
+    const around = !leg.direct && leg.len > straight * 1.35 + 0.5;
+    const m = leg.len < 1 ? Math.round(leg.len * 10) / 10 : Math.round(leg.len);
+    out.push({ m, side: where, wall, around });
+  }
+  out.push(null);   // the last stop: no next picture
+  return out;
+}
+
+// The hint in plain English, for Gemini to put into words in the narration (and as a fallback)
+export function hintEnglish(h) {
+  if (!h) return '';
+  const side = { ahead: 'ahead of you', behind: 'behind you', left: 'to your left', right: 'to your right', 'behind-left': 'behind you, on the left', 'behind-right': 'behind you, on the right' }[h.side];
+  const wall = h.wall === 'same' ? `on the same wall, ${side}` : h.wall === 'opposite' ? 'on the opposite wall' + (h.side !== 'ahead' && h.side !== 'behind' ? `, ${side}` : '') : side;
+  return `about ${h.m} m, ${wall}${h.around ? ' (the way goes round a wall or a case)' : ''}`;
+}
+
+// Short, for the phone and the editor (i18n.js translates it: the patterns are in the dictionary)
+export function hintShort(h) {
+  if (!h) return '';
+  const side = { ahead: 'ahead', behind: 'behind you', left: 'on your left', right: 'on your right', 'behind-left': 'behind you, left', 'behind-right': 'behind you, right' }[h.side];
+  const wall = h.wall === 'same' ? `same wall, ${side}` : h.wall === 'opposite' ? `opposite wall` : side;
+  return `≈ ${h.m} m · ${wall}`;
+}

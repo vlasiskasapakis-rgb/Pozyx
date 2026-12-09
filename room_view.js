@@ -1199,19 +1199,26 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       }
       for (let q = 1; q < leg.length; q++) len += leg[q].distanceTo(leg[q - 1]);
       if (measured && Number.isFinite(a.legLen)) len = a.legLen;   // measured with noise filtering
-      legs.push({ len, direct });
+      legs.push({ len, direct, pts: leg });
       a.walk = len; a.direct = direct; a.walkMeasured = measured;
       for (let q = 1; q < leg.length; q++) pts.push(leg[q]);
       z.ptIndex = pts.length - 1;
     }
     if (stops.length) stops[0].ptIndex = 0;
-    if (opts.dryRun) return { stops: stops.length, missing, total: legs.reduce((t, l) => t + l.len, 0) };
+    // opts.geometry: where each stop is and the walk between them (meters, model axes, y up), for the
+    // walks page to say where the next picture is
+    const v3 = (p) => p ? [p.x, p.y, p.z] : null;
+    const geo = opts.geometry ? {
+      stops: stops.map(s => ({ name: s.name, at: v3(s.at), poster: v3(s.poster), face: v3(s.face), wallFace: s.frame ? v3(s.frame.n) : null })),
+      legs: legs.map(l => ({ len: l.len, direct: l.direct, pts: l.pts.map(v3) })),
+    } : undefined;
+    if (opts.dryRun) return { stops: stops.length, missing, total: legs.reduce((t, l) => t + l.len, 0), geo };
     routeStops = stops; routePts = pts;
     routeLen = legs.reduce((t, l) => t + l.len, 0);
     drawRoute();
     const groupOf = new Map();
     routeGroups.forEach((g, n) => g.idx.forEach(i => groupOf.set(i, g.idx)));
-    return { lookPhones: lookPhoneCount, stops: stops.map((s, i) => ({ rejected: s.rejected || '', dist: s.dist || null, distRange: s.distRange || null, angleH: s.angleH, angleV: s.angleV, cameraPlaced: !!s.cameraPlaced, sameSpotAs: (groupOf.get(i) || [i])[0] !== i ? groupOf.get(i)[0] + 1 : 0, name: s.name, label: s.label, seconds: s.seconds, walk: s.walk || 0, direct: !!s.direct, walkMeasured: !!s.walkMeasured, measured: s.measured })), missing, total: routeLen };
+    return { lookPhones: lookPhoneCount, stops: stops.map((s, i) => ({ rejected: s.rejected || '', dist: s.dist || null, distRange: s.distRange || null, angleH: s.angleH, angleV: s.angleV, cameraPlaced: !!s.cameraPlaced, sameSpotAs: (groupOf.get(i) || [i])[0] !== i ? groupOf.get(i)[0] + 1 : 0, name: s.name, label: s.label, seconds: s.seconds, walk: s.walk || 0, direct: !!s.direct, walkMeasured: !!s.walkMeasured, measured: s.measured })), missing, total: routeLen, geo };
   }
   function drawRoute() {
     const mat = new THREE.MeshBasicMaterial({ color: ROUTE_COLOR, transparent: true, opacity: 0.85, depthTest: false });
@@ -1277,10 +1284,11 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       l.className = 'roomlabel routelabel';
       const names = [...new Set(g.idx.map(i => routeStops[i].name))];
       const secs = g.idx.reduce((t, i) => t + (routeStops[i].seconds || 0), 0);
+      const st = g.idx.some(i => routeStops[i].seconds != null) ? ` · ${Math.round(secs)} s` : '';   // no times: a planned walk
       // several posters scanned from one spot: a short label, the full list on hover
       l.textContent = names.length <= 2
-        ? `${nums(g.idx)} · ${names.join(' / ')} · ${Math.round(secs)} s${g.idx.length === 1 && routeStops[g.idx[0]].dist ? ` · ${routeStops[g.idx[0]].dist.toFixed(1)} m` : ''}`
-        : `${nums(g.idx)} · ${names.length} posters from here · ${Math.round(secs)} s`;
+        ? `${nums(g.idx)} · ${names.join(' / ')}${st}${g.idx.length === 1 && routeStops[g.idx[0]].dist ? ` · ${routeStops[g.idx[0]].dist.toFixed(1)} m` : ''}`
+        : `${nums(g.idx)} · ${names.length} posters from here${st}`;
       l.title = g.idx.map(i => `${i + 1}. ${routeStops[i].name} · ${Math.round(routeStops[i].seconds || 0)} s${routeStops[i].dist ? ` · ${routeStops[i].dist.toFixed(1)} m away` : ''}`).join('\n');
       container.appendChild(l);
       routeLabels.push(l);

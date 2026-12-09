@@ -519,6 +519,31 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     tilted keep their angle (from the recognition) and are drawn on a stand; the phone of each look is then placed correctly for
     them too, not only for upright paintings.
   - **Settings**: rename or delete the twin.
+  - **🚶 Walks** (`app/walks.html?id=<twin>`, link at the right of the tabs): narrated tours from picture
+    to picture. The AR editor and the visitor app are not changed by it.
+    - **✨ New walk with Gemini**: write the theme ("a walk for children about the animals in Chagall's
+      paintings, about 15 minutes") and choose the visitor category. Gemini sees the published AR images,
+      what the AR editor says about them and, with a 3D model of the space, where each hangs; it chooses
+      the pictures that fit and an order that tells a story without walking back and forth. Then it
+      writes, in the twin's first language, an introduction, for each stop the text **here** (in front of
+      the picture) and the **bridge** to the next picture, and an ending, and translates them into the
+      twin's other languages.
+    - **Where the next picture is** is worked out from the 3D model, never guessed: the walk around walls
+      and cases (`room_view.js` `showRoute(..., { geometry: true })`), its length, and the side seen from
+      the visitor standing in front of the picture (ahead, left, right, behind; same or opposite wall),
+      in `walks.js` `hintsFrom`. Gemini is given these facts to put into words. Without a 3D model the
+      bridge describes what the next picture looks like instead.
+    - Everything can be changed by hand: texts in each language, the order (↑ ↓), pictures added or taken
+      out (the directions follow the new order; ✨ Write the narration again rewrites the texts for it).
+      The 3D panel draws the walk with numbered stops. Tick **On visitors' phones** and **Save**.
+    - Walks are kept in one file, `twins/<twin>/walks/walks.json` in the `ar` bucket (no new table: nothing
+      to run in Supabase).
+    - **Visitors** open the walk's link or QR code (`walk.html?twin=<id>&walk=<id>`), choose a language
+      and start the camera. The phone shows which picture to find next (its thumbnail, the bridge text
+      and e.g. "≈ 5 m · on your left"); when the camera recognises it (the twin's published file, as in
+      the visitor app), the text for that stop opens. Texts are read aloud by the phone's own voice
+      (🔊 turns it off). Another picture of the walk offers to jump there; a picture not in the walk only
+      says so; any stop can be skipped. The progress is kept on the phone for 3 hours.
 
 **Set up once in Supabase:**
 
