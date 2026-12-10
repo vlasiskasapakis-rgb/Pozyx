@@ -77,8 +77,8 @@
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
-<script src="i18n_dict.js?v=2026-12-10h"></script>
-<script src="i18n.js?v=2026-12-10f"></script>
+<script src="i18n_dict.js?v=2026-12-10i"></script>
+<script src="i18n.js?v=2026-12-10i"></script>
 </head>
 <body>
 <div id="ar"></div>
@@ -122,6 +122,7 @@
   <p id="whoHint" hidden>Then choose who is visiting.</p>
   <div id="who" class="who" hidden><label for="whoSel">Who is visiting?</label><select id="whoSel"></select></div>
   <button id="btnStart" disabled>Start camera</button>
+  <p id="loadInfo" style="font-size:13px" hidden></p>
   <p id="clockInfo" style="font-size:13px"></p>
 </div>
 
@@ -129,8 +130,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10f';
-import { loadNarration, narrationText, speakText } from './narration.js?v=2026-12-10f';
+import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10i';
+import { loadNarration, narrationText, speakText } from './narration.js?v=2026-12-10i';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -725,6 +726,44 @@ async function loadContent() {
   renderLanguages();
   renderAudiences();
   renderChoices();
+  prefetchMind();   // the pictures download while the visitor chooses the language and category
+}
+
+/* ---------- the pictures to recognise: downloaded ahead, with progress ----------
+   The published file is fetched as soon as the page has loaded and handed to MindAR from memory,
+   so Start only has to open the camera; the start screen shows how much has come. */
+let mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
+function loadText() {
+  if (mindUrl) return 'The pictures are ready.';
+  const n = published ? published.target_ids.length : 0, what = `${n} picture${n === 1 ? '' : 's'}`;
+  return mindPct ? `Loading ${what}… ${mindPct}%` : mindMb >= 0.1 ? `Loading ${what}… ${mindMb.toFixed(1)} MB` : `Loading ${what}…`;
+}
+function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
+function prefetchMind() {
+  if (mindP || !published || !published.mind_path) return mindP;
+  const src = db.fileUrl(published.mind_path);
+  mindP = (async () => {
+    const r = await fetch(src);
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    const total = +r.headers.get('content-length') || 0, chunks = [];
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader();
+      let got = 0;
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        chunks.push(value); got += value.length;
+        // the server may send it compressed (deploy/speed.sh): then its size is not known ahead
+        if (total && !r.headers.get('content-encoding')) { const p = Math.min(99, Math.round(got / total * 100)); if (p !== mindPct) { mindPct = p; showLoad(); } }
+        else if (got / 1e6 - mindMb >= 0.1) { mindMb = got / 1e6; showLoad(); }
+      }
+    } else chunks.push(new Uint8Array(await r.arrayBuffer()));
+    mindUrl = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));
+    showLoad();
+    return mindUrl;
+  })().catch((e) => { console.warn('pictures not loaded ahead:', e); $('loadInfo').hidden = true; return src; });   // MindAR fetches it itself then
+  showLoad();
+  return mindP;
 }
 
 async function startAR() {
@@ -733,10 +772,16 @@ async function startAR() {
   if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap
   touchVisit();   // the chosen language and category: a new visit when they changed
   $('btnStart').disabled = true;
+  const wait = setInterval(() => { if (!mindUrl) $('startInfo').textContent = loadText(); }, 200);
+  if (!mindUrl) $('startInfo').textContent = loadText();
+  const src = (await prefetchMind()) || db.fileUrl(published.mind_path);
+  clearInterval(wait);
   $('startInfo').textContent = 'Starting the camera…';
+  $('loadInfo').hidden = true;
+  let prep = 0;
   try {
     const mind = new MindARThree({
-      container: $('ar'), imageTargetSrc: db.fileUrl(published.mind_path), ...TRACKING,
+      container: $('ar'), imageTargetSrc: src, ...TRACKING,
       uiLoading: 'no', uiScanning: 'no', uiError: 'no',
     });
     const { renderer, scene, camera } = mind;
@@ -776,7 +821,9 @@ async function startAR() {
       anchor.onTargetLost = () => found.delete(i);
     }
     arAnchors = anchors;
+    prep = setTimeout(() => { $('startInfo').textContent = 'Getting the recognition of the pictures ready…'; }, 1500);   // after the camera, MindAR reads the pictures
     await mind.start();
+    clearTimeout(prep);
     arCamera = camera;
     $('ar').addEventListener('click', onTap);
     $('startScreen').hidden = true;
@@ -804,6 +851,7 @@ async function startAR() {
     });
     window.__ar = { mind, found, anchors, media, showSay: (id) => showSay(targetsById.get(id)), get dist() { return dist; }, get look() { return look; }, get pose() { return pose; }, poseQueue, cameraPose };   // for testing
   } catch (e) {
+    clearTimeout(prep);
     $('startInfo').textContent = `Could not start the camera: ${e.message || e}. Allow camera access for this page and try again.`;
     $('startInfo').className = 'err';
     $('btnStart').disabled = false;

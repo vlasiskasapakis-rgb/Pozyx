@@ -1,6 +1,12 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Loading {} pictures…":{"el": "Φόρτωση {1} πινάκων…", "it": "Caricamento di {1} quadri…", "es": "Cargando {1} cuadros…"},
+"Loading {} pictures… {}%":{"el": "Φόρτωση {1} πινάκων… {2}%", "it": "Caricamento di {1} quadri… {2}%", "es": "Cargando {1} cuadros… {2}%"},
+"Loading {} pictures… {} MB":{"el": "Φόρτωση {1} πινάκων… {2} MB", "it": "Caricamento di {1} quadri… {2} MB", "es": "Cargando {1} cuadros… {2} MB"},
+"Loading {} picture…":{"el": "Φόρτωση {1} πίνακα…", "it": "Caricamento di {1} quadro…", "es": "Cargando {1} cuadro…"},
+"Loading {} picture… {}%":{"el": "Φόρτωση {1} πίνακα… {2}%", "it": "Caricamento di {1} quadro… {2}%", "es": "Cargando {1} cuadro… {2}%"},
+"Loading {} picture… {} MB":{"el": "Φόρτωση {1} πίνακα… {2} MB", "it": "Caricamento di {1} quadro… {2} MB", "es": "Cargando {1} cuadro… {2} MB"},
 "✨ Texts read aloud for all images…":{"el": "✨ Κείμενα ανάγνωσης για όλες τις εικόνες…", "it": "✨ Testi letti per tutte le immagini…", "es": "✨ Textos leídos para todas las imágenes…"},
 "✨ Texts read aloud for all images":{"el": "✨ Κείμενα ανάγνωσης για όλες τις εικόνες", "it": "✨ Testi letti per tutte le immagini", "es": "✨ Textos leídos para todas las imágenes"},
 "Gemini writes the missing texts read aloud of every image, for the visitor categories and languages you choose":{"el": "Το Gemini γράφει τα κείμενα ανάγνωσης που λείπουν σε κάθε εικόνα, για τις κατηγορίες και γλώσσες που επιλέγεις", "it": "Gemini scrive i testi letti mancanti di ogni immagine, per le categorie e lingue scelte", "es": "Gemini escribe los textos leídos que faltan en cada imagen, para las categorías e idiomas que elijas"},
