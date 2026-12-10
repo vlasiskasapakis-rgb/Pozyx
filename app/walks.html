@@ -520,7 +520,7 @@ async function screenPictures(prompt, aud, all) {
     }
     parts.push({ text: `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}.` });
     const ans = await geminiJson(`You help a museum curator plan a walk. Below are some of the museum's pictures (#1, #2…), each with what the museum knows about it${vision ? ' and a small image of it' : ''}.
-Which of them fit the curator's request? Follow the request strictly: if it names an artist, a period, a place or a subject, choose only pictures that match it.
+Which of them fit the curator's request? Follow the request strictly: if it names artists, periods or places, choose only pictures that match them. If it names several artists, keep the works of EACH of them. A story or theme in the request (e.g. a myth or a novel) is the thread the narration will follow: it does not leave out the works of an artist the curator asked for.
 Answer with JSON only: {"fit": [the numbers of the pictures that fit; [] if none]}`, parts);
     for (const n of (ans.fit || [])) { const k = parseInt(String(n).replace('#', ''), 10); if (k >= 1 && k <= chunk.length && !keep.includes(chunk[k - 1])) keep.push(chunk[k - 1]); }
   }
@@ -553,7 +553,8 @@ async function planWalk(prompt, aud, max) {
   parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
     + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
   const system = `You plan a walk through a museum space: a narrated tour from picture to picture.
-Choose the pictures that fit the curator's request: what they show, their colours, animals, people, stories. Follow the request strictly: if it names an artist, a period, a place or a subject, choose only pictures that match it. For each picture you get a small image of it and what the museum knows about it (title, creator, year, what it shows); look at the pictures and add what you know about the works and their creators. and put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
+Choose the pictures that fit the curator's request: what they show, their colours, animals, people, stories. Follow the request strictly: if it names artists, periods or places, choose only pictures that match them; if it names several artists, include works of EACH of them. A story or theme in the request is the thread of the narration, not a reason to leave out an artist the curator asked for. For each picture you get a small image of it and what the museum knows about it (title, creator, year, what it shows); look at the pictures and add what you know about the works and their creators. and put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
+The curator's wishes about the order come first: if they say e.g. "first the works of X, then those of Y", keep exactly that order, even if the walk becomes longer; make it easy to walk only within it.
 Use only the pictures listed (#1, #2…). At least 2, at most the number asked.
 Answer with JSON only: {"title": "a short inviting title in English", "stops": [numbers of the pictures in walking order], "why": "one sentence"}`;
   setBusy('Gemini is choosing the pictures and their order…');
