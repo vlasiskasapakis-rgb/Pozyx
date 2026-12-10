@@ -9,10 +9,12 @@ SB="${SB:-/opt/adaptech/supabase}"
 SITE_BRANCH="${SITE_BRANCH:-main}"
 [ "$(id -u)" = 0 ] || { echo "run it with sudo: sudo bash $0" >&2; exit 1; }
 
-if [ "${1:-}" != "--config-only" ]; then
+if [ "${1:-}" != "--config-only" ] && [ -z "${ADAPTECH_UPDATED:-}" ]; then
   git -C "$WWW" fetch -q origin "$SITE_BRANCH"
   git -C "$WWW" reset -q --hard "origin/$SITE_BRANCH"
   echo "Pages now at: $(git -C "$WWW" log -1 --format='%h %s')"
+  # The pull may have brought a newer copy of this script: run that one for the rest
+  ADAPTECH_UPDATED=1 exec bash "$WWW/deploy/update.sh" "$@"
 fi
 
 # Small, safe database changes the newer pages need (each can run again without harm)
