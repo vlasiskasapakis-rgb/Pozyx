@@ -134,6 +134,8 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    with the phone's voice when the visitor points the camera at it. **✨ Write** (Gemini, from the
    picture and your notes), **🌐 Translate** into the other languages, **▶ Listen**. Saved as you
    type in `twins/<twin>/narration/narration.json` (no new table, no Publish needed; `narration.js`).
+   **✨ Texts read aloud for all images…** (left, under the images) writes the missing ones for every
+   image, category and language at once; texts already written are kept and given to Gemini.
 2. Pick an image. There is one set of content per visitor category and language (the earlier
    **AI assisted** mode was taken out: its items stay in the database, hidden, and **Copy items
    from … AI assisted (earlier)** brings them into the content visitors see).
