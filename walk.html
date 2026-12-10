@@ -267,10 +267,11 @@ function onSeen(id) {
 /* ---------- the pictures to recognise (the twin's published .mind file) ----------
    Downloaded as soon as the page opens, with its progress shown, and handed to MindAR from memory,
    so Start only has to open the camera. */
-let mindUrl = '', mindP = null, mindPct = 0;
+let mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
 function loadText() {
   if (mindUrl) return 'The pictures are ready.';
-  return mindPct ? `Loading the pictures… ${mindPct}%` : 'Loading the pictures…';
+  // the server may send it compressed (deploy/speed.sh): then its size is not known ahead, only what came
+  return mindPct ? `Loading the pictures… ${mindPct}%` : mindMb >= 0.1 ? `Loading the pictures… ${mindMb.toFixed(1)} MB` : 'Loading the pictures…';
 }
 function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
 function prefetchMind() {
@@ -287,7 +288,8 @@ function prefetchMind() {
         const { done, value } = await rd.read();
         if (done) break;
         chunks.push(value); got += value.length;
-        if (total) { const p = Math.min(99, Math.round(got / total * 100)); if (p !== mindPct) { mindPct = p; showLoad(); } }
+        if (total && !r.headers.get('content-encoding')) { const p = Math.min(99, Math.round(got / total * 100)); if (p !== mindPct) { mindPct = p; showLoad(); } }
+        else if (got / 1e6 - mindMb >= 0.1) { mindMb = got / 1e6; showLoad(); }
       }
     } else chunks.push(new Uint8Array(await r.arrayBuffer()));
     mindUrl = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));

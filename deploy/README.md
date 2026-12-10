@@ -53,6 +53,10 @@ It renews by itself.
 ## Later
 
 - New pages from GitHub: `sudo bash /var/www/adaptech/deploy/update.sh`
+- Faster AR downloads (once, on a server installed before it was added): `sudo bash /var/www/adaptech/deploy/speed.sh`.
+  nginx then sends the AR recognition file (`.mind`), 3D models, data and scripts gzip-compressed (a `.mind`
+  file about 2.3 times smaller); browsers unpack them by themselves. It checks the setting with `nginx -t`
+  and undoes it if nginx refuses it; the old file stays as `/etc/nginx/sites-available/adaptech.before-speed`.
 - Studio (tables, accounts, files): from your computer `ssh -L 8000:127.0.0.1:8000 you@adaptech.aegean.gr`,
   then http://localhost:8000 (user and password: `sudo grep DASHBOARD_ /opt/adaptech/supabase/.env`).
 - Supabase status / logs: `cd /opt/adaptech/supabase && sudo docker compose ps` / `sudo docker compose logs -f auth`

@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Loading the pictures… {} MB":{"el": "Φόρτωση των πινάκων… {1} MB", "it": "Caricamento dei quadri… {1} MB", "es": "Cargando los cuadros… {1} MB"},
 "The pictures are ready.":{"el": "Οι πίνακες είναι έτοιμοι.", "it": "I quadri sono pronti.", "es": "Los cuadros están listos."},
 "Loading the pictures…":{"el": "Φόρτωση των πινάκων…", "it": "Caricamento dei quadri…", "es": "Cargando los cuadros…"},
 "Loading the pictures… {}%":{"el": "Φόρτωση των πινάκων… {1}%", "it": "Caricamento dei quadri… {1}%", "es": "Cargando los cuadros… {1}%"},
