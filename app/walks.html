@@ -70,7 +70,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12a"></script>
+<script src="../i18n_dict.js?v=2026-12-12b"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -120,6 +120,7 @@
         <label class="f">Ending <span class="muted small">(after the last picture)</span><textarea id="wOutro" rows="2" data-no-i18n></textarea></label>
         <div class="row">
           <button id="btnRewrite" class="ai" title="Gemini writes the narration again for the pictures in this order, in every language">✨ Write the narration again</button>
+          <button id="btnFillMissing" class="ai" hidden title="Gemini writes only the texts that are still empty, for every category and language">✨ Fill in the missing texts</button>
           <button id="btnTranslate" class="ai" title="Gemini translates this language's narration into the walk's other languages">🌐 Translate to the other languages</button>
           <span class="spacer"></span>
           <button id="btnDelete" class="danger">Delete walk</button>
@@ -297,7 +298,21 @@ async function geminiModels(key) {
   out.push('gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite');
   return [...new Set(out.filter(Boolean))].slice(0, 8);
 }
+// One Gemini answer as JSON, waiting and trying again when the free per-minute limit is reached, when
+// there is no answer in time or when the answer is not readable
 async function geminiJson(system, parts) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await geminiJsonOnce(system, parts); }
+    catch (e) {
+      const limit = /free limit/.test(e.message), again = /no answer in time|no JSON|not valid JSON|Unexpected|JSON|50\d|overloaded|UNAVAILABLE|INTERNAL/i.test(e.message);
+      if (/key is not valid/.test(e.message) || !(limit && attempt < 3) && !(again && attempt < 2)) throw e;
+      const was = $('busy').textContent, wait = limit ? 60 : 5;
+      for (let s = wait; s > 0; s--) { setBusy(T(`Gemini's free limit per minute is reached: waiting ${s} s…`)); await new Promise(r => setTimeout(r, 1000)); }
+      setBusy(was);
+    }
+  }
+}
+async function geminiJsonOnce(system, parts) {
   const apiKey = lsGet('pozyx.gemini.key');
   let last = null;
   const models = await geminiModels(apiKey);
@@ -401,7 +416,7 @@ function compass(face) {   // the model's -z is "north" on the plan
 }
 
 // 2. The narration for the pictures in their order, in one language
-async function writeNarration(w, lg) {
+async function writeNarration(w, lg, onlyMissing = false) {
   const aud = audName(w.audience) || 'all visitors';
   const parts = [];
   for (let i = 0; i < w.stops.length; i++) {
@@ -423,28 +438,54 @@ Sources: "About the work" (title, creator, year, what it shows) and what the mus
 Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", "bridge": ""}], "outro": ""} with exactly ${w.stops.length} stops in the same order.`;
   const ans = await geminiJson(system, parts);
   const st = Array.isArray(ans.stops) ? ans.stops : [];
-  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v) o[lg] = clean(v); return o; };
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt(o, lg))) o[lg] = clean(v); return o; };
   w.title = set(w.title, ans.title);
   w.intro = set(w.intro, ans.intro);
   w.outro = set(w.outro, ans.outro);
   w.stops.forEach((s, i) => { s.here = set(s.here, (st[i] || {}).here); s.bridge = set(s.bridge, i < w.stops.length - 1 ? (st[i] || {}).bridge : ''); });
 }
 // 3. The other languages, translated from one
-async function translateNarration(w, from, to) {
+async function translateNarration(w, from, to, onlyMissing = false) {
   const src = { title: pick(w.title, from), intro: pick(w.intro, from), outro: pick(w.outro, from), stops: w.stops.map(s => ({ here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' })) };
-  const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly; translate only the texts. Answer with JSON only.`;
+  const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly, with all ${w.stops.length} stops and every field; translate only the texts. Answer with JSON only.`;
   const ans = await geminiJson(system, [{ text: JSON.stringify(src) }]);
-  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v) o[to] = clean(v); return o; };
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt(o, to))) o[to] = clean(v); return o; };
   w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); w.outro = set(w.outro, ans.outro);
   w.stops.forEach((s, i) => { const x = (ans.stops || [])[i] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); });
 }
-async function narrateAll(w, who = '') {
-  const langs = LANGS(), first = langs.includes(lang) ? lang : langs[0];
-  setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…` + (who ? ` (${who})` : ''));
-  await writeNarration(w, first);
+// The texts still empty in one language for the category shown (the walk's title is shared)
+const txt = (o, lg) => String((o || {})[lg] || '').trim();
+function missingIn(w, lg) {
+  let n = (txt(w.intro, lg) ? 0 : 1) + (txt(w.outro, lg) ? 0 : 1);
+  w.stops.forEach((s, i) => { if (!txt(s.here, lg)) n++; if (i < w.stops.length - 1 && !txt(s.bridge, lg)) n++; });
+  return n;
+}
+// Every category and language with texts still empty: [{ aud, lang, n }]
+function missingReport(w) {
+  if (!w || !w.stops.length) return [];
+  const back = w.audience, out = [];
+  for (const a of walkAudiences(w)) {
+    switchAudience(w, a);
+    for (const lg of LANGS()) { const n = missingIn(w, lg); if (n) out.push({ aud: a, lang: lg, n }); }
+  }
+  switchAudience(w, back);
+  return out;
+}
+// One category: write in the first language, then translate; each step is checked and tried again
+// (up to 3 times, only for the texts still empty) so no field is left empty without a word
+async function narrateAll(w, who = '', onlyMissing = false) {
+  const langs = LANGS(), first = langs.includes(lang) ? lang : langs[0], tag = who ? ` (${who})` : '';
+  let err = null;
+  for (let attempt = 0; attempt < 3 && missingIn(w, first) + (onlyMissing || attempt ? 0 : 1); attempt++) {
+    setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…` + tag + (attempt ? ` · ${T('again, for the texts still empty')}` : ''));
+    try { await writeNarration(w, first, onlyMissing || attempt > 0); } catch (e) { err = e; if (/key is not valid/.test(e.message)) throw e; break; }   // already tried again inside: no more now
+  }
+  if (missingIn(w, first) === w.stops.length * 2 + 1) throw err || new Error('Gemini wrote nothing');   // nothing to translate from
   for (const lg of langs.filter(l => l !== first)) {
-    setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + (who ? ` (${who})` : ''));
-    try { await translateNarration(w, first, lg); } catch (e) { pozyxUi.toast(T('Could not translate:') + ' ' + e.message, 'err'); }
+    for (let attempt = 0; attempt < 3 && missingIn(w, lg) + (onlyMissing || attempt ? 0 : 1); attempt++) {
+      setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + tag + (attempt ? ` · ${T('again, for the texts still empty')}` : ''));
+      try { await translateNarration(w, first, lg, onlyMissing || attempt > 0); } catch (e) { err = e; if (/key is not valid/.test(e.message)) throw e; break; }
+    }
   }
 }
 
@@ -489,14 +530,34 @@ $('wAuds').addEventListener('change', (e) => {
 // Another category's texts in the fields (the pictures stay)
 $('wAud').onchange = () => { switchAudience(cur, $('wAud').value); renderTexts(); renderStops(); renderInfo(); };
 // The narration of every category of the walk (then back to the one that was shown)
-async function narrateAllAuds(w) {
-  const back = w.audience;
-  for (const a of walkAudiences(w)) {
-    switchAudience(w, a);
-    if (walkAudiences(w).length > 1) setBusy(`Gemini is writing for ${audName(a) || a}…`);
-    await narrateAll(w, walkAudiences(w).length > 1 ? audName(a) : '');
-  }
-  switchAudience(w, back);
+// Returns what is still missing after it ([] when every text is written)
+async function narrateAllAuds(w, onlyMissing = false) {
+  const back = w.audience, many = walkAudiences(w).length > 1;
+  const todo = onlyMissing ? new Set(missingReport(w).map(m => m.aud)) : null;
+  try {
+    for (const a of walkAudiences(w)) {
+      if (todo && !todo.has(a)) continue;
+      switchAudience(w, a);
+      if (many) setBusy(`Gemini is writing for ${audName(a) || a}…`);
+      try { await narrateAll(w, many ? audName(a) : '', onlyMissing); }
+      catch (e) { if (/key is not valid/.test(e.message)) throw e; console.warn('narration', a, e); }   // the other categories go on
+    }
+  } finally { switchAudience(w, back); }
+  return missingReport(w);
+}
+// After writing: done, or which texts are still empty (✨ Fill in the missing texts writes them)
+function narrationResult(missing, okMsg) {
+  renderMissing();
+  if (!missing.length) { pozyxUi.toast(T(okMsg)); return; }
+  const byAud = new Map();
+  for (const m of missing) { const k = audName(m.aud) || T('all visitors'); byAud.set(k, [...(byAud.get(k) || []), LANG_NAMES[m.lang] || m.lang || '']); }
+  const where = [...byAud].map(([a, ls]) => `${a} (${ls.filter(Boolean).join(', ')})`).join(', ');
+  pozyxUi.toast(T(`Some texts are still empty: ${where}. Gemini may be busy: press ✨ Fill in the missing texts in a minute.`), 'err', 9000);
+}
+function renderMissing() {
+  const n = cur ? missingReport(cur).reduce((t, m) => t + m.n, 0) : 0;
+  $('btnFillMissing').hidden = !n;
+  $('btnFillMissing').textContent = T(`✨ Fill in the missing texts (${n})`);
 }
 
 /* ---------- one walk ---------- */
@@ -605,6 +666,7 @@ function renderInfo() {
   const min = Math.max(1, Math.round(sec / 60));
   cur.minutes = min;
   $('wInfo').textContent = `${cur.stops.length} ${cur.stops.length === 1 ? 'stop' : 'stops'} · ≈ ${min} min` + (cur.walk_m ? ` · ≈ ${cur.walk_m} m of walking` : '');
+  renderMissing();
 }
 const walkUrl = (w) => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}&walk=${encodeURIComponent(w.id)}`, location.href).href;
 /* ---------- statistics: what visitors did on this walk (walk.html records it, supabase/walk_stats.sql) ----------
@@ -822,16 +884,29 @@ $('btnRewrite').onclick = async () => {
     : 'Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
   withBusy('Could not write', async () => {
     await drawRoute();
-    await narrateAllAuds(cur);
-    setDirty(); renderTexts(); renderStops(); renderInfo(); renderList();
-    pozyxUi.toast(T('Done. Read the texts and correct them, then Save: AI can be wrong.'));
+    try { var missing = await narrateAllAuds(cur); }
+    finally { setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
+    narrationResult(missing, 'Done. Read the texts and correct them, then Save: AI can be wrong.');
+  });
+};
+$('btnFillMissing').onclick = async () => {
+  if (!cur || !(await needKey())) return;
+  withBusy('Could not write', async () => {
+    await drawRoute();
+    try { var missing = await narrateAllAuds(cur, true); }
+    finally { setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
+    narrationResult(missing, 'Done: every text is written. Read them, then Save.');
   });
 };
 $('btnTranslate').onclick = async () => {
   if (!cur || LANGS().length < 2 || !(await needKey())) { if (LANGS().length < 2) pozyxUi.toast(T('This space has one language: add more with Languages… in the AR editor.')); return; }
   withBusy('Could not translate', async () => {
-    for (const lg of LANGS().filter(l => l !== lang)) { setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`); await translateNarration(cur, lang, lg); }
-    setDirty(); renderList();
+    for (const lg of LANGS().filter(l => l !== lang)) {
+      setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`);
+      await translateNarration(cur, lang, lg);
+      for (let a = 0; a < 2 && missingIn(cur, lg) > missingIn(cur, lang); a++) { setBusy(`Translating into ${LANG_NAMES[lg] || lg}… · ${T('again, for the texts still empty')}`); await translateNarration(cur, lang, lg, true); }
+    }
+    setDirty(); renderList(); renderMissing();
     pozyxUi.toast(T('Translated. Check the other languages, then Save.'));
   });
 };
@@ -862,10 +937,13 @@ $('aiDlg').addEventListener('close', () => {
     select(w);
     setBusy('Working out the way from picture to picture…');
     await drawRoute();
-    await narrateAllAuds(w);
-    if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
-    setDirty(); select(w);
-    pozyxUi.toast(T('The walk is ready. Read it, change what you like, then Save.'));
+    let missing = [];
+    try { missing = await narrateAllAuds(w); }
+    finally {
+      if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
+      setDirty(); select(w);
+    }
+    narrationResult(missing, 'The walk is ready. Read it, change what you like, then Save.');
   });
 });
 

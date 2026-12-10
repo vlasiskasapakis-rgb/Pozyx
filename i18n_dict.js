@@ -1,6 +1,17 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Gemini is writing the narration in {}…{}":{"el": "Το Gemini γράφει την αφήγηση στα {1}…{2}", "it": "Gemini scrive la narrazione in {1}…{2}", "es": "Gemini escribe la narración en {1}…{2}"},
+"Translating into {}…{}":{"el": "Μετάφραση στα {1}…{2}", "it": "Traduzione in {1}…{2}", "es": "Traduciendo al {1}…{2}"},
+"again, for the texts still empty":{"el": "ξανά, για τα κείμενα που λείπουν", "it": "di nuovo, per i testi ancora vuoti", "es": "otra vez, para los textos aún vacíos"},
+"Gemini's free limit per minute is reached: waiting {} s…":{"el": "Εξαντλήθηκε το δωρεάν όριο του Gemini ανά λεπτό: αναμονή {1} s…", "it": "Raggiunto il limite gratuito di Gemini al minuto: attesa {1} s…", "es": "Se alcanzó el límite gratuito de Gemini por minuto: esperando {1} s…"},
+"Some texts are still empty: {}. Gemini may be busy: press ✨ Fill in the missing texts in a minute.":{"el": "Κάποια κείμενα είναι ακόμα κενά: {1}. Ίσως το Gemini είναι απασχολημένο: πάτα ✨ Συμπλήρωσε τα κείμενα που λείπουν σε ένα λεπτό.", "it": "Alcuni testi sono ancora vuoti: {1}. Gemini potrebbe essere occupato: premi ✨ Completa i testi mancanti tra un minuto.", "es": "Algunos textos siguen vacíos: {1}. Puede que Gemini esté ocupado: pulsa ✨ Completar los textos que faltan dentro de un minuto."},
+"✨ Fill in the missing texts ({})":{"el": "✨ Συμπλήρωσε τα κείμενα που λείπουν ({1})", "it": "✨ Completa i testi mancanti ({1})", "es": "✨ Completar los textos que faltan ({1})"},
+"✨ Fill in the missing texts":{"el": "✨ Συμπλήρωσε τα κείμενα που λείπουν", "it": "✨ Completa i testi mancanti", "es": "✨ Completar los textos que faltan"},
+"Gemini writes only the texts that are still empty, for every category and language":{"el": "Το Gemini γράφει μόνο τα κείμενα που είναι ακόμα κενά, για κάθε κατηγορία και γλώσσα", "it": "Gemini scrive solo i testi ancora vuoti, per ogni categoria e lingua", "es": "Gemini escribe solo los textos aún vacíos, para cada categoría e idioma"},
+"Done: every text is written. Read them, then Save.":{"el": "Έτοιμο: γράφτηκαν όλα τα κείμενα. Διάβασέ τα και μετά πάτα Αποθήκευση.", "it": "Fatto: tutti i testi sono scritti. Leggili, poi Salva.", "es": "Hecho: todos los textos están escritos. Léelos y luego Guarda."},
+"Gemini wrote nothing":{"el": "Το Gemini δεν έγραψε τίποτα", "it": "Gemini non ha scritto nulla", "es": "Gemini no escribió nada"},
+"all visitors":{"el": "όλους τους επισκέπτες", "it": "tutti i visitatori", "es": "todos los visitantes"},
 "About the pictures…":{"el": "Για τους πίνακες…", "it": "Sulle opere…", "es": "Sobre las obras…"},
 "About the pictures":{"el": "Για τους πίνακες", "it": "Sulle opere", "es": "Sobre las obras"},
 "Title, creator, year and what each picture shows: Gemini fills them in once, you check. Gemini uses them for texts and walks":{"el": "Τίτλος, δημιουργός, χρονιά και τι δείχνει κάθε εικόνα: το Gemini τα συμπληρώνει μία φορά και εσύ τα ελέγχεις. Το Gemini τα χρησιμοποιεί για τα κείμενα και τους περιπάτους", "it": "Titolo, autore, anno e cosa mostra ogni immagine: Gemini li compila una volta, tu li controlli. Gemini li usa per i testi e i percorsi", "es": "Título, autor, año y qué muestra cada imagen: Gemini los rellena una vez y tú los compruebas. Gemini los usa para los textos y los recorridos"},
