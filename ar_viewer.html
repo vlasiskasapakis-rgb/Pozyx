@@ -137,6 +137,9 @@ const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
 // ?twin=<id>: a Digital Twin's visitor app (app/). No sign-in; each phone is a visit, no Pozyx.
 const TWIN = new URLSearchParams(location.search).get('twin') || '';
+// What is looked at, for how long, how far, and the last looks: no longer shown to visitors (still
+// measured and saved for the statistics). ?stats=1 shows them again, for testing.
+const SHOW_STATS = new URLSearchParams(location.search).get('stats') === '1';
 if (TWIN && db) db.setTwin(TWIN, { auth: false });
 const KEY = 'arviewer.v1' + (TWIN ? '.' + TWIN : '');
 const VISIT_GAP_MS = 2 * 60 * 60 * 1000;   // a phone unused for 2 hours starts a new visit
@@ -397,6 +400,7 @@ function finishLook(l, end) {
   send();
 }
 function renderRecent() {
+  if (!SHOW_STATS) { $('recent').innerHTML = ''; return; }
   $('recent').innerHTML = recent.slice(0, 4).map(r =>
     `<li><span>${esc(r.name)}${r.mode === 'ai' ? ' · AI' : ''}</span><span class="d">${hms(r.start)} · ${(r.ms / 1000).toFixed(1)} s${r.dist ? ` · ${r.dist.toFixed(1)} m` : ''}</span></li>`).join('');
 }
@@ -597,7 +601,7 @@ function sideText(h, v) {
 }
 function renderDistance() {
   const el = $('distNow');
-  if (!dist) { el.hidden = true; return; }
+  if (!SHOW_STATS || !dist) { el.hidden = true; return; }
   const t = targetsById.get(published.target_ids[dist.idx]);
   const w = t && +t.width_m;
   const side = sideText(dist.h, dist.v);
@@ -902,6 +906,7 @@ function renderLookNow() {
   $('cross').classList.toggle('on', on);
   el.classList.toggle('on', on);
   el.classList.toggle('help', !on && performance.now() - idleSince > 8000);
+  el.hidden = !SHOW_STATS && on;   // visitors see only the aim hint, not what they look at and for how long
   el.textContent = on
     ? `Looking at ${targetsById.get(published.target_ids[look.idx]).name} · ${((now() - look.start) / 1000).toFixed(1)} s`
     : performance.now() - idleSince > 8000 ? 'Hold the phone still, 1–3 m from a painting, with the whole painting on the screen'
