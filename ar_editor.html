@@ -28,6 +28,9 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  .walkbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; background: #fff6e0; border-bottom: 1px solid #e8c770; color: #4a3a10; }
+  .walkbar .grow { flex: 1; }
+  @media (prefers-color-scheme: dark) { .walkbar { background: #3a2f12; border-color: #6b5520; color: #f3e2b0; } }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
   h1 { font-size: 18px; font-weight: 600; margin: 0 auto 0 0; }
@@ -241,7 +244,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-10j"></script>
+<script src="i18n_dict.js?v=2026-12-10k"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -267,6 +270,14 @@
   </div>
 </header>
 
+<div id="walkBar" class="walkbar" hidden>
+  <b>🚶 AR of the walk: <span id="walkTitle" data-no-i18n></span></b>
+  <span class="hint" style="margin:0">Changes here are only for this walk; the AR editor's content stays as it is. Pictures without their own items show the AR editor's in the walk.</span>
+  <span class="grow"></span>
+  <button id="walkCopy" title="Copies the AR editor's items to every picture of the walk that has none of its own, to change them here">Copy the AR editor's content</button>
+  <button id="walkReset" class="danger" title="Deletes this walk's own items on the chosen picture: the walk shows the AR editor's again">↺ This picture as in the AR editor</button>
+  <a class="btn" id="walkBack" href="app/walks.html">← Back to the walks</a>
+</div>
 <main>
   <aside class="card images">
     <div class="imghead"><h2>Images</h2><span class="imgbtns"><button id="btnPhoto" class="small" title="Take a photo of a picture with the phone's camera, then straighten it">📷 Photo</button><button id="btnUpload" class="primary small">+ Add images</button></span></div>
@@ -411,6 +422,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-10f';
+import { loadWalks, pick as pickText } from './walks.js?v=2026-12-10k';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
 
 const $ = (id) => document.getElementById(id);
@@ -438,7 +450,11 @@ const PICKERS = { image: 'fileImage', model: 'fileModel', audio: 'fileAudio', vi
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
 // Only Generic now (one set of content per category and language); items saved earlier as AI assisted
 // are kept in the database, hidden, and can be brought over with "Copy from"
-const mode = 'generic';
+// A walk's own AR (?walk=<id>, from the Walks page): its items are kept with mode 'walk:<id>', apart
+// from the AR editor's; the walk shows them instead of the AR editor's on the pictures that have any.
+const WALK = new URLSearchParams(location.search).get('walk') || '';
+const mode = WALK ? 'walk:' + WALK : 'generic';
+const isWalkMode = (m) => String(m || '').startsWith('walk:');
 const modeOf = (o) => o.mode || 'generic';
 // Visitor category being edited: '' = Everyone (items with no audience), or an ar_audiences id
 let audiences = [], audiencesReady = false;
@@ -585,19 +601,23 @@ async function loadAll() {
   renderAudBar();
   renderLangBar();
   adoptItems();
-  selectTarget(targets[0] ? targets[0].id : null);
+  if (WALK) await setupWalk();
+  const want = new URLSearchParams(location.search).get('target');
+  selectTarget(targets.some(t => t.id === want) ? want : walkInfo && walkInfo.ids[0] ? walkInfo.ids[0] : targets[0] ? targets[0].id : null);
   renderPublishState();
   checkMissingQuality();
 }
 
 /* ---------- images (targets) ---------- */
 function renderTargetList() {
-  $('targetList').innerHTML = targets.length ? targets.map(t => {
-    const g = itemsOf(t.id, 'generic').length;
+  const shown = walkInfo ? walkInfo.ids.map(id => targets.find(t => t.id === id)).filter(Boolean) : targets;
+  $('targetList').innerHTML = shown.length ? shown.map(t => {
+    const g = itemsOf(t.id).length;
+    const own = walkInfo && (overlaysBy.get(t.id) || []).some(o => modeOf(o) === mode);
 
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
       <img src="${esc(fileUrl(t.image_path))}" alt="">
-      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}${g} item${g === 1 ? '' : 's'}</span><br>${qualityBadge(t)}</span></button>`;
+      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}${g} item${g === 1 ? '' : 's'}</span><br>${walkInfo ? `<span class="tmeta">${own ? 'Own AR for this walk' : 'Shows the AR editor\'s content'}</span>` : qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
 
@@ -1017,8 +1037,8 @@ let narr = { version: 1, texts: {} }, narrReady = false, narrTimer = null, narrS
 loadNarration(db).then(d => { narr = d; narrReady = true; renderSay(); }).catch(e => { console.warn('narration', e); narrReady = true; renderSay(); });
 function renderSay() {
   const box = $('sayBox'); if (!box) return;
-  box.hidden = !selTarget;
-  if (!selTarget) return;
+  box.hidden = !selTarget || !!WALK;   // a walk has its own texts (Walks page)
+  if (!selTarget || WALK) return;
   const ta = $('sayText');
   if (document.activeElement !== ta || ta.dataset.key !== sayKey()) ta.value = narrationText(narr, selTarget.id, aud, clang);
   ta.dataset.key = sayKey();
@@ -1269,23 +1289,71 @@ async function replaceAsset(file) {
   schedulePreview();
 }
 
+/* ---------- the AR of a walk (?walk=<id>) ----------
+   The same editor on the walk's own copy of the items: the bar on top says so, and the tools for the
+   whole twin (images, publishing, categories, texts read aloud) are hidden. */
+let walkInfo = null;   // { title, ids }
+async function setupWalk() {
+  let w = null;
+  try { w = (await loadWalks(db)).walks.find(x => x.id === WALK) || null; } catch (e) { console.warn(e); }
+  const ids = w ? [...new Set(w.stops.map(s => s.target_id))].filter(id => targets.some(t => t.id === id)) : targets.map(t => t.id);
+  walkInfo = { title: w ? pickText(w.title, clang) || 'Untitled walk' : 'Walk', ids };
+  document.body.classList.add('walkmode');
+  $('walkBar').hidden = false;
+  $('walkTitle').textContent = walkInfo.title;
+  $('walkBack').href = `app/walks.html?id=${encodeURIComponent(TWIN)}`;
+  for (const id of ['btnPublish', 'pubState', 'btnUpload', 'btnPhoto', 'btnDelTarget', 'btnFillAll', 'btnClearAll', 'btnAudiences', 'btnLanguages', 'sayBox', 'btnCoverage', 'btnSizes', 'viewerLink']) { const el = $(id); if (el) { el.hidden = true; el.style.display = 'none'; } }
+  $('targetName').readOnly = true;
+  document.title = `${walkInfo.title} · AR`;
+}
+// Copy the AR editor's items (every category and language) to the pictures of the walk that have none of their own
+async function walkCopyAll() {
+  const todo = walkInfo.ids.filter(id => !(overlaysBy.get(id) || []).some(o => modeOf(o) === mode));
+  const src = todo.flatMap(id => (overlaysBy.get(id) || []).filter(o => modeOf(o) === 'generic'));
+  if (!src.length) { pozyxUi.toast(todo.length ? 'The AR editor has no items on these pictures.' : 'Every picture of the walk has its own AR already.'); return; }
+  if (!(await pozyxUi.ask(`Copy the AR editor's ${src.length} items of ${todo.length} pictures into this walk, for every category and language? Then change them here as you like; the AR editor's stay as they are.`, { ok: 'Copy' }))) return;
+  const copies = src.map(o => ({ ...o, id: 'o_' + newId(), mode, updated_at_unix_ms: Date.now() }));
+  try { for (let i = 0; i < copies.length; i += 200) await db.upsert('ar_overlays', copies.slice(i, i + 200), 'id'); }
+  catch (e) { setStatus(`Could not copy: ${e.message}`, true); return; }
+  for (const c of copies) { (overlaysBy.get(c.target_id) || overlaysBy.set(c.target_id, []).get(c.target_id)).push(c); lastSaved.set(c.id, snap(c)); }
+  renderTargetList(); renderStage(); renderModeButtons(); schedulePreview();
+  setStatus(`Copied ${copies.length} items into this walk. Change them as you like; the AR editor's stay as they are.`);
+}
+// This picture back to the AR editor's content in the walk: its own items for the walk are deleted
+async function walkReset() {
+  if (!selTarget) return;
+  const mine = (overlaysBy.get(selTarget.id) || []).filter(o => modeOf(o) === mode);
+  if (!mine.length) { pozyxUi.toast('This picture already shows the AR editor\'s content in the walk.'); return; }
+  if (!(await pozyxUi.ask(`Delete this walk's own ${mine.length} items on "${selTarget.name}" (every category and language)? The walk then shows the AR editor's content on it.`, { ok: 'Delete', danger: true }))) return;
+  try { await db.request('ar_overlays?target_id=eq.' + encodeURIComponent(selTarget.id) + '&mode=eq.' + encodeURIComponent(mode), { method: 'DELETE', prefer: 'return=minimal' }); }
+  catch (e) { setStatus(`Could not delete: ${e.message}`, true); return; }
+  overlaysBy.set(selTarget.id, (overlaysBy.get(selTarget.id) || []).filter(o => modeOf(o) !== mode));
+  for (const o of mine) { lastSaved.delete(o.id); if (fileUnused(o.asset_path)) removeFileLater(o.asset_path); }
+  undoStack.length = 0; renderUndo();
+  selOverlay = null;
+  renderTargetList(); renderStage(); renderProps(); renderModeButtons(); schedulePreview();
+  setStatus('This picture shows the AR editor\'s content in the walk again.');
+}
+$('walkCopy').onclick = walkCopyAll;
+$('walkReset').onclick = walkReset;
+
 // Every item on every image, for all categories and languages (also the hidden AI assisted ones from
 // before); the images, the categories, the languages and the texts read aloud stay. Cannot be undone.
 async function clearAllItems() {
   $('toolsMenu').open = false;
-  const all = [...overlaysBy.values()].flat();
+  const all = [...overlaysBy.values()].flat().filter(o => !isWalkMode(modeOf(o)));   // walks keep their own
   if (!all.length) { pozyxUi.toast('There are no items on the images.'); return; }
-  const imgs = [...overlaysBy.entries()].filter(([, l]) => l.length).length;
+  const imgs = [...overlaysBy.entries()].filter(([, l]) => l.some(o => !isWalkMode(modeOf(o)))).length;
   if (!(await pozyxUi.ask(`Delete all ${all.length} items on ${imgs} image${imgs === 1 ? '' : 's'}, for every category and language? Their pictures, sounds, videos and 3D model files are deleted too. The images and the texts read aloud stay. This cannot be undone.`, { ok: 'Delete all', danger: true }))) return;
   setStatus('Deleting all items…');
-  const files = [...new Set(all.map(o => o.asset_path).filter(Boolean))];
   let done = 0;
   try {
     for (const [tid, list] of overlaysBy) {
-      if (!list.length) continue;
-      await db.request('ar_overlays?target_id=eq.' + encodeURIComponent(tid), { method: 'DELETE', prefer: 'return=minimal' });
-      done += list.length;
-      overlaysBy.set(tid, []);
+      const mine = list.filter(o => !isWalkMode(modeOf(o)));
+      if (!mine.length) continue;
+      await db.request('ar_overlays?target_id=eq.' + encodeURIComponent(tid) + '&mode=in.(generic,ai)', { method: 'DELETE', prefer: 'return=minimal' });
+      done += mine.length;
+      overlaysBy.set(tid, list.filter(o => isWalkMode(modeOf(o))));
     }
   } catch (e) {
     setStatus(`Could not delete everything (${done} of ${all.length} deleted): ${e.message}`, true);
@@ -1295,6 +1363,7 @@ async function clearAllItems() {
   for (const o of all) lastSaved.delete(o.id);
   undoStack.length = 0; renderUndo();
   selOverlay = null;
+  const files = [...new Set(all.map(o => o.asset_path).filter(p => fileUnused(p)))];   // not those a walk still uses
   if (files.length) db.removeFiles(files).catch(() => {});
   renderTargetList(); renderModeButtons(); renderStage(); renderProps(); schedulePreview();
   const msg = `Deleted all ${all.length} items. Phones show the images without items now.`;
@@ -1654,7 +1723,7 @@ async function setVisMode(m) {
   }
 }
 // Copy: every other set of items of this image (mode, category, language) that has any
-const setLabel = (m, a, l) => `${m === 'ai' ? 'AI assisted (earlier) · ' : ''}${audName(a)} · ${l ? LANG_NAMES[l] || l : 'No language'}`;
+const setLabel = (m, a, l) => `${m === 'ai' ? 'AI assisted (earlier) · ' : m === mode && WALK ? 'This walk · ' : isWalkMode(m) ? 'Another walk · ' : WALK ? 'AR editor · ' : ''}${audName(a)} · ${l ? LANG_NAMES[l] || l : 'No language'}`;
 function otherSets() {
   if (!selTarget) return [];
   const seen = new Map();

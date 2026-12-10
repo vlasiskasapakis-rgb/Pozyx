@@ -46,6 +46,13 @@ alter table tw_overlays add column if not exists twin_id uuid not null reference
 alter table tw_overlays drop constraint if exists tw_overlays_target_fk;
 alter table tw_overlays add constraint tw_overlays_target_fk foreign key (target_id) references tw_targets (id) on delete cascade;
 create index if not exists tw_overlays_twin on tw_overlays (twin_id);
+-- a walk's own AR items (mode 'walk:<walk id>'), as supabase/walk_ar.sql
+do $$ declare r record; begin
+  for r in select conname from pg_constraint where contype = 'c' and conrelid = 'tw_overlays'::regclass and pg_get_constraintdef(oid) ilike '%mode%' loop
+    execute format('alter table tw_overlays drop constraint %I', r.conname);
+  end loop;
+  alter table tw_overlays add constraint tw_overlays_mode_check check (mode in ('generic', 'ai') or mode like 'walk:%');
+end $$;
 
 create table if not exists tw_published (
   twin_id              uuid primary key references twins (id) on delete cascade,

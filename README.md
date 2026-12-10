@@ -556,6 +556,14 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
       content for all languages). Sounds and videos play with a tap. **Show the pictures' AR content**
       turns it off for one walk. Very close pictures get "just above / below / right next to it" instead
       of meters.
+    - **A walk's own AR**: **✏️ AR** on each stop (or **✏️ This walk's AR…**) opens the AR editor for that
+      walk only (`ar_editor.html?twin=<id>&walk=<id>`). **Copy the AR editor's content** copies the items of
+      the walk's pictures into it (every category and language); then add, move or delete them freely. They
+      are kept as `mode = 'walk:<walk id>'` rows in `ar_overlays`, so the AR editor's content never changes.
+      A picture with items of its own shows those in the walk, the others the AR editor's;
+      **↺ This picture as in the AR editor** deletes a picture's own items. Deleting the walk deletes them,
+      and the AR editor's **Delete all items** leaves them. Needs `supabase/walk_ar.sql` once (the server's
+      `deploy/update.sh` runs it; on Supabase cloud, paste it into the SQL editor).
     - **Visitors** open the walk's link or QR code (`walk.html?twin=<id>&walk=<id>`), choose a language
       and start the camera. The phone shows which picture to find next (its thumbnail, the bridge text
       and e.g. "≈ 5 m · on your left"); when the camera recognises it (the twin's published file, as in

@@ -213,7 +213,7 @@ create policy "ar delete" on storage.objects for delete to anon using (bucket_id
 -- Content modes: every image has a Generic and an AI assisted set of items; the phone picks one.
 alter table ar_overlays add column if not exists mode text not null default 'generic';
 alter table ar_overlays drop constraint if exists ar_overlays_mode_check;
-alter table ar_overlays add constraint ar_overlays_mode_check check (mode in ('generic', 'ai'));
+alter table ar_overlays add constraint ar_overlays_mode_check check (mode in ('generic', 'ai') or mode like 'walk:%');   -- 'walk:<id>': a walk's own items (walk_ar.sql)
 alter table looks add column if not exists mode text;   -- the mode the phone showed during the look
 
 -- What each phone is pointing at right now (one row per phone), for the live map.

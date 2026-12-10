@@ -15,6 +15,17 @@ if [ "${1:-}" != "--config-only" ]; then
   echo "Pages now at: $(git -C "$WWW" log -1 --format='%h %s')"
 fi
 
+# Small, safe database changes the newer pages need (each can run again without harm)
+if [ "${1:-}" != "--config-only" ] && [ -f "$SB/docker-compose.yml" ]; then
+  for f in supabase/walk_ar.sql; do
+    if (cd "$SB" && docker compose exec -T -e PGOPTIONS='-c client_min_messages=warning' db psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null) < "$WWW/$f"; then
+      echo "Database: $f applied"
+    else
+      echo "WARNING: could not apply $f (the rest is updated)" >&2
+    fi
+  done
+fi
+
 # The pages read the database address and its public key from pozyx_db.js. nginx gives this copy
 # instead of the repository's (which points to the Supabase cloud): the same server, its anon key.
 anon=$(grep '^ANON_KEY=' "$SB/.env" | cut -d= -f2-)
