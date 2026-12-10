@@ -244,7 +244,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-10m"></script>
+<script src="i18n_dict.js?v=2026-12-10p"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -301,6 +301,11 @@
         <span class="lbl">Copy items from:</span>
         <select id="copyFrom" aria-label="Copy items from"></select>
         <button id="btnCopy" title="Copies those items into the mode, category and language chosen above">Copy</button>
+      </div>
+      <div class="copyrow" id="copyLangRow" hidden>
+        <span class="lbl">To the other languages:</span>
+        <button id="btnCopyLangs" title="Copies the items of this image, in this category and language, to every other language of the space (same category). What those languages had on this image is replaced.">🌐 This image</button>
+        <button id="btnCopyLangsAll" title="The same for every image: each image's items in this category and language go to every other language of the space">🌐 All images</button>
       </div>
     </div>
     <div class="titlerow">
@@ -1742,8 +1747,42 @@ function renderModeButtons() {
     : '<option value="">Nothing else to copy on this image</option>';
   $('copyFrom').disabled = $('btnCopy').disabled = !sets.length || !canEdit();
   $('copyRow').hidden = !sets.length || !canEdit();
+  $('copyLangRow').hidden = !canEdit() || !otherLangs().length;
+  $('btnCopyLangs').disabled = !selTarget || !itemsOf(selTarget.id).length;
   renderAddButtons();
 }
+// Copy to every other language of the same category: the items of (mode, category, language) of one
+// image or all, replacing what the other languages had there (their files go if nothing else uses them)
+const otherLangs = () => languages.filter(l => l.enabled !== false && l.code && l.code !== clang).map(l => l.code);
+async function copyToLangs(all) {
+  const langs = otherLangs();
+  if (!canEdit() || !langs.length) return;
+  const ids = all ? (walkInfo ? walkInfo.ids : targets.map(t => t.id)) : [selTarget.id];
+  const src = ids.flatMap(id => itemsOf(id));
+  if (!src.length) { pozyxUi.toast(all ? 'No image has items in this category and language.' : 'This image has no items in this category and language.'); return; }
+  const old = ids.flatMap(id => langs.flatMap(l => itemsOf(id, mode, aud, l)));
+  const names = langs.map(l => LANG_NAMES[l] || l).join(', ');
+  const imgs = new Set(src.map(o => o.target_id)).size;
+  const msg = `${tr(all ? 'Copy the items of every image, in this category and language, to the other languages?' : 'Copy the items of this image, in this category and language, to the other languages?')}
+${audName(aud)} · ${LANG_NAMES[clang] || clang} → ${names}: ${src.length} ${tr('items')}${all ? ` (${imgs} ${tr('images')})` : ''}.
+${old.length ? `${tr('Replaced (what those languages have there now):')} ${old.length} ${tr('items')}.\n` : ''}${tr('Texts stay in the language they are written in: change them afterwards.')}`;
+  if (!(await pozyxUi.ask(msg, { ok: 'Copy', danger: !!old.length }))) return;
+  const copies = langs.flatMap(l => src.map(o => ({ ...o, id: 'o_' + newId(), lang: l, updated_at_unix_ms: Date.now() })));
+  try {
+    for (let i = 0; i < old.length; i += 100) await db.request('ar_overlays?id=in.(' + old.slice(i, i + 100).map(o => encodeURIComponent(o.id)).join(',') + ')', { method: 'DELETE', prefer: 'return=minimal' });
+    for (let i = 0; i < copies.length; i += 200) await db.upsert('ar_overlays', copies.slice(i, i + 200).map(c => ({ ...c, audience: c.audience || null })), 'id');
+  } catch (e) { setStatus(`Could not copy: ${audMissing(e)}`, true); return; }
+  const gone = new Set(old.map(o => o.id));
+  for (const id of ids) overlaysBy.set(id, (overlaysBy.get(id) || []).filter(o => !gone.has(o.id)));
+  for (const c of copies) { (overlaysBy.get(c.target_id) || overlaysBy.set(c.target_id, []).get(c.target_id)).push(c); lastSaved.set(c.id, snap(c)); }
+  for (const o of old) { lastSaved.delete(o.id); if (fileUnused(o.asset_path)) removeFileLater(o.asset_path); }
+  undoStack.length = 0; renderUndo();
+  renderTargetList(); renderStage(); renderModeButtons(); schedulePreview();
+  setStatus(`${tr('Copied to the other languages:')} ${names} (${src.length} ${tr('items')}). ${tr('Texts stay in the language they are written in: change them afterwards.')}`);
+}
+$('btnCopyLangs').onclick = () => copyToLangs(false);
+$('btnCopyLangsAll').onclick = () => copyToLangs(true);
+
 async function copyItems() {
   const key = $('copyFrom').value;
   if (!canEdit() || !key) return;
