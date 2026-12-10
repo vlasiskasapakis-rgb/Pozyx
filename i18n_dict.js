@@ -1,6 +1,10 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Pictures changed: Save again":{"el": "Οι πίνακες άλλαξαν: Αποθήκευση ξανά", "it": "I quadri sono cambiati: salva di nuovo", "es": "Los cuadros cambiaron: guarda de nuevo"},
+"The walk's own recognition file could not be made; phones use the published one:":{"el": "Δεν ήταν δυνατό να φτιαχτεί το αρχείο αναγνώρισης του περιπάτου· τα κινητά χρησιμοποιούν το δημοσιευμένο:", "it": "Impossibile creare il file di riconoscimento del percorso; i telefoni usano quello pubblicato:", "es": "No se pudo crear el archivo de reconocimiento del recorrido; los móviles usan el publicado:"},
+"Preparing the {} pictures of the walk for recognition… {}%":{"el": "Προετοιμασία των {1} πινάκων του περιπάτου για αναγνώριση… {2}%", "it": "Preparazione dei {1} quadri del percorso per il riconoscimento… {2}%", "es": "Preparando los {1} cuadros del recorrido para el reconocimiento… {2}%"},
+"the twin needs at least 2 AR images":{"el": "το twin χρειάζεται τουλάχιστον 2 εικόνες AR", "it": "il gemello ha bisogno di almeno 2 immagini AR", "es": "el gemelo necesita al menos 2 imágenes AR"},
 "Loading the pictures… {} MB":{"el": "Φόρτωση των πινάκων… {1} MB", "it": "Caricamento dei quadri… {1} MB", "es": "Cargando los cuadros… {1} MB"},
 "The pictures are ready.":{"el": "Οι πίνακες είναι έτοιμοι.", "it": "I quadri sono pronti.", "es": "Los cuadros están listos."},
 "Loading the pictures…":{"el": "Φόρτωση των πινάκων…", "it": "Caricamento dei quadri…", "es": "Cargando los cuadros…"},

@@ -522,7 +522,7 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
   - **🚶 Walks** (`app/walks.html?id=<twin>`, link at the right of the tabs): narrated tours from picture
     to picture. The AR editor and the visitor app are not changed by it.
     - **✨ New walk with Gemini**: write the theme ("a walk for children about the animals in Chagall's
-      paintings, about 15 minutes") and choose the visitor category. Gemini sees the published AR images,
+      paintings, about 15 minutes") and choose the visitor category. Gemini sees the twin's AR images,
       what the AR editor says about them and, with a 3D model of the space, where each hangs; it chooses
       the pictures that fit and an order that tells a story without walking back and forth. Then it
       writes, in the twin's first language, an introduction, for each stop the text **here** (in front of
@@ -538,6 +538,12 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
       The 3D panel draws the walk with numbered stops. Tick **On visitors' phones** and **Save**.
     - Walks are kept in one file, `twins/<twin>/walks/walks.json` in the `ar` bucket (no new table: nothing
       to run in Supabase).
+    - **Its own recognition file**: on Save the page makes a MindAR file with only the walk's pictures
+      (`walks/mind/<walk>_<time>.mind`, as "Publish to phone" does for all of them), so phones download and
+      start much less (6 pictures of 30: about a fifth). Reordering keeps it; adding or taking out a
+      picture, or replacing an image in the AR editor, makes it again on the next Save (until then the
+      list says "Pictures changed: Save again" and phones use the published file). Pictures outside the
+      walk are then not recognised during it. Any AR image can be in a walk, published or not.
     - **Visitors** open the walk's link or QR code (`walk.html?twin=<id>&walk=<id>`), choose a language
       and start the camera. The phone shows which picture to find next (its thumbnail, the bridge text
       and e.g. "≈ 5 m · on your left"); when the camera recognises it (the twin's published file, as in

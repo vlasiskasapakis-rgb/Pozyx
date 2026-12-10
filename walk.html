@@ -93,7 +93,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { centreIsOn } from './ar_scene.js?v=2026-12-09a';
-import { loadWalks, pick, hintShort } from './walks.js?v=2026-12-09a';
+import { loadWalks, pick, hintShort, walkMindOk } from './walks.js?v=2026-12-10a';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -131,7 +131,7 @@ async function load() {
     targetById = new Map(targets.map(t => [t.id, t]));
     walks = (await loadWalks(db)).walks.filter(w => w.published && w.stops.length);
   } catch (e) { $('startInfo').textContent = `Could not load the walk: ${e.message}`; $('startInfo').className = 'err'; return; }
-  if (!published) { $('startInfo').textContent = 'The museum has not published its pictures yet.'; return; }
+  if (!published && !walks.some(w => walkMindOk(w, targetById))) { $('startInfo').textContent = 'The museum has not published its pictures yet.'; return; }
   if (!walks.length) { $('startInfo').textContent = 'No walks here yet.'; return; }
   walk = walks.find(w => w.id === q.get('walk')) || walks[0];
   // the visitor's language: one of the walk's, the phone's if it has it
@@ -144,7 +144,6 @@ async function load() {
   $('langSel').innerHTML = named.map(c => `<option value="${c}"${c === lang ? ' selected' : ''}>${LANG_NAMES[c]}</option>`).join('');
   if (lang && I18N && I18N.lang !== lang && LANG_NAMES[lang]) I18N.setLang(lang);
   renderWalks();
-  prefetchMind();   // while the visitor chooses: the pictures are ready by the time they tap Start
 }
 function renderWalks() {
   const list = walks.filter(w => { const l = walkLangs(w); return !lang || l.includes(lang) || l.includes(''); });
@@ -153,10 +152,13 @@ function renderWalks() {
     : 'Start the camera. At each step the phone shows which picture to find next.';
   $('walks').innerHTML = list.map(w => {
     const t0 = targetById.get(w.stops[0].target_id);
-    return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" src="${esc(db.fileUrl(t0.image_path))}">` : ''}`
+    // the pictures' files come after the recognition file, so they do not slow it down
+    const img = t0 ? esc(db.fileUrl(t0.image_path)) : '';
+    return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" ${mindUrl ? `src="${img}"` : `data-src="${img}"`}>` : ''}`
       + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
   }).join('');
   $('btnStart').disabled = !walk;
+  prefetchMind();   // while the visitor chooses: the pictures are ready by the time they tap Start
 }
 $('walks').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; walk = walks.find(w => w.id === b.dataset.id); renderWalks(); });
 $('langSel').onchange = () => { lang = $('langSel').value; if (I18N && LANG_NAMES[lang]) I18N.setLang(lang); renderWalks(); };
@@ -264,19 +266,29 @@ function onSeen(id) {
   if (note !== msg && (k !== i)) { note = msg; render(false); }
 }
 
-/* ---------- the pictures to recognise (the twin's published .mind file) ----------
-   Downloaded as soon as the page opens, with its progress shown, and handed to MindAR from memory,
-   so Start only has to open the camera. */
-let mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
+/* ---------- the pictures to recognise ----------
+   The walk's own recognition file (only its pictures, made when the curator saved it), or else the
+   twin's published file with all of them. Downloaded as soon as a walk is chosen, with its progress
+   shown, and handed to MindAR from memory, so Start only has to open the camera. */
+let mindKey = '', mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
+function mindSource() {
+  if (walk && walkMindOk(walk, targetById)) return { path: walk.mind.path, ids: walk.mind.target_ids };
+  if (published) return { path: published.mind_path, ids: published.target_ids };
+  return null;
+}
 function loadText() {
   if (mindUrl) return 'The pictures are ready.';
   // the server may send it compressed (deploy/speed.sh): then its size is not known ahead, only what came
   return mindPct ? `Loading the pictures… ${mindPct}%` : mindMb >= 0.1 ? `Loading the pictures… ${mindMb.toFixed(1)} MB` : 'Loading the pictures…';
 }
 function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
+function showThumbs() { document.querySelectorAll('#walks img[data-src]').forEach(i => { i.src = i.dataset.src; i.removeAttribute('data-src'); }); }
 function prefetchMind() {
-  if (mindP || !published) return mindP;
-  const src = db.fileUrl(published.mind_path);
+  const m = mindSource();
+  if (!m) return Promise.resolve(null);
+  if (mindP && mindKey === m.path) return mindP;
+  mindKey = m.path; mindUrl = ''; mindPct = 0; mindMb = 0;
+  const key = m.path, src = db.fileUrl(m.path), mine = () => mindKey === key;   // another walk chosen meanwhile: stop showing this one
   mindP = (async () => {
     const r = await fetch(src);
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
@@ -288,14 +300,15 @@ function prefetchMind() {
         const { done, value } = await rd.read();
         if (done) break;
         chunks.push(value); got += value.length;
+        if (!mine()) continue;
         if (total && !r.headers.get('content-encoding')) { const p = Math.min(99, Math.round(got / total * 100)); if (p !== mindPct) { mindPct = p; showLoad(); } }
         else if (got / 1e6 - mindMb >= 0.1) { mindMb = got / 1e6; showLoad(); }
       }
     } else chunks.push(new Uint8Array(await r.arrayBuffer()));
-    mindUrl = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));
-    showLoad();
-    return mindUrl;
-  })().catch((e) => { console.warn('pictures not loaded ahead:', e); $('loadInfo').hidden = true; return src; });   // MindAR fetches it itself then
+    const url = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));
+    if (mine()) { mindUrl = url; showLoad(); showThumbs(); }
+    return { url, ids: m.ids };
+  })().catch((e) => { console.warn('pictures not loaded ahead:', e); if (mine()) { $('loadInfo').hidden = true; showThumbs(); } return { url: src, ids: m.ids }; });   // MindAR fetches it itself then
   showLoad();
   return mindP;
 }
@@ -307,16 +320,16 @@ async function startAR() {
   if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap
   const wait = setInterval(() => { if (!mindUrl) $('startInfo').textContent = loadText(); }, 200);
   if (!mindUrl) $('startInfo').textContent = loadText();
-  const src = await prefetchMind();
+  const got = await prefetchMind();
   clearInterval(wait);
   $('startInfo').textContent = 'Starting the camera…';
   $('loadInfo').hidden = true;
   try {
-    const mind = new MindARThree({ container: $('ar'), imageTargetSrc: src || db.fileUrl(published.mind_path), maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
+    const mind = new MindARThree({ container: $('ar'), imageTargetSrc: got.url, maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
     const { renderer, scene, camera } = mind;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const found = new Set(), anchors = [];
-    published.target_ids.forEach((id, k) => {
+    got.ids.forEach((id, k) => {
       const target = targetById.get(id);
       if (!target) return;
       const anchor = mind.addAnchor(k);

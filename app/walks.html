@@ -54,8 +54,8 @@
   .busy { font-size: 14px; color: var(--muted); }
   .unsaved { color: var(--danger); font-size: 13px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-09a"></script>
-<script src="../i18n.js?v=2026-12-09a"></script>
+<script src="../i18n_dict.js?v=2026-12-10a"></script>
+<script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
 <main>
@@ -142,7 +142,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort } from '../walks.js?v=2026-12-09a';
+import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10a';
 const V = '2026-12-09a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
@@ -318,9 +318,8 @@ async function needKey() { return !!lsGet('pozyx.gemini.key') || await askGemini
 
 // 1. Which pictures and in what order (Gemini sees them, what the editor says about them and where they hang)
 async function planWalk(prompt, aud, max) {
-  const pool = targets.filter(t => published && published.target_ids.includes(t.id));
-  const list = pool.length ? pool : targets;
-  if (list.length < 2) throw new Error('the twin needs at least 2 published AR images');
+  const list = targets;   // any AR image: the walk gets its own recognition file when saved
+  if (list.length < 2) throw new Error('the twin needs at least 2 AR images');
   let where = '';
   setBusy('Finding where the pictures hang…');
   const res = await routeOf(list.map(t => t.id), false);
@@ -411,7 +410,8 @@ function renderList() {
     const t0 = targetById.get((w.stops[0] || {}).target_id);
     return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" src="${esc(thumbUrl(t0))}">` : '<span class="thumb">🚶</span>'}`
       + `<div><b data-no-i18n>${esc(pick(w.title, lg) || T('Untitled walk'))}</b><span>${w.stops.length} ${T(w.stops.length === 1 ? 'stop' : 'stops')}${w.audience ? ' · <span data-no-i18n>' + esc(audName(w.audience)) + '</span>' : ''}</span>`
-      + `<span class="chip ${w.published ? 'ok' : ''}">${T(w.published ? 'On the phones' : 'Draft')}</span></div></div>`;
+      + `<span class="chip ${w.published ? 'ok' : ''}">${T(w.published ? 'On the phones' : 'Draft')}</span>`
+      + (w.published && w.stops.length && !walkMindOk(w, targetById) ? `<span class="hint warn">${T('Pictures changed: Save again')}</span>` : '') + '</div></div>';
   }).join('') : `<p class="muted small">${T('No walks yet.')}</p>`;
 }
 $('walkList').addEventListener('click', async (e) => {
@@ -465,12 +465,10 @@ function renderStops() {
   const n = cur.stops.length;
   $('stops').innerHTML = cur.stops.map((s, i) => {
     const t = targetById.get(s.target_id);
-    const unpub = t && published && !published.target_ids.includes(t.id);
     const next = i < n - 1;
     return `<li class="stop" data-i="${i}">
       <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" src="${esc(thumbUrl(t))}">` : ''}
         <div class="nm"><b data-no-i18n>${esc(t ? t.name : T('(deleted image)'))}</b>
-          ${unpub ? `<span class="hint warn">${T('Not published yet: click "Publish to phone" in the AR editor')}</span>` : ''}
           ${next && s.hint ? `<span class="hint" title="${esc(T('Where the next picture is, from the 3D model of the space'))}">→ ${esc(T(hintShort(s.hint)))}</span>` : ''}</div>
         <button type="button" data-act="up" title="Earlier" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button type="button" data-act="down" title="Later" ${i === n - 1 ? 'disabled' : ''}>↓</button>
@@ -530,19 +528,50 @@ function renderShare() {
 }
 $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(walkUrl(cur)); pozyxUi.toast(T('Link copied.')); } catch (e) {} };
 
+// The walk's own recognition file, with only its pictures (see walks.js): made in this browser with
+// MindAR's compiler, as "Publish to phone" does in the AR editor, when the pictures changed
+const MINDAR = 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
+function loadImg(src) {
+  return new Promise((ok, bad) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => ok(img); img.onerror = () => bad(new Error('could not load image ' + src)); img.src = src; });
+}
+async function makeWalkMind(w) {
+  if (walkMindOk(w, targetById)) return;
+  const ids = walkTargetIds(w).filter(id => targetById.has(id));
+  const old = w.mind && w.mind.path;
+  if (!ids.length) { w.mind = null; if (old) db.removeFiles([old]).catch(() => {}); return; }
+  setBusy('Loading the recognition tool…');
+  const { Compiler } = await import(MINDAR);
+  setBusy('Loading images…');
+  const imgs = await Promise.all(ids.map(id => loadImg(thumbUrl(targetById.get(id)))));
+  const compiler = new Compiler();
+  await compiler.compileImageTargets(imgs, (p) => setBusy(`Preparing the ${imgs.length} pictures of the walk for recognition… ${Math.round(p)}%`));
+  const bytes = await compiler.exportData();
+  setBusy('Uploading…');
+  const path = `walks/mind/${w.id}_${Date.now()}.mind`;
+  await db.uploadFile(path, new Blob([bytes]), 'application/octet-stream');
+  w.mind = { path, target_ids: ids, sig: mindSig(w, targetById), bytes: bytes.length };
+  if (old) db.removeFiles([old]).catch(() => {});
+}
 async function save() {
-  if (!cur) return;
+  if (!cur || busy) return;
   cur.updated_at_unix_ms = Date.now();
   $('btnSave').disabled = true;
-  try { await saveWalks(db, data); setDirty(false); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
+  try {
+    busy = true;
+    try { await makeWalkMind(cur); }
+    catch (e) { console.warn(e); pozyxUi.toast(T('The walk\'s own recognition file could not be made; phones use the published one:') + ' ' + e.message, 'err'); }
+    finally { busy = false; setBusy(''); }
+    await saveWalks(db, data);
+    setDirty(false); renderList(); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
   catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
   $('btnSave').disabled = false;
 }
 $('btnSave').onclick = save;
 $('btnDelete').onclick = async () => {
   if (!(await pozyxUi.ask('Delete this walk? Visitors can no longer open it.', { ok: 'Delete', danger: true }))) return;
-  data.walks = data.walks.filter(w => w !== cur);
-  try { await saveWalks(db, data); setDirty(false); select(null); } catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
+  const gone = cur;
+  data.walks = data.walks.filter(w => w !== gone);
+  try { await saveWalks(db, data); if (gone.mind && gone.mind.path) db.removeFiles([gone.mind.path]).catch(() => {}); setDirty(false); select(null); } catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
 };
 $('btnEmpty').onclick = () => {
   const w = { id: newId(), title: { [LANGS().includes(lang) ? lang : LANGS()[0]]: T('New walk') }, audience: '', published: false, intro: {}, outro: {}, stops: [], prompt: '' };

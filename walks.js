@@ -95,3 +95,18 @@ export function hintShort(h) {
   const wall = h.wall === 'same' ? `same wall, ${side}` : h.wall === 'opposite' ? `opposite wall` : side;
   return `≈ ${h.m} m · ${wall}`;
 }
+
+/* ---------- the walk's own recognition file ----------
+   When the curator saves a walk, app/walks.html makes a MindAR file with only the walk's pictures
+   (walk.mind = { path, target_ids, sig }): much smaller than the twin's published file with all of
+   them, so the phone downloads and starts faster. sig notes each picture's image file: when one is
+   replaced in the AR editor the walk's file is out of date and the walk page uses the published one
+   until the walk is saved again. */
+export function walkTargetIds(w) { return [...new Set((w.stops || []).map(s => s.target_id))]; }
+export function mindSig(w, targetById) {
+  // the order does not matter (the file lists its own pictures in target_ids): reordering keeps it
+  return walkTargetIds(w).sort().map(id => { const t = targetById.get(id); return id + '=' + (t ? t.image_path : ''); }).join('|');
+}
+export function walkMindOk(w, targetById) {
+  return !!(w.mind && w.mind.path && Array.isArray(w.mind.target_ids) && w.mind.sig === mindSig(w, targetById));
+}
