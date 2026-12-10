@@ -1,6 +1,13 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Texts for": "Κείμενα για",
+"Each category has its own narration; the pictures and their order are the same.": "Κάθε κατηγορία έχει τη δική της αφήγηση· οι πίνακες και η σειρά τους είναι ίδιοι.",
+"A walk needs at least one category.": "Ένας περίπατος χρειάζεται τουλάχιστον μία κατηγορία.",
+"Choose at least one visitor category.": "Διαλέξτε τουλάχιστον μία κατηγορία επισκεπτών.",
+"Gemini is writing for {}…": "Το Gemini γράφει για «{1}»…",
+"Gemini writes the whole narration of this walk again, for every category and in every language. The texts now written are replaced.": "Το Gemini ξαναγράφει όλη την αφήγηση του περιπάτου, για κάθε κατηγορία και σε κάθε γλώσσα. Τα κείμενα που υπάρχουν τώρα αντικαθίστανται.",
+"There are no visitor categories yet (make them in the AR editor)": "Δεν υπάρχουν ακόμα κατηγορίες επισκεπτών (φτιάξτε τες στον AR editor)",
 "🚶 AR of the walk:": "🚶 AR του περιπάτου:",
 "Changes here are only for this walk; the AR editor's content stays as it is. Pictures without their own items show the AR editor's in the walk.": "Οι αλλαγές εδώ ισχύουν μόνο για αυτόν τον περίπατο· το περιεχόμενο του AR editor μένει όπως είναι. Οι πίνακες χωρίς δικά τους στοιχεία δείχνουν στον περίπατο αυτά του AR editor.",
 "Copy the AR editor's content": "Αντιγραφή του περιεχομένου του AR editor",

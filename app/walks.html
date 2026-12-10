@@ -35,6 +35,9 @@
   .stop label.f { font-size: 13px; }
   .hint { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 999px; background: var(--soft); color: var(--muted); align-self: flex-start; }
   .hint.warn { color: var(--danger); }
+  .audchk { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 4px; }
+  .audchk label { display: flex; gap: 6px; align-items: center; font-weight: normal; }
+  .audchk input { width: auto; }
   .bridge { border-left: 3px solid var(--accent); padding-left: 8px; }
   .seg button { padding: 6px 14px; }
   .roomview { position: relative; width: 100%; height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
@@ -54,7 +57,7 @@
   .busy { font-size: 14px; color: var(--muted); }
   .unsaved { color: var(--danger); font-size: 13px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-10k"></script>
+<script src="../i18n_dict.js?v=2026-12-10m"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -90,11 +93,13 @@
         </div>
         <label class="f">Title <input type="text" id="wTitle" data-no-i18n></label>
         <div class="row">
-          <label class="f" style="flex:1; min-width:180px">For <select id="wAud"></select></label>
+          <div class="f" style="flex:1; min-width:180px"><span>For</span><div id="wAuds" class="audchk"></div></div>
           <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wPub" style="width:auto"> On visitors' phones</label>
           <label class="chk" style="display:flex;gap:6px;align-items:center" title="The texts, pictures, sounds, videos and 3D models placed on each picture in the AR editor appear on it during the walk too"><input type="checkbox" id="wAr" style="width:auto"> Show the pictures' AR content</label>
           <a class="btn small" id="wArEdit" href="#" title="Give this walk its own AR on its pictures, starting from the AR editor's; the AR editor's content does not change">✏️ This walk's AR…</a>
         </div>
+        <div class="row audrow"><label class="f" style="flex:1; min-width:180px">Texts for <select id="wAud"></select></label>
+          <span class="muted small" style="flex:2">Each category has its own narration; the pictures and their order are the same.</span></div>
         <p id="wInfo" class="muted small"></p>
         <label class="f">Introduction <span class="muted small">(before the first picture)</span><textarea id="wIntro" rows="3" data-no-i18n></textarea></label>
         <ol id="stops" class="stops"></ol>
@@ -133,7 +138,7 @@
     <h2>✨ New walk with Gemini</h2>
     <label class="f">What should the walk be about? <textarea id="aiPrompt" rows="4" placeholder="e.g. A walk for children about the animals in Chagall's paintings, about 15 minutes"></textarea></label>
     <div class="row">
-      <label class="f" style="flex:1; min-width:160px">For <select id="aiAud"></select></label>
+      <div class="f" style="flex:1; min-width:160px"><span>For</span><div id="aiAuds" class="audchk"></div></div>
       <label class="f" style="width:150px">Pictures, at most <input type="number" id="aiMax" min="2" max="30" value="8"></label>
     </div>
     <p class="muted small" id="aiNote"></p>
@@ -145,7 +150,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10k';
+import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10m';
 const V = '2026-12-10f';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
@@ -167,10 +172,6 @@ const thumbUrl = (t) => db.fileUrl(t.image_path);
 
 function fail(m) { $('pageMsg').textContent = m; $('pageMsg').hidden = false; }
 // the visitor categories of the AR editor; none made yet: one empty choice
-function audOptions() {
-  return audiences.length ? audiences.map(a => `<option value="${esc(a.id)}" data-no-i18n>${esc(a.name)}</option>`).join('')
-    : `<option value="">${T('No visitor categories yet (make them in the AR editor)')}</option>`;
-}
 function setDirty(d = true) { dirty = d; $('dirty').hidden = !d; }
 function setBusy(text) { $('busy').hidden = !text; $('busy').textContent = text || ''; }
 
@@ -401,12 +402,12 @@ async function translateNarration(w, from, to) {
   w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); w.outro = set(w.outro, ans.outro);
   w.stops.forEach((s, i) => { const x = (ans.stops || [])[i] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); });
 }
-async function narrateAll(w) {
+async function narrateAll(w, who = '') {
   const langs = LANGS(), first = langs.includes(lang) ? lang : langs[0];
-  setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…`);
+  setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…` + (who ? ` (${who})` : ''));
   await writeNarration(w, first);
   for (const lg of langs.filter(l => l !== first)) {
-    setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`);
+    setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + (who ? ` (${who})` : ''));
     try { await translateNarration(w, first, lg); } catch (e) { pozyxUi.toast(T('Could not translate:') + ' ' + e.message, 'err'); }
   }
 }
@@ -417,7 +418,7 @@ function renderList() {
   $('walkList').innerHTML = data.walks.length ? data.walks.map(w => {
     const t0 = targetById.get((w.stops[0] || {}).target_id);
     return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" src="${esc(thumbUrl(t0))}">` : '<span class="thumb">🚶</span>'}`
-      + `<div><b data-no-i18n>${esc(pick(w.title, lg) || T('Untitled walk'))}</b><span>${w.stops.length} ${T(w.stops.length === 1 ? 'stop' : 'stops')}${w.audience ? ' · <span data-no-i18n>' + esc(audName(w.audience)) + '</span>' : ''}</span>`
+      + `<div><b data-no-i18n>${esc(pick(w.title, lg) || T('Untitled walk'))}</b><span>${w.stops.length} ${T(w.stops.length === 1 ? 'stop' : 'stops')}${walkAudiences(w).filter(Boolean).length ? ' · <span data-no-i18n>' + esc(walkAudiences(w).map(audName).filter(Boolean).join(', ')) + '</span>' : ''}</span>`
       + `<span class="chip ${w.published ? 'ok' : ''}">${T(w.published ? 'On the phones' : 'Draft')}</span>`
       + (w.published && w.stops.length && !walkMindOk(w, targetById) ? `<span class="hint warn">${T('Pictures changed: Save again')}</span>` : '') + '</div></div>';
   }).join('') : `<p class="muted small">${T('No walks yet.')}</p>`;
@@ -432,6 +433,36 @@ $('walkList').addEventListener('click', async (e) => {
   select(data.walks.find(x => x.id === it.dataset.id));
 });
 
+/* ---------- visitor categories ---------- */
+const audChecks = (sel) => audiences.length ? audiences.map(a => `<label><input type="checkbox" value="${esc(a.id)}"${sel.includes(a.id) ? ' checked' : ''}> <span data-no-i18n>${esc(a.name)}</span></label>`).join('')
+  : `<span class="muted small">${T('There are no visitor categories yet (make them in the AR editor)')}</span>`;
+const checked = (box) => [...$(box).querySelectorAll('input:checked')].map(i => i.value);
+function renderAuds() {
+  $('wAuds').innerHTML = audChecks(cur.audiences);
+  $('wAud').innerHTML = cur.audiences.map(id => `<option value="${esc(id)}" data-no-i18n>${esc(audName(id) || id)}</option>`).join('');
+  $('wAud').value = cur.audience || '';
+  $('wAud').closest('.audrow').hidden = cur.audiences.length < 2;
+}
+$('wAuds').addEventListener('change', (e) => {
+  const ids = checked('wAuds');
+  if (!ids.length) { e.target.checked = true; pozyxUi.toast(T('A walk needs at least one category.'), 'err'); return; }
+  cur.audiences = audiences.map(a => a.id).filter(id => ids.includes(id));
+  if (!cur.audiences.includes(cur.audience)) { switchAudience(cur, cur.audiences[0]); renderTexts(); renderStops(); renderInfo(); }
+  setDirty(); renderAuds(); renderList();
+});
+// Another category's texts in the fields (the pictures stay)
+$('wAud').onchange = () => { switchAudience(cur, $('wAud').value); renderTexts(); renderStops(); renderInfo(); };
+// The narration of every category of the walk (then back to the one that was shown)
+async function narrateAllAuds(w) {
+  const back = w.audience;
+  for (const a of walkAudiences(w)) {
+    switchAudience(w, a);
+    if (walkAudiences(w).length > 1) setBusy(`Gemini is writing for ${audName(a) || a}…`);
+    await narrateAll(w, walkAudiences(w).length > 1 ? audName(a) : '');
+  }
+  switchAudience(w, back);
+}
+
 /* ---------- one walk ---------- */
 function select(w) {
   cur = w || null;
@@ -441,11 +472,12 @@ function select(w) {
   renderList();
   if (!cur) { if (room && hasModel) room.showRoute([], null); return; }
   renderLangTabs();
-  $('wAud').innerHTML = audOptions();
   // only the AR editor's visitor categories (no "Everyone"): a walk without one gets the first
-  const fixAud = audiences.length && !audiences.some(a => a.id === cur.audience);
-  if (fixAud) { cur.audience = audiences[0].id; setDirty(); }   // Save keeps it
-  $('wAud').value = cur.audience || '';
+  const valid = walkAudiences(cur).filter(id => audiences.some(a => a.id === id));
+  if (audiences.length && !valid.length) { cur.audience = audiences[0].id; valid.push(cur.audience); setDirty(); }   // Save keeps it
+  if (JSON.stringify(valid) !== JSON.stringify(cur.audiences || [])) cur.audiences = valid;
+  if (valid.length && !valid.includes(cur.audience)) switchAudience(cur, valid[0]);
+  renderAuds();
   $('wPub').checked = !!cur.published;
   $('wAr').checked = cur.ar !== false;
   renderTexts();
@@ -470,7 +502,6 @@ function setText(obj, v) { const o = obj && typeof obj === 'object' ? obj : {}; 
 $('wTitle').oninput = () => { cur.title = setText(cur.title, $('wTitle').value); setDirty(); renderList(); };
 $('wIntro').oninput = () => { cur.intro = setText(cur.intro, $('wIntro').value); setDirty(); };
 $('wOutro').oninput = () => { cur.outro = setText(cur.outro, $('wOutro').value); setDirty(); renderInfo(); };
-$('wAud').onchange = () => { cur.audience = $('wAud').value; setDirty(); renderList(); };
 $('wPub').onchange = () => { cur.published = $('wPub').checked; setDirty(); renderList(); };
 $('wAr').onchange = () => { cur.ar = $('wAr').checked; setDirty(); };
 
@@ -602,6 +633,7 @@ async function save() {
     try { await makeWalkMind(cur); }
     catch (e) { console.warn(e); pozyxUi.toast(T('The walk\'s own recognition file could not be made; phones use the published one:') + ' ' + e.message, 'err'); }
     finally { busy = false; setBusy(''); }
+    if (cur.alt) for (const k of Object.keys(cur.alt)) if (!walkAudiences(cur).includes(k)) delete cur.alt[k];   // categories taken out
     await saveWalks(db, data);
     setDirty(false); renderList(); renderShare(); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
   catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
@@ -629,7 +661,7 @@ $('btnDelete').onclick = async () => {
   } catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
 };
 $('btnEmpty').onclick = () => {
-  const w = { id: newId(), title: { [LANGS().includes(lang) ? lang : LANGS()[0]]: T('New walk') }, audience: audiences.length ? audiences[0].id : '', published: false, intro: {}, outro: {}, stops: [], prompt: '' };
+  const w = { id: newId(), title: { [LANGS().includes(lang) ? lang : LANGS()[0]]: T('New walk') }, audience: audiences.length ? audiences[0].id : '', audiences: audiences.length ? [audiences[0].id] : [''], published: false, intro: {}, outro: {}, stops: [], prompt: '' };
   data.walks.unshift(w);
   setDirty();
   select(w);
@@ -651,10 +683,12 @@ async function withBusy(label, fn) {
 }
 $('btnRewrite').onclick = async () => {
   if (!cur || cur.stops.length < 1 || !(await needKey())) return;
-  if (!(await pozyxUi.ask('Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
+  const many = walkAudiences(cur).length > 1;
+  if (!(await pozyxUi.ask(many ? 'Gemini writes the whole narration of this walk again, for every category and in every language. The texts now written are replaced.'
+    : 'Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
   withBusy('Could not write', async () => {
     await drawRoute();
-    await narrateAll(cur);
+    await narrateAllAuds(cur);
     setDirty(); renderTexts(); renderStops(); renderInfo(); renderList();
     pozyxUi.toast(T('Done. Read the texts and correct them, then Save: AI can be wrong.'));
   });
@@ -672,7 +706,7 @@ $('btnTranslate').onclick = async () => {
 $('btnAiWalk').onclick = async () => {
   if (busy || !(await needKey())) return;
   if (dirty && !(await pozyxUi.ask('This walk has changes that are not saved. Leave them?', { ok: 'Leave them' }))) return;
-  $('aiAud').innerHTML = audOptions();
+  $('aiAuds').innerHTML = audChecks(audiences.map(a => a.id));   // every category, untick those not wanted
   $('aiNote').textContent = T(hasModel ? 'Gemini sees the pictures, what the AR editor says about them and where they hang, so the order is easy to walk. The directions to each next picture come from the 3D model of the space.'
     : 'Gemini sees the pictures and what the AR editor says about them. Without a 3D model of the space the narration cannot say where the next picture is.') + ' ' + T(`Languages: ${LANGS().map(c => LANG_NAMES[c] || T('the page language')).join(', ')}`);
   $('aiDlg').returnValue = '';
@@ -682,17 +716,19 @@ $('aiDlg').addEventListener('close', () => {
   if ($('aiDlg').returnValue !== 'ok') return;
   const prompt = $('aiPrompt').value.trim();
   if (!prompt) { pozyxUi.toast(T('Write what the walk should be about.'), 'err'); return; }
-  const aud = $('aiAud').value, max = Math.max(2, Math.min(30, +$('aiMax').value || 8));
+  const auds = checked('aiAuds');
+  if (audiences.length && !auds.length) { pozyxUi.toast(T('Choose at least one visitor category.'), 'err'); return; }
+  const aud = auds[0] || '', max = Math.max(2, Math.min(30, +$('aiMax').value || 8));
   withBusy('Could not create the walk', async () => {
     await roomReady;
     const plan = await planWalk(prompt, aud, max);
-    const w = { id: newId(), title: {}, audience: aud, published: false, intro: {}, outro: {}, prompt, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
+    const w = { id: newId(), title: {}, audience: aud, audiences: auds.length ? auds : [aud], published: false, intro: {}, outro: {}, prompt, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
     if (dirty) { data = await loadWalks(db); setDirty(false); }
     data.walks.unshift(w);
     select(w);
     setBusy('Working out the way from picture to picture…');
     await drawRoute();
-    await narrateAll(w);
+    await narrateAllAuds(w);
     if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
     setDirty(); select(w);
     pozyxUi.toast(T('The walk is ready. Read it, change what you like, then Save.'));

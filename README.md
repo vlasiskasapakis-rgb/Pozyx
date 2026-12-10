@@ -556,6 +556,12 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
       content for all languages). Sounds and videos play with a tap. **Show the pictures' AR content**
       turns it off for one walk. Very close pictures get "just above / below / right next to it" instead
       of meters.
+    - **Several visitor categories**: tick the categories under **For** (in the walk and in **✨ New walk
+      with Gemini**). The pictures and their order are the same; each category has its own narration
+      (Gemini writes one for each, **Texts for** switches between them) and its own AR content on the
+      pictures. Visitors choose their category on the start screen, as they choose the language. In
+      `walks.json` the texts of `audience` are in the walk's fields and the others in `alt[<category>]`
+      (`walks.js` `switchAudience`).
     - **A walk's own AR**: **✏️ AR** on each stop (or **✏️ This walk's AR…**) opens the AR editor for that
       walk only (`ar_editor.html?twin=<id>&walk=<id>`). **Copy the AR editor's content** copies the items of
       the walk's pictures into it (every category and language); then add, move or delete them freely. They

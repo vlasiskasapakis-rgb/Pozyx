@@ -57,7 +57,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-10k"></script>
+<script src="i18n_dict.js?v=2026-12-10m"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -82,6 +82,7 @@
   <h1 id="startTitle" data-no-i18n>…</h1>
   <p id="startInfo">Loading the walks…</p>
   <select id="langSel" data-no-i18n hidden aria-label="Language"></select>
+  <select id="audSel" data-no-i18n hidden aria-label="Visitor category"></select>
   <div id="walks" class="walks"></div>
   <button id="btnStart" class="big" disabled>Start the walk</button>
   <p id="loadInfo" style="font-size:13px" hidden></p>
@@ -93,7 +94,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { centreIsOn, addLights, buildTargetGroup, mixersIn, mediaIn } from './ar_scene.js?v=2026-12-10f';
-import { loadWalks, pick, hintShort, walkMindOk } from './walks.js?v=2026-12-10k';
+import { loadWalks, pick, hintShort, walkMindOk, walkAudiences, switchAudience, walkTextObjects } from './walks.js?v=2026-12-10m';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -157,7 +158,7 @@ const KEY = () => `walk.progress.${TWIN}.${walk.id}`;
 
 function walkLangs(w) {
   const s = new Set();
-  for (const o of [w.title, w.intro, ...w.stops.map(x => x.here)]) for (const [k, v] of Object.entries(o || {})) if (v) s.add(k);
+  for (const o of walkTextObjects(w)) for (const [k, v] of Object.entries(o || {})) if (v) s.add(k);
   return [...s];
 }
 const txt = (o) => pick(o, lang);
@@ -174,6 +175,7 @@ async function load() {
     try { for (const o of await db.request('ar_overlays?select=*')) { if (!overlaysBy.has(o.target_id)) overlaysBy.set(o.target_id, []); overlaysBy.get(o.target_id).push(o); } }
     catch (e) { console.warn('AR content not loaded:', e); }   // the walk works without it
     targetById = new Map(targets.map(t => [t.id, t]));
+    audienceList = (await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])).filter(a => a.enabled !== false);
     walks = (await loadWalks(db)).walks.filter(w => w.published && w.stops.length);
   } catch (e) { $('startInfo').textContent = `Could not load the walk: ${e.message}`; $('startInfo').className = 'err'; return; }
   if (!published && !walks.some(w => walkMindOk(w, targetById))) { $('startInfo').textContent = 'The museum has not published its pictures yet.'; return; }
@@ -203,9 +205,20 @@ function renderWalks() {
       + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
   }).join('');
   $('btnStart').disabled = !walk;
+  renderAud();
   prefetchMind();   // while the visitor chooses: the pictures are ready by the time they tap Start
 }
 $('walks').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; walk = walks.find(w => w.id === b.dataset.id); renderWalks(); });
+// The walk's visitor categories (a narration for each): the visitor picks one when there are several
+let audienceList = [], chosenAud = (() => { try { return localStorage.getItem('walk.aud.' + TWIN) || ''; } catch (e) { return ''; } })();
+function renderAud() {
+  const ids = walk ? walkAudiences(walk).filter(Boolean) : [];
+  const named = ids.map(id => audienceList.find(a => a.id === id)).filter(Boolean);
+  $('audSel').hidden = named.length < 2;
+  if (!ids.includes(chosenAud)) chosenAud = ids.includes(walk && walk.audience) ? walk.audience : ids[0] || '';
+  $('audSel').innerHTML = named.map(a => `<option value="${esc(a.id)}"${a.id === chosenAud ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
+}
+$('audSel').onchange = () => { chosenAud = $('audSel').value; try { localStorage.setItem('walk.aud.' + TWIN, chosenAud); } catch (e) {} };
 $('langSel').onchange = () => { lang = $('langSel').value; if (I18N && LANG_NAMES[lang]) I18N.setLang(lang); renderWalks(); };
 
 /* ---------- reading aloud (the phone's own voice) ---------- */
@@ -370,6 +383,7 @@ function prefetchMind() {
 
 /* ---------- camera and recognition (MindAR, as in the visitor app) ---------- */
 async function startAR() {
+  if (walk && chosenAud && walkAudiences(walk).includes(chosenAud)) switchAudience(walk, chosenAud);   // its texts and AR
   $('btnStart').disabled = true;
   let prep = 0;
   if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap

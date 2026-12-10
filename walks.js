@@ -124,3 +124,33 @@ export function mindSig(w, targetById) {
 export function walkMindOk(w, targetById) {
   return !!(w.mind && w.mind.path && Array.isArray(w.mind.target_ids) && w.mind.sig === mindSig(w, targetById));
 }
+
+/* ---------- visitor categories of a walk ----------
+   A walk can be for several visitor categories (w.audiences; older walks: [w.audience]): the same
+   pictures and order, a narration for each. The texts of the category w.audience are in the walk's own
+   fields (intro, outro, the stops' here and bridge); those of the others in w.alt[category] =
+   { intro, outro, stops: { <target id>: { here, bridge } } }. The title is the same for all. */
+export function walkAudiences(w) {
+  return Array.isArray(w.audiences) && w.audiences.length ? w.audiences : [w.audience || ''];
+}
+// Puts the texts of category aud in the walk's own fields (in place), keeping the others in w.alt
+export function switchAudience(w, aud) {
+  aud = aud || '';
+  if ((w.audience || '') === aud) return w;
+  w.alt = w.alt && typeof w.alt === 'object' ? w.alt : {};
+  const out = { intro: w.intro || {}, outro: w.outro || {}, stops: {} };
+  for (const s of w.stops) out.stops[s.target_id] = { here: s.here || {}, bridge: s.bridge || {} };
+  w.alt[w.audience || ''] = out;
+  const inn = w.alt[aud] || {};
+  delete w.alt[aud];
+  w.intro = inn.intro || {};
+  w.outro = inn.outro || {};
+  for (const s of w.stops) { const x = (inn.stops || {})[s.target_id] || {}; s.here = x.here || {}; s.bridge = x.bridge || {}; }
+  w.audience = aud;
+  return w;
+}
+// Every text object of the walk, of every category (to see which languages it has)
+export function walkTextObjects(w) {
+  const alts = Object.values(w.alt || {});
+  return [w.title, w.intro, ...w.stops.map(x => x.here), ...alts.flatMap(a => [a.intro, ...Object.values(a.stops || {}).map(x => x.here)])];
+}
