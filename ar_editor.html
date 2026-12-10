@@ -128,6 +128,12 @@
   .props audio, .props video { width: 100%; }
   .props video { border-radius: 6px; background: #000; }
   .ov.sel { outline: 2px solid var(--select); outline-offset: 3px; }
+  .ov.mark .pin { opacity: .8; }
+  #spotLayer { position: absolute; inset: 0; pointer-events: none; }
+  #drawLayer { position: absolute; inset: 0; cursor: crosshair; z-index: 5; }
+  #drawLayer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .drawbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border-radius: 8px; background: rgba(255, 216, 74, .18); border: 1px solid rgba(200, 160, 20, .5); font-size: 14px; }
+  .drawbar button.on { background: var(--select); color: #fff; border-color: var(--select); }
   .ov .pin { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--select); border: 2px solid #fff; left: 50%; top: 50%; transform: translate(-50%, -50%); }
   .ov.model .pin { top: 100%; }
 
@@ -244,7 +250,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-10p"></script>
+<script src="i18n_dict.js?v=2026-12-11a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -319,12 +325,18 @@
       <button id="btnAddModel">3D model</button>
       <button id="btnAddAudio">Audio</button>
       <button id="btnAddVideo">Video</button>
+      <button id="btnAddMark" title="Draw a shape around part of the picture (a figure, a detail). On the phone it is outlined over the painting.">◯ Mark</button>
       <button id="btnAiTr" class="ai" data-label="🌐 Translate" title="Gemini translates the selected text (or, with none selected, every text of this image) into the other languages of this space, for the same visitor category">🌐 Translate</button>
       <button id="btnAiText" class="ai" data-label="✨ Suggest text" title="Gemini writes a draft text for this image, category and language from the picture and your notes. Check it before publishing.">✨ Suggest text</button>
       <span class="grow"></span>
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
-    <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer" data-no-i18n></div></div></div>
+    <div class="drawbar" id="drawBar" hidden>
+      <b>Draw on the picture around what you want to show.</b>
+      <button data-shape="ellipse">◯ Ellipse</button><button data-shape="rect">▭ Rectangle</button><button data-shape="free">✎ Freehand</button>
+      <span class="grow"></span><button id="drawCancel">Cancel</button>
+    </div>
+    <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="spotLayer"></div><div id="ovLayer" data-no-i18n></div><div id="drawLayer" hidden><svg></svg></div></div></div>
     <div class="say" id="sayBox">
       <div class="sayhd"><b>🔊 Text read aloud on the phone</b><span class="grow"></span><span id="sayState" class="hint" style="margin:0"></span></div>
       <textarea id="sayText" rows="4" placeholder="Shown under the picture on the visitor's phone (not over it) and read aloud by the phone when they point the camera at this image, for this category and language."></textarea>
@@ -426,7 +438,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-10f';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas, markElement, spotElement, markSpec } from './ar_scene.js?v=2026-12-11a';
 import { loadWalks, pick as pickText } from './walks.js?v=2026-12-10m';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
 
@@ -627,12 +639,13 @@ function renderTargetList() {
 }
 
 function renderAddButtons() {
-  for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo']) $(b).disabled = !canEdit();
+  for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo', 'btnAddMark']) $(b).disabled = !canEdit();
   $('btnAiText').disabled = !canEdit() || aiBusy;
   $('btnFillAll').disabled = !targets.length || !audiences.length || !languages.length;
   $('btnAiTr').disabled = !canEdit() || aiBusy || !trSources().length || !trLangs().length;
 }
 function selectTarget(id) {
+  if (!$('drawLayer').hidden) endDraw();
   selTarget = targets.find(t => t.id === id) || null;
   selOverlay = null;
   renderTargetList();
@@ -1133,6 +1146,14 @@ function renderStage() {
   if (!selTarget) { layer.innerHTML = '<div class="empty" style="position:static;padding:40px">Upload an image to start.</div>'; return; }
   layer.innerHTML = '';
   for (const ov of itemsOf(selTarget.id)) layer.appendChild(ovElement(ov));
+  renderSpots();
+}
+// The dimmed picture around marks that ask for it, under every item
+function renderSpots() {
+  const sl = $('spotLayer');
+  sl.innerHTML = '';
+  if (!selTarget) return;
+  for (const ov of itemsOf(selTarget.id)) if (ov.kind === 'mark' && markSpec(ov).spot > 0) sl.appendChild(spotElement(ov, selTarget));
 }
 
 function ovElement(ov) {
@@ -1147,6 +1168,7 @@ function ovElement(ov) {
   if (ov.kind === 'text') el.appendChild(textCanvas(ov));
   else if (ov.kind === 'image') { const i = document.createElement('img'); i.src = fileUrl(ov.asset_path); i.alt = ''; el.appendChild(i); }
   else if (ov.kind === 'audio') el.appendChild(audioCanvas(ov, false));
+  else if (ov.kind === 'mark') markElement(el, ov);
   else if (ov.kind === 'video') {
     const v = document.createElement('video');
     v.src = fileUrl(ov.asset_path) + '#t=0.1';   // shows a frame near the start
@@ -1165,6 +1187,7 @@ function ovElement(ov) {
 function refreshOv(ov) {
   const old = $('ovLayer').querySelector(`[data-id="${CSS.escape(ov.id)}"]`);
   if (old) old.replaceWith(ovElement(ov));
+  if (ov.kind === 'mark') renderSpots();
 }
 
 function selectOverlay(ov) {
@@ -1239,7 +1262,7 @@ function saveOverlay(ov, now, opts = {}) {
   if (now) run(); else saveTimers.set(ov.id, setTimeout(run, 400));
 }
 
-async function addOverlay(kind, file, text = null) {
+async function addOverlay(kind, file, text = null, extra = null) {
   if (!canEdit()) return;
   const ov = {
     // new items start near the middle, a little apart so they do not cover each other
@@ -1248,6 +1271,7 @@ async function addOverlay(kind, file, text = null) {
     size: kind === 'text' && text && text.length > 60 ? 0.7 : { text: 0.4, audio: 0.25, video: 0.5 }[kind] || 0.3, rot_x: 0, rot_y: 0, rot_z: 0, loop_play: false,
     text: kind === 'text' ? (text || 'Your text') : null, color: '#ffffff', background: '#000000cc', asset_path: null, asset_name: null,
   };
+  if (extra) Object.assign(ov, extra);
   if (aud) ov.audience = aud;
   if (clang) ov.lang = clang;
   try {
@@ -1260,7 +1284,9 @@ async function addOverlay(kind, file, text = null) {
     ov.updated_at_unix_ms = Date.now();
     await db.upsert('ar_overlays', [ov], 'id');
   } catch (e) {
-    setStatus(/mode/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to turn on modes.' : `Could not add: ${e.message}`, true);
+    setStatus(/mode/.test(e.message) ? 'Run the updated supabase/schema.sql in Supabase to turn on modes.'
+      : kind === 'mark' && /kind/.test(e.message) ? 'The database does not take marks yet: run supabase/marks.sql (on the university server: deploy/update.sh).'
+      : `Could not add: ${e.message}`, true);
     return;
   }
   overlaysBy.get(selTarget.id).push(ov);
@@ -1270,7 +1296,8 @@ async function addOverlay(kind, file, text = null) {
   renderModeButtons();
   selectOverlay(ov);
   schedulePreview();
-  if (!text) setStatus('Added. Drag it into place.');
+  if (kind === 'mark') setStatus('Mark added. Drag it to move it; change its look on the right.');
+  else if (!text) setStatus('Added. Drag it into place.');
 }
 
 async function replaceAsset(file) {
@@ -1970,6 +1997,13 @@ function renderProps() {
       <div class="row"><label>Colour<input type="color" data-f="color" value="${esc((ov.color || '#ffffff').slice(0, 7))}"></label>
       <label>Background<span class="row"><input type="checkbox" data-f="hasBg"${hasBg ? ' checked' : ''}>
       <input type="color" data-f="bgColor" value="${esc(hasBg ? ov.background.slice(0, 7) : '#000000')}"></span></label></div>`;
+  } else if (ov.kind === 'mark') {
+    const sp = markSpec(ov);
+    h += `<div>Mark: <b>${{ ellipse: 'Ellipse', rect: 'Rectangle', free: 'Freehand' }[sp.s]}</b></div>
+      <button data-act="redraw">✎ Draw it again…</button>
+      <label>Line colour<input type="color" data-f="color" value="${esc((ov.color || '#ffd84a').slice(0, 7))}"></label>
+      <label class="row" style="flex-direction:row"><input type="checkbox" data-f="loop_play"${ov.loop_play ? ' checked' : ''}> The line pulses on the phone</label>
+      <label>Dim the rest of the picture <span class="v" data-v="spot">${pct(sp.spot)}</span><input type="range" data-f="spot" min="0" max="0.85" step="0.05" value="${sp.spot}"></label>`;
   } else {
     const what = { model: '3D model', image: 'Image', audio: 'Audio', video: 'Video' }[ov.kind];
     h += `<div>${what}: <b>${esc(ov.asset_name || '')}</b></div>
@@ -1982,7 +2016,7 @@ function renderProps() {
       <div class="empty" style="margin:0">On the phone, visitors tap it to play, then use the player bar to pause, stop or move along the timeline.</div>`;
   }
   h += slider('size', 'Size (of image width)', 0.02, 1.5, 0.01, pct);
-  h += slider('z', 'Height above the image', 0, 1, 0.01, pct);
+  if (ov.kind !== 'mark') h += slider('z', 'Height above the image', 0, 1, 0.01, pct);
   h += slider('rot_z', 'Spin', -180, 180, 1, degs);
   if (ov.kind === 'model') {
     h += slider('rot_x', 'Tilt (forward / back)', -180, 180, 1, degs);
@@ -1995,7 +2029,12 @@ function renderProps() {
 $('props').addEventListener('input', (e) => {
   const ov = selOverlay, f = e.target.dataset.f;
   if (!ov || !f) return;
-  if (f === 'hasBg' || f === 'bgColor') {
+  if (f === 'spot') {   // kept with the shape, in the item's text
+    const sp = markSpec(ov);
+    sp.spot = +e.target.value;
+    ov.text = JSON.stringify(sp);
+    $('props').querySelector('[data-v="spot"]').textContent = pct(sp.spot);
+  } else if (f === 'hasBg' || f === 'bgColor') {
     ov.background = $('props').querySelector('[data-f="hasBg"]').checked
       ? $('props').querySelector('[data-f="bgColor"]').value + 'cc' : 'transparent';
   } else if (e.target.type === 'checkbox') {
@@ -2015,6 +2054,7 @@ $('props').addEventListener('click', (e) => {
   const act = e.target.dataset.act;
   if (act === 'delete') deleteOverlay();
   if (act === 'replace') { pickMode = 'replace'; $(PICKERS[selOverlay.kind]).click(); }
+  if (act === 'redraw') startDraw(selOverlay, markSpec(selOverlay).s);
 });
 
 /* ---------- dragging ---------- */
@@ -2040,7 +2080,7 @@ $('ovLayer').addEventListener('pointermove', (e) => {
   el.style.top = (ov.y * 100) + '%';
 });
 const endDrag = () => {
-  if (drag && drag.moved) { saveOverlay(drag.ov, true); schedulePreview(); }
+  if (drag && drag.moved) { saveOverlay(drag.ov, true); schedulePreview(); if (drag.ov.kind === 'mark') renderSpots(); }
   drag = null;
 };
 $('ovLayer').addEventListener('pointerup', endDrag);
@@ -2158,6 +2198,103 @@ $('quality').addEventListener('change', (e) => {
   renderPoints();
 });
 $('btnAddText').onclick = () => addOverlay('text');
+$('btnAddMark').onclick = () => startDraw(null, 'ellipse');
+
+/* ---------- drawing a mark ----------
+   Drag on the picture: an ellipse or rectangle from corner to corner (Shift: a circle or square),
+   or a free line around the thing to show. The shape's box becomes the item's place and size. */
+let drawing = null;   // { ov: the mark drawn again, or null for a new one, shape, pts, a, b }
+function startDraw(ov, shape) {
+  if (!canEdit() || !selTarget) return;
+  drawing = { ov, shape, pts: [] };
+  $('drawBar').hidden = false;
+  $('drawLayer').hidden = false;
+  $('drawBar').querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('on', b.dataset.shape === shape));
+  $('drawLayer').querySelector('svg').innerHTML = '';
+  setStatus(ov ? 'Draw the mark again on the picture.' : 'Draw on the picture around what you want to show.');
+}
+function endDraw() {
+  drawing = null;
+  $('drawBar').hidden = true;
+  $('drawLayer').hidden = true;
+}
+$('drawBar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-shape]');
+  if (b && drawing) { drawing.shape = b.dataset.shape; drawing.pts = []; startDraw(drawing.ov, b.dataset.shape); }
+});
+$('drawCancel').onclick = () => { endDraw(); setStatus(''); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawing) { endDraw(); setStatus(''); } });
+function drawPos(e) {
+  const r = $('drawLayer').getBoundingClientRect();
+  return [Math.min(r.width, Math.max(0, e.clientX - r.left)), Math.min(r.height, Math.max(0, e.clientY - r.top)), r];
+}
+function drawBox(e) {   // corner to corner; Shift keeps it round / square
+  let [x0, y0] = drawing.a, [x1, y1] = drawing.b;
+  if (e && e.shiftKey) {
+    const d = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    x1 = x0 + Math.sign(x1 - x0 || 1) * d; y1 = y0 + Math.sign(y1 - y0 || 1) * d;
+  }
+  return { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+}
+$('drawLayer').addEventListener('pointerdown', (e) => {
+  if (!drawing) return;
+  const [x, y] = drawPos(e);
+  drawing.a = drawing.b = [x, y];
+  drawing.pts = [[x, y]];
+  drawing.down = true;
+  $('drawLayer').setPointerCapture(e.pointerId);
+});
+$('drawLayer').addEventListener('pointermove', (e) => {
+  if (!drawing || !drawing.down) return;
+  const [x, y] = drawPos(e);
+  drawing.b = [x, y];
+  const svg = $('drawLayer').querySelector('svg');
+  const st = 'fill="rgba(255,216,74,.15)" stroke="#ffd84a" stroke-width="3" stroke-dasharray="7 5"';
+  if (drawing.shape === 'free') {
+    const last = drawing.pts[drawing.pts.length - 1];
+    if (Math.hypot(x - last[0], y - last[1]) >= 4) drawing.pts.push([x, y]);
+    svg.innerHTML = `<polygon points="${drawing.pts.map(p => p.join(',')).join(' ')}" ${st}/>`;
+  } else {
+    const b = drawBox(e);
+    svg.innerHTML = drawing.shape === 'rect'
+      ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4" ${st}/>`
+      : `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" ${st}/>`;
+  }
+});
+$('drawLayer').addEventListener('pointerup', async (e) => {
+  if (!drawing || !drawing.down) return;
+  drawing.down = false;
+  const [, , r] = drawPos(e);
+  let box, p = [];
+  if (drawing.shape === 'free') {
+    const P = drawing.pts;
+    const xs = P.map(q => q[0]), ys = P.map(q => q[1]);
+    box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    const step = Math.ceil(P.length / 120);   // at most about 120 points
+    p = P.filter((_, i) => i % step === 0).map(([x, y]) => [+((x - box.x) / (box.w || 1)).toFixed(3), +((y - box.y) / (box.h || 1)).toFixed(3)]);
+    if (P.length < 6) box.w = 0;
+  } else box = drawBox(e);
+  if (box.w < 8 || box.h < 8) {
+    $('drawLayer').querySelector('svg').innerHTML = '';
+    setStatus('Draw a larger shape: drag across the part of the picture to show.', true);
+    return;
+  }
+  const old = drawing.ov ? markSpec(drawing.ov) : null;
+  const spec = { s: drawing.shape, r: +(box.h / box.w).toFixed(4), spot: old ? old.spot : 0 };
+  if (p.length) spec.p = p;
+  const place = { x: (box.x + box.w / 2) / r.width, y: (box.y + box.h / 2) / r.height, size: box.w / r.width, rot_z: 0 };
+  const ov = drawing.ov;
+  endDraw();
+  if (ov) {
+    Object.assign(ov, place, { text: JSON.stringify(spec) });
+    saveOverlay(ov, true);
+    refreshOv(ov);
+    renderProps();
+    schedulePreview();
+  } else {
+    await addOverlay('mark', null, null, { ...place, z: 0.004, text: JSON.stringify(spec), color: '#ffd84a', background: 'transparent', loop_play: true });
+  }
+});
 $('btnAiText').onclick = suggestText;
 $('btnAiTr').onclick = translateTexts;
 $('btnFillAll').onclick = openFill;

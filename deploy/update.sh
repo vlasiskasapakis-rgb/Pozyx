@@ -17,7 +17,7 @@ fi
 
 # Small, safe database changes the newer pages need (each can run again without harm)
 if [ "${1:-}" != "--config-only" ] && [ -f "$SB/docker-compose.yml" ]; then
-  for f in supabase/walk_ar.sql; do
+  for f in supabase/walk_ar.sql supabase/marks.sql; do
     if (cd "$SB" && docker compose exec -T -e PGOPTIONS='-c client_min_messages=warning' db psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 >/dev/null) < "$WWW/$f"; then
       echo "Database: $f applied"
     else

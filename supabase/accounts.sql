@@ -54,6 +54,14 @@ do $$ declare r record; begin
   alter table tw_overlays add constraint tw_overlays_mode_check check (mode in ('generic', 'ai') or mode like 'walk:%');
 end $$;
 
+-- marks (kind 'mark'), as supabase/marks.sql
+do $$ declare r record; begin
+  for r in select conname from pg_constraint where contype = 'c' and conrelid = 'tw_overlays'::regclass and pg_get_constraintdef(oid) ilike '%kind%' loop
+    execute format('alter table tw_overlays drop constraint %I', r.conname);
+  end loop;
+  alter table tw_overlays add constraint tw_overlays_kind_check check (kind in ('text', 'image', 'model', 'audio', 'video', 'mark'));
+end $$;
+
 create table if not exists tw_published (
   twin_id              uuid primary key references twins (id) on delete cascade,
   id                   text not null default 'current',

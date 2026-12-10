@@ -185,6 +185,107 @@ function videoObject(ov, url) {
   return holder;
 }
 
+/* ---------- marks: an outline the curator draws around part of the picture ----------
+   ov.text holds the shape as JSON: { s: 'ellipse' | 'rect' | 'free', r: box height / box width,
+   p: [[u, v], …] (a free shape's points, 0..1 inside the box), spot: 0..0.85 (how much the rest of the
+   picture is dimmed) }. ov.x, ov.y are the box centre, ov.size its width (of the image width),
+   ov.color the line colour, and ov.loop_play makes the line pulse. */
+export function markSpec(ov) {
+  let s = {};
+  try { s = JSON.parse(ov.text || '{}') || {}; } catch { s = {}; }
+  return {
+    s: ['ellipse', 'rect', 'free'].includes(s.s) ? s.s : 'ellipse',
+    r: +s.r > 0 ? Math.min(20, Math.max(0.05, +s.r)) : 1,
+    p: Array.isArray(s.p) ? s.p.filter(q => Array.isArray(q) && q.length === 2) : [],
+    spot: Math.min(0.85, Math.max(0, +s.spot || 0)),
+  };
+}
+
+// The shape's path for a box at x, y (top-left), w × h
+export function markPath(ctx, spec, x, y, w, h) {
+  ctx.beginPath();
+  if (spec.s === 'rect') ctx.roundRect(x, y, w, h, Math.min(w, h) * 0.06);
+  else if (spec.s === 'free' && spec.p.length > 2) {
+    const P = spec.p.map(([u, v]) => [x + u * w, y + v * h]);
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const m = mid(P[P.length - 1], P[0]);
+    ctx.moveTo(m[0], m[1]);
+    for (let i = 0; i < P.length; i++) {   // a smooth closed curve through the midpoints
+      const n = mid(P[i], P[(i + 1) % P.length]);
+      ctx.quadraticCurveTo(P[i][0], P[i][1], n[0], n[1]);
+    }
+    ctx.closePath();
+  } else ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+}
+
+// The outline on a canvas a little larger than its box (for the glow). padX, padY: the margin on
+// each side, as a fraction of the box width and height.
+export function markCanvas(ov) {
+  const spec = markSpec(ov), S = 640;
+  const bw = spec.r >= 1 ? S / spec.r : S, bh = spec.r >= 1 ? S : S * spec.r;
+  // about the same line on every mark: 0.6% of the image width
+  const lw = Math.min(Math.max(2, 0.006 / Math.max(0.01, +ov.size || 0.3) * bw), Math.min(bw, bh) * 0.12);
+  const pad = Math.ceil(lw * 3);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bw + 2 * pad);
+  canvas.height = Math.round(bh + 2 * pad);
+  const ctx = canvas.getContext('2d');
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  markPath(ctx, spec, pad, pad, bw, bh);
+  ctx.lineWidth = lw * 1.9;                  // a dark edge, so the line reads on light pictures too
+  ctx.strokeStyle = 'rgba(0,0,0,.45)';
+  ctx.stroke();
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = ov.color || '#ffd84a';
+  ctx.shadowColor = ov.color || '#ffd84a';
+  ctx.shadowBlur = lw * 2;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.stroke();
+  return { canvas, padX: pad / bw, padY: pad / bh, spec };
+}
+
+// The rest of the picture dimmed, with the shape left clear (soft edge). The canvas covers the image.
+export function spotCanvas(ov, target) {
+  const spec = markSpec(ov), W = 1024, H = Math.round(W * aspect(target));
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = `rgba(0,0,0,${spec.spot})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate(ov.x * W, ov.y * H);
+  ctx.rotate(-deg(ov.rot_z));
+  ctx.globalCompositeOperation = 'destination-out';
+  const w = (+ov.size || 0.3) * W, h = w * spec.r;
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 18;
+  markPath(ctx, spec, -w / 2, -h / 2, w, h);
+  ctx.fill();
+  return canvas;
+}
+
+function markObject(ov) {
+  const { canvas, padX, padY, spec } = markCanvas(ov);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const w = +ov.size || 0.3;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * (1 + 2 * padX), w * spec.r * (1 + 2 * padY)), mat);
+  mesh.renderOrder = 1;
+  if (ov.loop_play) mesh.userData.mixer = { update() { mat.opacity = 0.45 + 0.55 * (0.5 + 0.5 * Math.cos(performance.now() / 1000 * 3.2)); } };
+  return mesh;
+}
+
+function spotObject(ov, target) {
+  const tex = new THREE.CanvasTexture(spotCanvas(ov, target));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, aspect(target)),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
 // Audio and video players inside a group: [{el, ov, hit, object}]
 export function mediaIn(group) {
   const out = [];
@@ -233,6 +334,8 @@ export async function buildOverlay(ov, target, fileUrl) {
       obj = audioObject(ov, fileUrl(ov.asset_path));
     } else if (ov.kind === 'video') {
       obj = videoObject(ov, fileUrl(ov.asset_path));
+    } else if (ov.kind === 'mark') {
+      obj = markObject(ov);
     } else {
       obj = await modelObject(fileUrl(ov.asset_path), ov.size);
     }
@@ -246,6 +349,14 @@ export async function buildOverlay(ov, target, fileUrl) {
   g.rotation.set(deg(ov.rot_x), deg(ov.rot_y), deg(ov.rot_z));
   g.userData.overlayId = ov.id;
   if (obj.userData.mixer) g.userData.mixer = obj.userData.mixer;
+  if (ov.kind === 'mark' && markSpec(ov).spot > 0) {   // the dimmed picture lies under the mark, unturned
+    const outer = new THREE.Group();
+    const spot = spotObject(ov, target);
+    spot.position.z = Math.max(0, (+ov.z || 0) - 0.001);
+    outer.add(spot, g);
+    outer.userData.overlayId = ov.id;
+    return outer;
+  }
   return g;
 }
 
@@ -320,6 +431,9 @@ export function posterView(target, overlays, fileUrl) {
       v.preload = 'metadata';
       v.style.cssText = 'display:block; width:100%; height:auto; background:#000';
       el.appendChild(v);
+    } else if (ov.kind === 'mark') {
+      markElement(el, ov);
+      if (markSpec(ov).spot > 0) wrap.insertBefore(spotElement(ov, target), img.nextSibling);
     } else {
       el.style.cssText += 'aspect-ratio:1; border:2px dashed #fff; background:rgba(24,95,165,.35); color:#fff; display:flex;' +
         'align-items:center; justify-content:center; text-align:center; font:600 11px/1.2 system-ui, sans-serif; padding:2px; text-shadow:0 1px 2px #000';
@@ -328,4 +442,19 @@ export function posterView(target, overlays, fileUrl) {
     wrap.appendChild(el);
   }
   return wrap;
+}
+
+// A mark in a page (AR editor, live map): el is the item's box, positioned like the others
+export function markElement(el, ov) {
+  const { canvas, padX, padY, spec } = markCanvas(ov);
+  el.style.aspectRatio = `1 / ${spec.r}`;
+  canvas.style.cssText = `position:absolute; display:block; left:${-padX * 100}%; top:${-padY * 100}%;` +
+    `width:${(1 + 2 * padX) * 100}%; height:${(1 + 2 * padY) * 100}%; pointer-events:none`;
+  el.appendChild(canvas);
+  return el;
+}
+export function spotElement(ov, target) {
+  const c = spotCanvas(ov, target);
+  c.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none';
+  return c;
 }

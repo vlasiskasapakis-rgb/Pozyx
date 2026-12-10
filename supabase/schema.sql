@@ -237,7 +237,7 @@ create policy "pages update" on ar_live for update to anon using (true) with che
 
 -- Audio and video items (played when the visitor taps them on the phone)
 alter table ar_overlays drop constraint if exists ar_overlays_kind_check;
-alter table ar_overlays add constraint ar_overlays_kind_check check (kind in ('text', 'image', 'model', 'audio', 'video'));
+alter table ar_overlays add constraint ar_overlays_kind_check check (kind in ('text', 'image', 'model', 'audio', 'video', 'mark'));   -- 'mark': an outline drawn on the picture (marks.sql)
 alter table ar_overlays add column if not exists loop_play boolean not null default false;   -- start again at the end
 
 -- Marker quality of each image (score, parts, tips and feature points), measured by the AR editor

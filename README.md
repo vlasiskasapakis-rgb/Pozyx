@@ -157,6 +157,12 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    screen; both have a player in the panel to check them, and a Loop option. Drag items into place and
    use the panel on the right for size, height above the poster and rotation.
    The 3D preview shows how it will look on the phone. Changes save by themselves.
+   **◯ Mark** outlines part of the picture (a figure, a detail the narration talks about): pick
+   Ellipse, Rectangle or Freehand and drag on the picture around it (Shift: circle or square). On the
+   phone the outline lies on the painting; in the panel: line colour, a gentle pulse, **Dim the rest
+   of the picture** (a spotlight on the marked part) and **Draw it again**. Marks belong to a category
+   and language like the other items, and work in a walk's own AR too. Needs `supabase/marks.sql`
+   (run by `deploy/update.sh`).
    **To the other languages: 🌐 This image / 🌐 All images** copies the items of the category and
    language shown to every other language of the space (same category), replacing what those
    languages had there. Texts stay in their language. Also in a walk's own AR.
