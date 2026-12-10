@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"The whole text":{"el":"Όλο το κείμενο","it":"Tutto il testo","es":"Todo el texto"},
 "◯ Mark":{"el":"◯ Σημάδι","it":"◯ Segno","es":"◯ Marca"},
 "Draw a shape around part of the picture (a figure, a detail). On the phone it is outlined over the painting.":{"el":"Σχεδίασε ένα σχήμα γύρω από ένα σημείο της εικόνας (μια μορφή, μια λεπτομέρεια). Στο κινητό φαίνεται σαν περίγραμμα πάνω στον πίνακα.","it":"Disegna una forma intorno a una parte dell'immagine (una figura, un dettaglio). Sul telefono appare come contorno sul dipinto.","es":"Dibuja una forma alrededor de una parte de la imagen (una figura, un detalle). En el móvil se ve como un contorno sobre el cuadro."},
 "Draw on the picture around what you want to show.":{"el":"Σχεδίασε πάνω στην εικόνα γύρω από αυτό που θέλεις να δείξεις.","it":"Disegna sull'immagine intorno a ciò che vuoi mostrare.","es":"Dibuja sobre la imagen alrededor de lo que quieres mostrar."},

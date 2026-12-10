@@ -582,8 +582,9 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
     - **Visitors** open the walk's link or QR code (`walk.html?twin=<id>&walk=<id>`), choose a language
       and start the camera. The phone shows which picture to find next (its thumbnail, the bridge text
       and e.g. "≈ 5 m · on your left"); when the camera recognises it (the twin's published file, as in
-      the visitor app), the text for that stop opens. Texts are read aloud by the phone's own voice
-      (🔊 turns it off). Another picture of the walk offers to jump there; a picture not in the walk only
+      the visitor app), the text for that stop opens. Texts run as subtitles above a small card, one short piece at a
+      time while the phone's own voice reads it (🔊 turns the voice off; ↻ again; ☰ the whole text in
+      the card), so the picture stays in view. Another picture of the walk offers to jump there; a picture not in the walk only
       says so; any stop can be skipped. The progress is kept on the phone for 3 hours.
 
 **Set up once in Supabase:**

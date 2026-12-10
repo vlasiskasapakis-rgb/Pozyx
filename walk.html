@@ -42,7 +42,18 @@
   .prog i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .28); }
   .prog i.done { background: var(--accent); }
   .prog i.now { background: var(--look); }
-  .card { position: fixed; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 11; background: var(--glass); backdrop-filter: blur(8px); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; max-height: 52vh; }
+  .dock { position: fixed; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 11; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .dock > * { pointer-events: auto; }
+  /* the texts as subtitles, one short piece at a time with the voice, so the picture stays in view */
+  .say { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .say .subbtns { display: flex; gap: 6px; align-self: flex-end; }
+  .say .subbtns button { padding: 3px 9px; min-width: 0; font-size: 14px; background: rgba(0, 0, 0, .45); border-color: rgba(255, 255, 255, .25); }
+  .say p { margin: 0; max-width: 34em; text-align: center; font-size: 18px; line-height: 1.4; font-weight: 500; color: #fff;
+    background: rgba(0, 0, 0, .62); padding: 6px 12px; border-radius: 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .say p:empty { display: none; }
+  .say .subbtns button.on { background: var(--accent); color: #fff; }
+  .card { background: var(--glass); backdrop-filter: blur(8px); border-radius: 16px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; max-height: 45vh; }
   .card .hd { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
   .card .hd b { color: var(--text); font-size: 15px; }
   .card .body { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
@@ -57,7 +68,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-11a"></script>
+<script src="i18n_dict.js?v=2026-12-11b"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -70,10 +81,16 @@
   <button id="btnMin" title="Smaller">▾</button>
 </div>
 
-<div id="card" class="card" hidden>
-  <div class="hd"><b id="stepTitle"></b><span class="spacer"></span><span id="stepNo"></span></div>
-  <div class="body" id="cardBody"></div>
-  <div class="row act" id="actions"></div>
+<div class="dock">
+  <div id="say" class="say" hidden>
+    <div class="subbtns"><button id="sayAgain" title="From the start">↻</button><button id="sayAll" title="The whole text">☰</button></div>
+    <p id="sayText" data-no-i18n></p>
+  </div>
+  <div id="card" class="card" hidden>
+    <div class="hd"><b id="stepTitle"></b><span class="spacer"></span><span id="stepNo"></span></div>
+    <div class="body" id="cardBody"></div>
+    <div class="row act" id="actions"></div>
+  </div>
 </div>
 <div id="zoom" class="zoom" hidden><img id="zoomImg" alt=""></div>
 
@@ -94,6 +111,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { centreIsOn, addLights, buildTargetGroup, mixersIn, mediaIn } from './ar_scene.js?v=2026-12-11a';
+import { subtitlePieces, speakPiece, readMs } from './narration.js?v=2026-12-10j';
 import { loadWalks, pick, hintShort, walkMindOk, walkAudiences, switchAudience, walkTextObjects } from './walks.js?v=2026-12-10m';
 
 const $ = (id) => document.getElementById(id);
@@ -148,7 +166,7 @@ function onTap(e) {
   const item = items.find(m => m.hit.includes(hits[0].object));
   if (item.el.paused) {
     stopMedia();
-    if (window.speechSynthesis) speechSynthesis.cancel();   // one voice at a time
+    stopSubs(); $('say').hidden = true;   // one voice at a time
     item.el.play().catch(() => {});
   } else item.el.pause();
 }
@@ -221,25 +239,45 @@ function renderAud() {
 $('audSel').onchange = () => { chosenAud = $('audSel').value; try { localStorage.setItem('walk.aud.' + TWIN, chosenAud); } catch (e) {} };
 $('langSel').onchange = () => { lang = $('langSel').value; if (I18N && LANG_NAMES[lang]) I18N.setLang(lang); renderWalks(); };
 
-/* ---------- reading aloud (the phone's own voice) ---------- */
-function speak(text) {
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  if (!voice || !text) return;
+/* ---------- the texts as subtitles, read aloud by the phone's own voice ----------
+   Each short piece shows while the phone reads it (or for a while, with the voice off); after the last
+   one the line goes and ↻ stays a little. ☰ shows the whole text in the card instead. */
+let subs = { pieces: [], i: 0, gen: 0, text: '' }, subTimer = 0, showAll = false;
+function speechLang() { return SPEECH[lang] || SPEECH[I18N ? I18N.lang : 'en']; }
+function playSubs(text, from = 0) {
+  stopSubs();
+  subs = { pieces: subtitlePieces(text), i: from, gen: subs.gen + 1, text };
+  if (!subs.pieces.length) { $('say').hidden = true; return; }
   stopMedia();   // one voice at a time
-  const u = new SpeechSynthesisUtterance(text);
-  const code = SPEECH[lang] || SPEECH[I18N ? I18N.lang : 'en'];
-  u.lang = code;
-  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(code.slice(0, 2)));
-  if (v) u.voice = v;
-  speechSynthesis.speak(u);
+  $('say').hidden = false;
+  nextSub(subs.gen);
 }
+function nextSub(gen) {
+  if (gen !== subs.gen) return;
+  const piece = subs.pieces[subs.i];
+  if (piece === undefined) {
+    $('sayText').textContent = '';
+    subTimer = setTimeout(() => { if (gen === subs.gen) $('say').hidden = true; }, 8000);
+    return;
+  }
+  $('sayText').textContent = showAll ? '' : piece;   // with the whole text open, only the voice goes on
+  const go = () => { if (gen !== subs.gen) return; subs.i++; nextSub(gen); };
+  if (voice) speakPiece(piece, speechLang(), go);
+  else subTimer = setTimeout(go, readMs(piece));
+}
+function stopSubs() {
+  subs.gen++;
+  clearTimeout(subTimer);
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+$('sayAgain').onclick = () => { if (subs.text) playSubs(subs.text); };
+$('sayAll').onclick = () => { showAll = !showAll; render(false); };
 function renderVoice() { $('btnVoice').textContent = voice ? '🔊' : '🔇'; $('btnVoice').title = T(voice ? 'Reading aloud: on' : 'Reading aloud: off'); }
 $('btnVoice').onclick = () => {
   voice = !voice;
   try { localStorage.setItem('walk.voice', voice ? '1' : '0'); } catch (e) {}
   renderVoice();
-  if (voice) speak(spoken); else if (window.speechSynthesis) speechSynthesis.cancel();
+  if (subs.text && subs.i < subs.pieces.length) playSubs(subs.text, subs.i);   // go on from this piece, with or without the voice
 };
 $('btnMin').onclick = () => { const m = $('card').classList.toggle('min'); $('btnMin').textContent = m ? '▴' : '▾'; };
 
@@ -248,6 +286,7 @@ let spoken = '', note = '';
 function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now() })); } catch (e) {} }
 function go(i, at) {
   stopMedia();
+  showAll = false;
   step = { i, at };
   note = '';
   save();
@@ -261,7 +300,7 @@ function render(say) {
   if (i >= n) {
     title = T('The end');
     text = txt(walk.outro) || T('This was the last picture of the walk. Thank you!');
-    body = `<p class="txt" data-no-i18n>${esc(text)}</p>`;
+    body = full(text);
     acts = `<button type="button" data-act="restart">↺ ${T('From the start')}</button><span class="spacer"></span><button type="button" data-act="close" class="go">${T('Finish')}</button>`;
     $('stepNo').textContent = '';
   } else if (!at) {
@@ -269,7 +308,7 @@ function render(say) {
     title = i === 0 ? T('Find the first picture') : T('Find the next picture');
     text = i === 0 ? txt(walk.intro) : txt(prev.bridge);
     const hint = i > 0 && prev.hint ? `<span class="chip">→ ${esc(T(hintShort(prev.hint)))}</span>` : '';
-    body = (text ? `<p class="txt" data-no-i18n>${esc(text)}</p>` : '')
+    body = full(text)
       + `<div class="find">${t ? `<img alt="" src="${esc(picUrl(walk, t))}" data-zoom="${esc(db.fileUrl(t.image_path))}">` : ''}<div class="row" style="flex-direction:column;align-items:flex-start">${hint}<span>${T('Point the camera at this picture.')}</span></div></div>`
       + (note ? `<div class="note">${note}</div>` : '');
     acts = `${i > 0 ? `<button type="button" data-act="back">←</button>` : ''}<span class="spacer"></span><button type="button" data-act="skip">${T('Skip this picture')}</button>`;
@@ -279,7 +318,7 @@ function render(say) {
     title = t ? t.name : '';
     text = txt(walk.stops[i].here);
     const more = t && arItems(t).length ? `<div class="note">✨ ${T('The picture has more to see: keep the camera on it.')}${arItems(t).some(o => o.kind === 'audio' || o.kind === 'video') ? ' ' + T('Tap a sound or video on it to play it.') : ''}</div>` : '';
-    body = `<p class="txt" data-no-i18n>${esc(text)}</p>` + more + (note ? `<div class="note">${note}</div>` : '');
+    body = full(text) + more + (note ? `<div class="note">${note}</div>` : '');
     acts = `<button type="button" data-act="back">←</button><span class="spacer"></span><button type="button" data-act="next" class="go">${T(i === n - 1 ? 'Finish the walk' : 'Next picture')} ▶</button>`;
     $('stepNo').textContent = T(`Stop ${i + 1} of ${n}`);
   }
@@ -288,8 +327,12 @@ function render(say) {
   $('cardBody').innerHTML = body;
   $('actions').innerHTML = acts;
   $('card').classList.remove('min'); $('btnMin').textContent = '▾';
-  if (say) { spoken = text; speak(text); }
+  $('sayAll').hidden = !text;
+  $('sayAll').classList.toggle('on', showAll);
+  if (say) { spoken = text; if (text) playSubs(text); else { stopSubs(); $('say').hidden = true; } }
 }
+// The whole text in the card, only when ☰ asks for it (otherwise it runs as subtitles)
+function full(text) { return showAll && text ? `<p class="txt" data-no-i18n>${esc(text)}</p>` : ''; }
 $('actions').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -298,7 +341,7 @@ $('actions').addEventListener('click', (e) => {
   else if (a === 'skip') go(i + 1, false);
   else if (a === 'back') { if (at) go(i, false); else go(Math.max(0, i - 1), true); }
   else if (a === 'restart') go(0, false);
-  else if (a === 'close') { if (window.speechSynthesis) speechSynthesis.cancel(); try { localStorage.removeItem(KEY()); } catch (err) {} location.reload(); }
+  else if (a === 'close') { stopSubs(); try { localStorage.removeItem(KEY()); } catch (err) {} location.reload(); }
 });
 $('cardBody').addEventListener('click', (e) => {
   const img = e.target.closest('[data-zoom]');
@@ -470,7 +513,7 @@ let wake = null;
 async function keepAwake() {
   try { if (!wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else if (window.speechSynthesis) speechSynthesis.cancel(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else stopSubs(); });
 $('btnStart').onclick = startAR;
 if (I18N) I18N.onChange(() => { if (!$('startScreen').hidden) renderWalks(); });
 load();
