@@ -1,6 +1,11 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Gemini is busy: trying again in {} s…":{"el": "Το Gemini είναι απασχολημένο: νέα προσπάθεια σε {1} s…", "it": "Gemini è occupato: nuovo tentativo tra {1} s…", "es": "Gemini está ocupado: nuevo intento en {1} s…"},
+"Written by Gemini: {}":{"el": "Γράφτηκε από το Gemini: {1}", "it": "Scritto da Gemini: {1}", "es": "Escrito por Gemini: {1}"},
+"a lighter model: ✨ Write the narration again later may give a better walk":{"el": "ελαφρύτερο μοντέλο: το ✨ Γράψε ξανά την αφήγηση αργότερα μπορεί να δώσει καλύτερο περίπατο", "it": "un modello più leggero: ✨ Riscrivi la narrazione più tardi può dare un percorso migliore", "es": "un modelo más ligero: ✨ Volver a escribir la narración más tarde puede dar un recorrido mejor"},
+"the free daily limit of Gemini ({}) is used up: try again tomorrow":{"el": "εξαντλήθηκε το δωρεάν ημερήσιο όριο του Gemini ({1}): δοκίμασε ξανά αύριο", "it": "il limite gratuito giornaliero di Gemini ({1}) è esaurito: riprova domani", "es": "se agotó el límite gratuito diario de Gemini ({1}): inténtalo mañana"},
+"the free limit of Gemini is used up for now ({})":{"el": "εξαντλήθηκε προς το παρόν το δωρεάν όριο του Gemini ({1})", "it": "il limite gratuito di Gemini è esaurito per ora ({1})", "es": "se agotó por ahora el límite gratuito de Gemini ({1})"},
 "Gemini is writing the narration in {}…{}":{"el": "Το Gemini γράφει την αφήγηση στα {1}…{2}", "it": "Gemini scrive la narrazione in {1}…{2}", "es": "Gemini escribe la narración en {1}…{2}"},
 "Translating into {}…{}":{"el": "Μετάφραση στα {1}…{2}", "it": "Traduzione in {1}…{2}", "es": "Traduciendo al {1}…{2}"},
 "again, for the texts still empty":{"el": "ξανά, για τα κείμενα που λείπουν", "it": "di nuovo, per i testi ancora vuoti", "es": "otra vez, para los textos aún vacíos"},

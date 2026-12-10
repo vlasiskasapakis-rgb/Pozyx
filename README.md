@@ -246,8 +246,11 @@ picture. A name or date that is not known for sure stays empty.
 
 Gemini reads these fields when it writes the texts read aloud and the walks. It knows which work each
 picture is, adds what it knows about the work and its creator, and must not contradict the curator.
-Walks send no pictures for described images (only the text), so they are faster and use fewer tokens.
-Images with neither a title nor a description are still sent as pictures. Needs
+When choosing the pictures of a walk Gemini also sees a small image of each (cheap); the narration and
+the translations send no pictures for described images (only the text), so they use far fewer tokens.
+Images with neither a title nor a description are still sent as pictures. When Gemini's free limit is
+reached or it is busy, the walks page waits and tries the same model again instead of a weaker one, and
+shows under the walk which Gemini model wrote it. Needs
 `supabase/artwork.sql` (run by `deploy/update.sh`).
 
 ### Painting sizes and distance (test)

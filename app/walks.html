@@ -70,7 +70,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12b"></script>
+<script src="../i18n_dict.js?v=2026-12-12d"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -114,6 +114,7 @@
         <div class="row audrow"><label class="f" style="flex:1; min-width:180px">Texts for <select id="wAud"></select></label>
           <span class="muted small" style="flex:2">Each category has its own narration; the pictures and their order are the same.</span></div>
         <p id="wInfo" class="muted small"></p>
+        <p id="wModel" class="muted small" hidden data-no-i18n></p>
         <label class="f">Introduction <span class="muted small">(before the first picture)</span><textarea id="wIntro" rows="3" data-no-i18n></textarea></label>
         <ol id="stops" class="stops"></ol>
         <div class="row"><select id="addStop" style="flex:1; min-width:200px"></select></div>
@@ -282,7 +283,7 @@ async function askGeminiKey() {
   return !!k.trim();
 }
 async function geminiModels(key) {
-  const out = [lsGet('pozyx.gemini.model'), gemModel, ...(gemList || [])];
+  const out = [lsGet('pozyx.gemini.model'), ...(gemList || [])];   // the best model first, every time (not the one that answered last)
   if (!gemList) try {
     const r = await fetch(`${GEM}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
     if (r.ok) {
@@ -300,14 +301,15 @@ async function geminiModels(key) {
 }
 // One Gemini answer as JSON, waiting and trying again when the free per-minute limit is reached, when
 // there is no answer in time or when the answer is not readable
+const usedModels = new Set();   // the Gemini models that wrote the walk being made
 async function geminiJson(system, parts) {
   for (let attempt = 0; ; attempt++) {
     try { return await geminiJsonOnce(system, parts); }
     catch (e) {
-      const limit = /free limit/.test(e.message), again = /no answer in time|no JSON|not valid JSON|Unexpected|JSON|50\d|overloaded|UNAVAILABLE|INTERNAL/i.test(e.message);
+      const limit = /free limit/.test(e.message) && !/daily/.test(e.message), again = /no answer in time|no JSON|not valid JSON|Unexpected|JSON|50\d|overloaded|UNAVAILABLE|INTERNAL/i.test(e.message);
       if (/key is not valid/.test(e.message) || !(limit && attempt < 3) && !(again && attempt < 2)) throw e;
       const was = $('busy').textContent, wait = limit ? 60 : 5;
-      for (let s = wait; s > 0; s--) { setBusy(T(`Gemini's free limit per minute is reached: waiting ${s} s…`)); await new Promise(r => setTimeout(r, 1000)); }
+      for (let s = wait; s > 0; s--) { setBusy(limit ? T(`Gemini's free limit per minute is reached: waiting ${s} s…`) : T(`Gemini is busy: trying again in ${s} s…`)); await new Promise(r => setTimeout(r, 1000)); }
       setBusy(was);
     }
   }
@@ -323,15 +325,22 @@ async function geminiJsonOnce(system, parts) {
       r = await fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(120000),
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: 0.6, responseMimeType: 'application/json' }, contents: [{ role: 'user', parts }] }) });
-    } catch (e) { last = { status: 0, msg: e.name === 'TimeoutError' ? 'no answer in time' : e.message, model }; continue; }
+    } catch (e) { throw new Error(e.name === 'TimeoutError' ? 'no answer in time' : e.message); }   // geminiJson tries this model again
     const body = await r.json().catch(() => ({}));
     if (r.ok) {
-      gemModel = model;
+      gemModel = model; usedModels.add(model);
       return parseJsonLoose(((((body.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || '').join(''));
     }
     last = { status: r.status, msg: (body.error && body.error.message) || String(r.status), model };
     if (/API key not valid|API_KEY_INVALID/i.test(last.msg)) { lsSet('pozyx.gemini.key', ''); throw new Error('the key is not valid; click again to paste a new one'); }
     if (/no longer available|not found|not supported|deprecated/i.test(last.msg) || r.status === 404) { if (gemList) gemList = gemList.filter(n => n !== model); continue; }
+    if (r.status === 429) {
+      // no free use at all for this model: the next one. Otherwise wait for this one (geminiJson), never a weaker one
+      if (/limit:\s*0\b/.test(last.msg)) continue;
+      if (/PerDay/i.test(last.msg)) throw new Error(`the free daily limit of Gemini (${model}) is used up: try again tomorrow`);
+      throw new Error(`the free limit of Gemini is used up for now (${model})`);
+    }
+    if (r.status >= 500) throw new Error(`${last.msg} (${r.status})`);   // busy or overloaded: wait for this model, not a weaker one
   }
   throw new Error(last && last.status === 429 ? 'the free limit of Gemini is used up for now; try again in a minute or tomorrow' : (last ? last.msg : 'no answer'));
 }
@@ -393,14 +402,13 @@ async function planWalk(prompt, aud, max) {
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
     parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
-    if (!needsImage(t)) continue;
-    setBusy(`Showing the pictures to Gemini… ${i + 1} of ${list.length}`);
+    setBusy(`Showing the pictures to Gemini… ${i + 1} of ${list.length}`);   // small pictures (cheap) so it sees what fits the theme
     try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
   }
   parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
     + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
   const system = `You plan a walk through a museum space: a narrated tour from picture to picture.
-Choose the pictures that fit the curator's request: what they show, their colours, animals, people, stories. For each picture you get what the museum knows about it (title, creator, year, what it shows) or, when nothing is known, the picture itself; add what you know about the works and their creators. and put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
+Choose the pictures that fit the curator's request: what they show, their colours, animals, people, stories. For each picture you get a small image of it and what the museum knows about it (title, creator, year, what it shows); look at the pictures and add what you know about the works and their creators. and put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
 Use only the pictures listed (#1, #2…). At least 2, at most the number asked.
 Answer with JSON only: {"title": "a short inviting title in English", "stops": [numbers of the pictures in walking order], "why": "one sentence"}`;
   setBusy('Gemini is choosing the pictures and their order…');
@@ -546,6 +554,12 @@ async function narrateAllAuds(w, onlyMissing = false) {
   return missingReport(w);
 }
 // After writing: done, or which texts are still empty (✨ Fill in the missing texts writes them)
+// Which Gemini models wrote the walk (shown under it: a lighter model writes weaker walks)
+function noteModels(w, replace) {
+  if (!usedModels.size) return;
+  w.ai_models = [...new Set([...(replace ? [] : (w.ai_models || [])), ...usedModels])];
+}
+const weakModel = (m) => /lite|gemma|8b/i.test(m);
 function narrationResult(missing, okMsg) {
   renderMissing();
   if (!missing.length) { pozyxUi.toast(T(okMsg)); return; }
@@ -666,6 +680,10 @@ function renderInfo() {
   const min = Math.max(1, Math.round(sec / 60));
   cur.minutes = min;
   $('wInfo').textContent = `${cur.stops.length} ${cur.stops.length === 1 ? 'stop' : 'stops'} · ≈ ${min} min` + (cur.walk_m ? ` · ≈ ${cur.walk_m} m of walking` : '');
+  const ms = cur.ai_models || [];
+  $('wModel').hidden = !ms.length;
+  $('wModel').className = ms.some(weakModel) ? 'hint warn small' : 'muted small';
+  $('wModel').textContent = ms.length ? T(`Written by Gemini: ${ms.join(', ')}`) + (ms.some(weakModel) ? ' · ' + T('a lighter model: ✨ Write the narration again later may give a better walk') : '') : '';
   renderMissing();
 }
 const walkUrl = (w) => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}&walk=${encodeURIComponent(w.id)}`, location.href).href;
@@ -884,8 +902,9 @@ $('btnRewrite').onclick = async () => {
     : 'Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
   withBusy('Could not write', async () => {
     await drawRoute();
+    usedModels.clear();
     try { var missing = await narrateAllAuds(cur); }
-    finally { setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
+    finally { noteModels(cur, true); setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
     narrationResult(missing, 'Done. Read the texts and correct them, then Save: AI can be wrong.');
   });
 };
@@ -893,8 +912,9 @@ $('btnFillMissing').onclick = async () => {
   if (!cur || !(await needKey())) return;
   withBusy('Could not write', async () => {
     await drawRoute();
+    usedModels.clear();
     try { var missing = await narrateAllAuds(cur, true); }
-    finally { setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
+    finally { noteModels(cur, false); setDirty(); renderTexts(); renderStops(); renderInfo(); renderList(); }
     narrationResult(missing, 'Done: every text is written. Read them, then Save.');
   });
 };
@@ -930,6 +950,7 @@ $('aiDlg').addEventListener('close', () => {
   const aud = auds[0] || '', max = Math.max(2, Math.min(30, +$('aiMax').value || 8));
   withBusy('Could not create the walk', async () => {
     await roomReady;
+    usedModels.clear();
     const plan = await planWalk(prompt, aud, max);
     const w = { id: newId(), title: {}, audience: aud, audiences: auds.length ? auds : [aud], published: false, intro: {}, outro: {}, prompt, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
     if (dirty) { data = await loadWalks(db); setDirty(false); }
@@ -941,7 +962,7 @@ $('aiDlg').addEventListener('close', () => {
     try { missing = await narrateAllAuds(w); }
     finally {
       if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
-      setDirty(); select(w);
+      noteModels(w, true); setDirty(); select(w);
     }
     narrationResult(missing, 'The walk is ready. Read it, change what you like, then Save.');
   });
