@@ -238,15 +238,15 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-09a"></script>
-<script src="i18n.js?v=2026-12-09a"></script>
+<script src="i18n_dict.js?v=2026-12-10d"></script>
+<script src="i18n.js?v=2026-12-10d"></script>
 </head>
 <body>
 <header>
   <h1>AR editor</h1>
   <div id="status" class="status">Loading…</div>
   <div class="hbar">
-    <label class="vismode" title="The content every visitor's phone shows; visitors cannot change it">Visitors see
+    <label class="vismode" hidden title="The content every visitor's phone shows; visitors cannot change it">Visitors see
       <select id="visMode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select></label>
     <details class="menu" id="toolsMenu">
       <summary class="btn">Tools ▾</summary>
@@ -274,8 +274,7 @@
   <section class="card">
     <div class="ctx">
       <span class="lbl">Content for</span>
-      <select id="modeSel" aria-label="Content mode"><option value="generic">Generic</option><option value="ai">AI assisted</option></select>
-      <span class="sep">·</span>
+      <select id="modeSel" aria-label="Content mode" hidden><option value="generic">Generic</option></select>
       <select id="audSel" aria-label="Visitor category"></select>
       <button id="btnAudiences" class="icon" title="Visitor categories such as children, adults or seniors: add, rename, switch on or off" aria-label="Visitor categories">⚙</button>
       <span class="sep">·</span>
@@ -398,7 +397,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-09a';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-10d';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -423,7 +422,9 @@ let pickMode = 'add';
 const PICKERS = { image: 'fileImage', model: 'fileModel', audio: 'fileAudio', video: 'fileVideo' };   // file picker per item kind
 // Content mode being edited: each image has its own items for 'generic' and 'ai' (AI assisted)
 const MODES = { generic: 'Generic', ai: 'AI assisted' };
-let mode = (() => { try { return localStorage.getItem('areditor.mode') === 'ai' ? 'ai' : 'generic'; } catch (e) { return 'generic'; } })();
+// Only Generic now (one set of content per category and language); items saved earlier as AI assisted
+// are kept in the database, hidden, and can be brought over with "Copy from"
+const mode = 'generic';
 const modeOf = (o) => o.mode || 'generic';
 // Visitor category being edited: '' = Everyone (items with no audience), or an ar_audiences id
 let audiences = [], audiencesReady = false;
@@ -545,7 +546,7 @@ async function loadAll() {
     lastSaved.clear(); undoStack.length = 0;
     for (const o of ovs) lastSaved.set(o.id, snap(o));
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
-    visMode = published && published.visitor_mode === 'ai' ? 'ai' : 'generic';
+    visMode = 'generic';   // visitors always see the Generic content (publishing sets it back for twins left on AI assisted)
     $('visMode').value = visMode;
     try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
     catch (e) { audiences = []; audiencesReady = false; }
@@ -578,11 +579,11 @@ async function loadAll() {
 /* ---------- images (targets) ---------- */
 function renderTargetList() {
   $('targetList').innerHTML = targets.length ? targets.map(t => {
-    const g = itemsOf(t.id, 'generic').length, a = itemsOf(t.id, 'ai').length;
+    const g = itemsOf(t.id, 'generic').length;
 
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
       <img src="${esc(fileUrl(t.image_path))}" alt="">
-      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}Generic ${g} · AI ${a}</span><br>${qualityBadge(t)}</span></button>`;
+      <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}${g} item${g === 1 ? '' : 's'}</span><br>${qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
 
@@ -1400,7 +1401,7 @@ function fillTodo({ auds, langs }) {
 }
 function renderFillPlan() {
   const todo = fillTodo(fillChoice()), n = todo.reduce((s, x) => s + x.cells.length, 0);
-  $('fillPlan').textContent = n ? `${n} texts to write on ${todo.length} of ${targets.length} images (${MODES[mode]}).` : 'Nothing to write: every image already has a text for these categories and languages.';
+  $('fillPlan').textContent = n ? `${n} texts to write on ${todo.length} of ${targets.length} images.` : 'Nothing to write: every image already has a text for these categories and languages.';
   $('fillStart').disabled = !n || aiBusy;
 }
 function openFill() {
@@ -1482,11 +1483,9 @@ Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} w
 }
 
 /* ---------- modes ---------- */
-function setMode(m) {
-  mode = m;
-  try { localStorage.setItem('areditor.mode', m); } catch (e) {}
+function setMode() {   // only Generic now: refreshes the view
   selOverlay = null;
-  $('modeSel').value = m;
+  $('modeSel').value = mode;
   renderModeHint();
   renderModeButtons();
   renderTargetList();
@@ -1497,7 +1496,7 @@ function setMode(m) {
 // What visitors of this mode, category and language see; and what else shows on the same image
 function renderModeHint() {
   $('modeHint').textContent = aud && clang
-    ? `${MODES[mode]} items for ${audName(aud)} in ${LANG_NAMES[clang]}.`
+    ? `Items for ${audName(aud)} in ${LANG_NAMES[clang]}.`
     : 'First add a visitor category (Categories…) and a language (Languages…): every item belongs to one category and one language.';
   $('modeOff').textContent = mode !== visMode ? `Visitors do not see these now: they are set to ${MODES[visMode]} (Visitors see, at the top).` : '';
 }
@@ -1519,7 +1518,7 @@ async function setVisMode(m) {
   }
 }
 // Copy: every other set of items of this image (mode, category, language) that has any
-const setLabel = (m, a, l) => `${MODES[m]} · ${audName(a)} · ${l ? LANG_NAMES[l] || l : 'No language'}`;
+const setLabel = (m, a, l) => `${m === 'ai' ? 'AI assisted (earlier) · ' : ''}${audName(a)} · ${l ? LANG_NAMES[l] || l : 'No language'}`;
 function otherSets() {
   if (!selTarget) return [];
   const seen = new Map();
@@ -1883,7 +1882,7 @@ document.addEventListener('drop', (e) => {
 function renderCoverage() {
   const cols = [];
   for (const a of audiences) for (const l of languages) cols.push({ a: a.id, l: l.code, name: `${a.name} · ${l.code.toUpperCase()}`, off: a.enabled === false || l.enabled === false });
-  $('covMode').textContent = MODES[mode];
+  $('covMode').textContent = '';
   if (!targets.length || !cols.length) { $('covTable').innerHTML = '<p class="hint">Add images, visitor categories and languages first.</p>'; return; }
   $('covTable').innerHTML = `<table class="cov"><thead><tr><th>Image</th>${cols.map(c => `<th data-no-i18n${c.off ? ' style="opacity:.5"' : ''}>${esc(c.name)}</th>`).join('')}</tr></thead><tbody>` +
     targets.map(t => `<tr><td class="img"><img src="${esc(fileUrl(t.image_path))}" alt=""><span data-no-i18n>${esc(t.name)}</span></td>` +

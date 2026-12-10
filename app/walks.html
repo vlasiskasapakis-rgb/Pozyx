@@ -145,7 +145,7 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10b';
-const V = '2026-12-09a';
+const V = '2026-12-10d';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -312,7 +312,7 @@ async function imageForAi(t, size = 448) {
 // What the AR editor already says about a picture (for the visitors of this category and language, else any)
 function knownText(tid, aud, lg) {
   const texts = overlays.filter(o => o.target_id === tid && o.kind === 'text' && o.text && o.text !== 'Your text');
-  const score = (o) => ((o.audience || '') === (aud || '') ? 2 : 0) + ((o.lang || '') === (lg || '') ? 1 : 0) + ((o.mode || 'generic') === 'generic' ? 0.5 : 0);
+  const score = (o) => ((o.audience || '') === (aud || '') ? 2 : 0) + ((o.lang || '') === (lg || '') ? 1 : 0) + ((o.mode || 'generic') === 'generic' ? 5 : 0);
   const best = texts.sort((a, b) => score(b) - score(a)).slice(0, 2).map(o => o.text.trim());
   return best.join(' / ').slice(0, 500);
 }

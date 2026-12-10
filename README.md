@@ -129,9 +129,9 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    to Unusable) from its feature points (detail, tracking, spread over the
    image, and what is left from far away), with tips to improve it.
    **Show feature points** draws the points and tints areas without detail.
-2. Pick an image and a mode: **Generic** or **AI assisted**. Each mode has
-   its own items; **Copy items from …** copies the other mode's items as a
-   starting point.
+2. Pick an image. There is one set of content per visitor category and language (the earlier
+   **AI assisted** mode was taken out: its items stay in the database, hidden, and **Copy items
+   from … AI assisted (earlier)** brings them into the content visitors see).
    **Visitor categories and languages are made by the curator**; there is no "Everyone" and no
    "All languages". **Categories…** adds (e.g. Children, Adults, Seniors), renames, switches on or off
    and deletes categories (tables `ar_audiences` / `tw_audiences`); a category's name is written in
@@ -154,10 +154,9 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    needed after only moving or editing items).
 
 **Viewer (phone)**: `ar_viewer.html`
-1. Pick the session at the top (**Refresh** loads new ones), then **Start camera**. Which content
-   the phone shows, **Generic** or **AI assisted**, is chosen by the curator in the AR editor
-   (**Visitors see**, next to Publish; stored as `visitor_mode` with the published file); visitors
-   cannot change it. The language and the visitor category are chosen on the start screen only (two lists: first the
+1. Pick the session at the top (**Refresh** loads new ones), then **Start camera**. The phone
+   shows the one set of content (a `visitor_mode` of 'ai' left from earlier is ignored, and set back
+   on the next Publish). Statistics show AI assisted only for older looks that had it. The language and the visitor category are chosen on the start screen only (two lists: first the
    language, then **Who is visiting?** with the categories that have items in that language; when the space has only one of either it is chosen by
    itself) and cannot be changed once the camera is on. The phone shows exactly the items of that
    category and language; both are saved with every look (`audience`, `lang`).

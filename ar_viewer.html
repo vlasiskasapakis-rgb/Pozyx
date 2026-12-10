@@ -71,8 +71,8 @@
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
-<script src="i18n_dict.js?v=2026-12-09a"></script>
-<script src="i18n.js?v=2026-12-09a"></script>
+<script src="i18n_dict.js?v=2026-12-10d"></script>
+<script src="i18n.js?v=2026-12-10d"></script>
 </head>
 <body>
 <div id="ar"></div>
@@ -119,7 +119,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-09a';
+import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10d';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -686,7 +686,7 @@ async function loadContent() {
   }
   try {
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
-    setMode(published && published.visitor_mode === 'ai' ? 'ai' : 'generic');   // chosen by the curator in the AR editor
+    setMode('generic');   // one set of content (the AI assisted mode was taken out of the AR editor)
     if (!published) { $('startInfo').textContent = 'Nothing published yet. In the AR editor, upload images and click "Publish to phone".'; return; }
     const targets = await db.request('ar_targets?select=*');
     targetsById = new Map(targets.map(t => [t.id, t]));

@@ -104,7 +104,8 @@ const STYLE = `
 .an td.num, .an th.num { text-align: right; }
 .an .empty { color: var(--muted); padding: 20px 0; }
 `;
-const legend = () => `<div class="legend"><span><i style="background:${MODE.generic.color}"></i>Generic</span><span><i style="background:${MODE.ai.color}"></i>AI assisted</span></div>`;
+// only for older visits with AI assisted looks (the mode was taken out of the AR editor)
+const legend = (a) => !a || !a.aiSecs ? '' : `<div class="legend"><span><i style="background:${MODE.generic.color}"></i>Generic</span><span><i style="background:${MODE.ai.color}"></i>AI assisted</span></div>`;
 const side = (h) => !Number.isFinite(h) ? '–' : Math.abs(h) < STRAIGHT_DEG ? 'straight on' : `${Math.round(Math.abs(h))}° ${h < 0 ? 'left' : 'right'}`;
 
 function tiles(a) {
@@ -116,7 +117,7 @@ function tiles(a) {
     t('Quick glances', a.glances, `under ${GLANCE_S} s · ${pct(a.glances, a.count)}% of looks`) +
     t('Engaged looks', a.engaged, `${ENGAGED_S} s or longer`) +
     t('Typical distance', fmtM(a.medianDist), a.measured ? `closest ${fmtM(a.closest)} · ${a.measured} measured` : 'no distances saved') +
-    t('AI assisted', `${pct(a.aiSecs, a.total)}%`, 'of the looking time') +
+    (a.aiSecs ? t('AI assisted', `${pct(a.aiSecs, a.total)}%`, 'of the looking time') : '') +
     (a.single ? (a.walkedLabel   // an estimate from the pictures looked at (twins), or the Pozyx recording (live map)
       ? t(a.walkedLabel, a.walked != null ? `≈ ${Math.round(a.walked)} m` : '–', a.walkedNote)
       : t('Walked (Pozyx)', a.walked != null ? fmtM(a.walked) : '–', a.walked != null ? 'from the recording' : 'no recording')) : '') +
@@ -200,19 +201,19 @@ function standPlot(a) {
 function table(a) {
   const rows = [...a.paintings].sort((x, y) => y.secs - x.secs);
   return `<div class="scroll"><table><tr><th>Painting</th><th class="num">Looks</th><th class="num">Total</th><th class="num">Average</th>` +
-    `<th class="num">Distance</th><th class="num">Closest</th><th>Side</th>${a.single ? '' : '<th class="num">Visits</th>'}<th class="num">Came back</th><th class="num">AI assisted</th></tr>` +
+    `<th class="num">Distance</th><th class="num">Closest</th><th>Side</th>${a.single ? '' : '<th class="num">Visits</th>'}<th class="num">Came back</th>${a.aiSecs ? '<th class="num">AI assisted</th>' : ''}</tr>` +
     rows.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${p.count}</td><td class="num">${fmtS(p.secs)}</td><td class="num">${fmtS(p.avg)}</td>` +
       `<td class="num">${fmtM(p.dist)}</td><td class="num">${fmtM(p.closest)}</td><td>${side(p.side)}</td>${a.single ? '' : `<td class="num">${p.sessions}</td>`}` +
-      `<td class="num">${p.revisits || '–'}</td><td class="num">${p.ai ? pct(p.ai, p.secs) + '%' : '–'}</td></tr>`).join('') + '</table></div>';
+      `<td class="num">${p.revisits || '–'}</td>${a.aiSecs ? `<td class="num">${p.ai ? pct(p.ai, p.secs) + '%' : '–'}</td>` : ''}</tr>`).join('') + '</table></div>';
 }
 
 export function renderAnalysis(el, a) {
   if (a.empty) { el.innerHTML = `<style>${STYLE}</style><div class="an"><div class="empty">No AR looks in this session yet.</div></div>`; return; }
   el.innerHTML = `<style>${STYLE}</style><div class="an">` + tiles(a) +
     `<div class="card"><h3>What stood out</h3>${notes(a)}</div>` +
-    (a.single ? `<div class="card"><h3>Timeline: which painting, when</h3>${legend()}<div class="scroll">${timeline(a)}</div></div>` : '') +
-    `<div class="grid2"><div class="card"><h3>Time at each painting</h3>${legend()}${bars(a)}</div>` +
-    `<div class="card"><h3>Where visitors stood (seen from above)</h3>${legend()}${standPlot(a)}</div></div>` +
+    (a.single ? `<div class="card"><h3>Timeline: which painting, when</h3>${legend(a)}<div class="scroll">${timeline(a)}</div></div>` : '') +
+    `<div class="grid2"><div class="card"><h3>Time at each painting</h3>${legend(a)}${bars(a)}</div>` +
+    `<div class="card"><h3>Where visitors stood (seen from above)</h3>${legend(a)}${standPlot(a)}</div></div>` +
     `<div class="card"><h3>Paintings</h3>${table(a)}</div></div>`;
 }
 
