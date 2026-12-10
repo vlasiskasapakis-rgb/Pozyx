@@ -52,3 +52,37 @@ export function speakText(text, lang) {
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }
+
+// The text in short pieces for subtitles: sentences (Greek ';' is a question mark), long ones cut at
+// a comma or a space so that each piece fits in about two lines on a phone
+export function subtitlePieces(text, max = 110) {
+  const out = [];
+  for (const sent of String(text || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?;…·])\s+/)) {
+    let s = sent.trim();
+    while (s.length > max) {
+      let cut = s.lastIndexOf(', ', max);
+      if (cut < max * 0.4) cut = s.lastIndexOf(' ', max);
+      if (cut <= 0) cut = max;
+      out.push(s.slice(0, cut + (s[cut] === ',' ? 1 : 0)).trim());
+      s = s.slice(cut + 1).trim();
+    }
+    if (s) out.push(s);
+  }
+  return out;
+}
+// One piece read aloud; onEnd when it is done (or after a time limit, as some phones never say so)
+export function speakPiece(text, lang, onEnd) {
+  let done = false;
+  const end = () => { if (!done) { done = true; clearTimeout(t); onEnd(); } };
+  const t = setTimeout(end, 4000 + text.split(' ').length * 700);
+  if (!window.speechSynthesis) { clearTimeout(t); setTimeout(end, readMs(text)); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  const code = SPEECH_LANG[lang] || lang || 'en-GB';
+  u.lang = code;
+  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
+  if (v) u.voice = v;
+  u.onend = end; u.onerror = end;
+  speechSynthesis.speak(u);
+}
+// How long a piece stays on screen without the voice
+export const readMs = (text) => Math.max(2200, text.split(' ').length * 380);

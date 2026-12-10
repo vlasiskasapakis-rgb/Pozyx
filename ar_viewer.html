@@ -52,12 +52,14 @@
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   ol li { background: var(--glass); border-radius: 8px; padding: 5px 10px; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
   ol li .d { color: var(--muted); }
-  .say { background: var(--glass); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; backdrop-filter: blur(6px); }
-  .say .shd { display: flex; align-items: center; gap: 8px; }
-  .say .shd b { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .say .shd button { padding: 4px 10px; min-width: 0; }
-  .say p { margin: 0; font-size: 16px; line-height: 1.5; white-space: pre-line; max-height: 32vh; overflow-y: auto; }
-  .say.min p { display: none; }
+  /* the text read aloud, as subtitles: one short piece at a time, synced with the voice */
+  .say { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .say .subbtns { display: flex; gap: 6px; align-self: flex-end; }
+  .say .subbtns button { padding: 3px 9px; min-width: 0; font-size: 14px; background: rgba(0, 0, 0, .45); border-color: rgba(255, 255, 255, .25); }
+  .say p { margin: 0; max-width: 34em; text-align: center; font-size: 18px; line-height: 1.4; font-weight: 500; color: #fff;
+    background: rgba(0, 0, 0, .62); padding: 6px 12px; border-radius: 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: opacity .2s; }
+  .say p:empty { display: none; }
   .player { background: var(--glass); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; backdrop-filter: blur(6px); }
   .player .ptitle { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .player .prow { display: flex; align-items: center; gap: 8px; }
@@ -77,7 +79,7 @@
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
-<script src="i18n_dict.js?v=2026-12-10i"></script>
+<script src="i18n_dict.js?v=2026-12-10j"></script>
 <script src="i18n.js?v=2026-12-10i"></script>
 </head>
 <body>
@@ -93,7 +95,7 @@
   </div>
   <div class="bottom" id="bottom" hidden>
     <div id="say" class="say" hidden>
-      <div class="shd"><b id="sayTitle" data-no-i18n></b><button id="sayVoice" title="Read the text aloud">🔊</button><button id="sayMin" title="Smaller">▾</button><button id="sayClose" title="Close">✕</button></div>
+      <div class="subbtns"><button id="sayVoice" title="Read the text aloud">🔊</button><button id="sayAgain" title="From the start">↻</button><button id="sayClose" title="Close">✕</button></div>
       <p id="sayText" data-no-i18n></p>
     </div>
     <div id="player" class="player" hidden>
@@ -131,7 +133,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10i';
-import { loadNarration, narrationText, speakText } from './narration.js?v=2026-12-10i';
+import { loadNarration, narrationText, subtitlePieces, speakPiece, readMs } from './narration.js?v=2026-12-10j';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -520,7 +522,7 @@ function onTap(e) {
   const item = items.find(m => m.hit.includes(hits[0].object));
   if (item.el.paused) {
     for (const m of media) if (m !== item) m.el.pause();   // one at a time
-    if (window.speechSynthesis) speechSynthesis.cancel();   // and not over the text read aloud
+    if (subs.i < subs.pieces.length) { stopSubs(); $('say').hidden = true; $('sayText').textContent = ''; }   // and not over the text read aloud
     item.el.play().catch(err => flashStatus(`Could not play: ${err.message}`));
   } else {
     item.el.pause();
@@ -882,19 +884,44 @@ function showSay(t) {
   const text = narrationText(narr, t.id, curAud(), curLang() || uiLang());
   if (!text) return;
   sayFor = t.id; sayAt = Date.now(); sayClosed = '';
-  $('sayTitle').textContent = t.name;
-  $('sayText').textContent = text;
-  $('say').hidden = false; $('say').classList.remove('min'); $('sayMin').textContent = '▾';
-  if (sayVoice) { stopAll(); speakText(text, curLang() || uiLang()); }
+  playSubs(text);
+}
+// Subtitles: each piece shows while the phone reads it (or for a while, with the voice off); after
+// the last one they go, and ↻ (shown a little longer) plays them again
+let subs = { pieces: [], i: 0, gen: 0, text: '' }, subTimer = 0;
+function playSubs(text, from = 0) {
+  stopSubs();
+  subs = { pieces: subtitlePieces(text), i: from, gen: subs.gen + 1, text };
+  $('say').hidden = false;
+  stopAll();   // not over a sound or video on the painting
+  nextSub(subs.gen);
+}
+function nextSub(gen) {
+  if (gen !== subs.gen) return;
+  const piece = subs.pieces[subs.i];
+  if (piece === undefined) {   // the end: the line goes, the buttons stay a little
+    $('sayText').textContent = '';
+    subTimer = setTimeout(() => { if (gen === subs.gen) $('say').hidden = true; }, 8000);
+    return;
+  }
+  $('sayText').textContent = piece;
+  const go = () => { if (gen !== subs.gen) return; subs.i++; nextSub(gen); };
+  if (sayVoice) speakPiece(piece, curLang() || uiLang(), go);
+  else subTimer = setTimeout(go, readMs(piece));
+}
+function stopSubs() {
+  subs.gen++;
+  clearTimeout(subTimer);
+  if (window.speechSynthesis) speechSynthesis.cancel();
 }
 $('sayVoice').onclick = () => {
   sayVoice = !sayVoice;
   try { localStorage.setItem('arviewer.voice', sayVoice ? '1' : '0'); } catch (e) {}
   renderVoice();
-  if (sayVoice && !$('say').hidden) { stopAll(); speakText($('sayText').textContent, curLang() || uiLang()); } else if (window.speechSynthesis) speechSynthesis.cancel();
+  if (!$('say').hidden && subs.i < subs.pieces.length) playSubs(subs.text, subs.i);   // go on from this piece, with or without the voice
 };
-$('sayMin').onclick = () => { const m = $('say').classList.toggle('min'); $('sayMin').textContent = m ? '▴' : '▾'; };
-$('sayClose').onclick = () => { $('say').hidden = true; sayClosed = sayFor; sayFor = ''; if (window.speechSynthesis) speechSynthesis.cancel(); };
+$('sayAgain').onclick = () => { if (subs.text) playSubs(subs.text); };
+$('sayClose').onclick = () => { stopSubs(); $('say').hidden = true; $('sayText').textContent = ''; sayClosed = sayFor; sayFor = ''; };
 renderVoice();
 
 let idleSince = performance.now();
