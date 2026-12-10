@@ -257,7 +257,7 @@ shows under the walk which Gemini model wrote it. Needs
 ### Walks with a model of your own (Ollama, e.g. Krikri)
 On the walks page, **AI model…** chooses who writes the walks: Google Gemini (default) or a model of your own
 with an API like OpenAI's: Ollama on the curator's computer (e.g. `ilsp/llama-krikri-8b-instruct:q8_0`) or a
-partner's server. Address, model, key and "sees pictures" are kept only in that browser.
+partner's server. The model is chosen from the list of models the server has (Ollama: the downloaded ones); "sees pictures" is ticked by itself for models such as gemma3. Address, model, key and "sees pictures" are kept only in that browser.
 For Ollama on Windows, once: `setx OLLAMA_ORIGINS "https://adaptech.aegean.gr"` and
 `setx OLLAMA_CONTEXT_LENGTH "16384"`, then quit and open Ollama again. A model that does not see pictures
 (Krikri) chooses and writes from "About the pictures" and the AR editor's texts only.

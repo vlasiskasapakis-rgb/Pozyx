@@ -1,6 +1,9 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Looking for the models…":{"el": "Αναζήτηση μοντέλων…", "it": "Cerco i modelli…", "es": "Buscando los modelos…"},
+"The server has no models yet (Ollama: ollama pull …).":{"el": "Ο server δεν έχει ακόμα μοντέλα (Ollama: ollama pull …).", "it": "Il server non ha ancora modelli (Ollama: ollama pull …).", "es": "El servidor aún no tiene modelos (Ollama: ollama pull …)."},
+"Another name…":{"el": "Άλλο όνομα…", "it": "Un altro nome…", "es": "Otro nombre…"},
 "AI model…":{"el": "Μοντέλο AI…", "it": "Modello AI…", "es": "Modelo de IA…"},
 "Which AI writes the walks: Google Gemini or a model of your own (e.g. Krikri on Ollama)":{"el": "Ποιο AI γράφει τους περιπάτους: το Google Gemini ή δικό σας μοντέλο (π.χ. Krikri στο Ollama)", "it": "Quale IA scrive i percorsi: Google Gemini o un vostro modello (ad es. Krikri su Ollama)", "es": "Qué IA escribe los recorridos: Google Gemini o un modelo propio (p. ej. Krikri en Ollama)"},
 "AI model":{"el": "Μοντέλο AI", "it": "Modello AI", "es": "Modelo de IA"},

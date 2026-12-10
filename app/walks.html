@@ -77,7 +77,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-13a"></script>
+<script src="../i18n_dict.js?v=2026-12-13b"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -175,7 +175,8 @@
     <label class="f"><span><input type="radio" name="aiProv" value="openai"> A model of your own (Ollama, e.g. Krikri, or a partner's server compatible with OpenAI)</span></label>
     <div id="mOwnRows">
       <label class="f">Address <input id="mUrl" placeholder="http://localhost:11434/v1" data-no-i18n></label>
-      <label class="f">Model <input id="mModel" placeholder="ilsp/llama-krikri-8b-instruct:q8_0" data-no-i18n></label>
+      <label class="f">Model <select id="mModelSel" data-no-i18n></select><input id="mModel" placeholder="ilsp/llama-krikri-8b-instruct:q8_0" data-no-i18n hidden></label>
+      <p id="mModelsMsg" class="muted small"></p>
       <label class="f">Key (only if the server asks for one) <input id="mKey" type="password" autocomplete="off"></label>
       <label class="f"><span><input type="checkbox" id="mVision"> This model sees pictures (Krikri does not)</span></label>
       <p class="muted small">On your own computer: install Ollama and run it once with this page allowed (in PowerShell: setx OLLAMA_ORIGINS "https://adaptech.aegean.gr" and setx OLLAMA_CONTEXT_LENGTH "16384", then quit and open Ollama again).</p>
@@ -327,6 +328,14 @@ async function ownPing(c) {
   const ids = ((await r.json()).data || []).map(m => m.id);
   if (ids.length && !ids.includes(c.model)) throw new Error(T(`the model is not there; it has: ${ids.slice(0, 6).join(', ')}`));
 }
+// The models the server has (Ollama: the ones downloaded), for the choice in the dialog
+async function ownModels(c) {
+  const r = await fetch(`${c.url}/models`, { headers: c.key ? { Authorization: 'Bearer ' + c.key } : {}, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return ((await r.json()).data || []).map(m => m.id).filter(id => !/embed/i.test(id)).sort();
+}
+// Whether a model sees pictures, from its name (the curator can still change the tick)
+const seesPictures = (id) => /gemma3|gemma-3|vision|llava|qwen2\.5vl|qwen2\.5-vl|qwen3-vl|mistral-small3|pixtral|minicpm-v|moondream/i.test(id) && !/krikri|meltemi/i.test(id);
 const unreachable = (c) => T(`Cannot reach the model at ${c.url}: is Ollama open, and is this page allowed (OLLAMA_ORIGINS)?`);
 function chooseModel() {
   return new Promise((done) => {
@@ -336,6 +345,26 @@ function chooseModel() {
     f.querySelectorAll('input[name=aiProv]').forEach(i => { i.checked = i.value === (own() ? 'openai' : 'gemini'); i.onchange = show; });
     $('mGemKey').value = lsGet('pozyx.gemini.key'); $('mUrl').value = lsGet('pozyx.ai.url'); $('mModel').value = lsGet('pozyx.ai.model');
     $('mKey').value = c.key; $('mVision').checked = c.vision; $('mTestMsg').textContent = ''; show();
+    const OTHER = '__other__';
+    const fillModels = async () => {
+      const sel = $('mModelSel'), want = $('mModel').value.trim() || c.model, cc = { ...read(), model: want };
+      $('mModelsMsg').textContent = T('Looking for the models…');
+      let ids = [];
+      try { ids = await ownModels(cc); $('mModelsMsg').textContent = ids.length ? '' : T('The server has no models yet (Ollama: ollama pull …).'); }
+      catch (e) { $('mModelsMsg').textContent = e instanceof TypeError ? unreachable(cc) : e.message; }
+      if (want && !ids.includes(want)) ids.push(want);
+      sel.innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(id)}${seesPictures(id) ? ' · 🖼' : ''}</option>`).join('') + `<option value="${OTHER}">${esc(T('Another name…'))}</option>`;
+      sel.value = want || ids[0] || OTHER; pickModel(false);
+    };
+    const pickModel = (guess) => {
+      const v = $('mModelSel').value, other = v === OTHER;
+      $('mModel').hidden = !other;
+      if (!other) { $('mModel').value = v; if (guess) $('mVision').checked = seesPictures(v); }
+    };
+    $('mModelSel').onchange = () => pickModel(true);
+    $('mUrl').onchange = fillModels;
+    f.querySelectorAll('input[name=aiProv]').forEach(i => i.addEventListener('change', () => { if (prov() === 'openai') fillModels(); }));
+    if (own()) fillModels(); else { $('mModelSel').innerHTML = ''; }
     const read = () => ({ url: ($('mUrl').value.trim() || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: $('mModel').value.trim() || 'ilsp/llama-krikri-8b-instruct:q8_0', key: $('mKey').value.trim() });
     $('mTest').onclick = async () => {
       const m = $('mTestMsg'), cc = read(); m.className = 'small muted'; m.textContent = T('Testing…');
@@ -651,7 +680,7 @@ function noteModels(w, replace) {
   if (!usedModels.size) return;
   w.ai_models = [...new Set([...(replace ? [] : (w.ai_models || [])), ...usedModels])];
 }
-const weakModel = (m) => /^gem/i.test(m) && /lite|gemma|8b/i.test(m);   // a lighter Gemini (not the curator's own model)
+const weakModel = (m) => /^gemini.*(lite|8b)/i.test(m) || /^gemma-/i.test(m);   // a lighter Gemini (not the curator's own model)
 function narrationResult(missing, okMsg) {
   renderMissing();
   if (!missing.length) { pozyxUi.toast(T(okMsg)); return; }
