@@ -77,7 +77,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12e"></script>
+<script src="../i18n_dict.js?v=2026-12-13a"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -97,13 +97,13 @@
         <p class="muted small">A walk takes visitors from picture to picture in an order, with a narration: what to see at each picture and how to get to the next. Visitors open the walk's own link on their phone.</p>
         <button id="btnAiWalk" class="primary">✨ New walk with Gemini…</button>
         <button id="btnEmpty">+ Empty walk</button>
-        <button id="btnAiKey" class="link" title="The Google Gemini key, kept only in this browser">Gemini key…</button>
+        <button id="btnAiKey" class="link" title="Which AI writes the walks: Google Gemini or a model of your own (e.g. Krikri on Ollama)">AI model…</button> <span id="aiWho" class="muted small" data-no-i18n></span>
       </div>
       <div id="walkList" class="list wlist"></div>
     </div>
 
     <div class="card" id="editor">
-      <p id="busy" class="busy" hidden role="status" aria-live="polite" data-s="0"></p>
+      <p id="busy" class="busy" hidden role="status" aria-live="polite" data-s="0" data-no-i18n></p>
       <p class="muted" id="noWalk">Create a walk on the left: Gemini chooses the pictures that fit your theme, puts them in an order that makes sense in the space and writes the narration.</p>
       <div id="ed" class="list" style="gap:12px" hidden>
         <div class="row">
@@ -166,9 +166,28 @@
   </div>
 </main>
 
+<dialog id="modelDlg" class="wd">
+  <form method="dialog">
+    <h2>AI model</h2>
+    <p class="muted small">Which AI chooses the pictures and writes the walks. It is kept only in this browser on this computer.</p>
+    <label class="f"><span><input type="radio" name="aiProv" value="gemini"> Google Gemini</span></label>
+    <label class="f" id="mGemRow">Gemini API key (free at aistudio.google.com → Get API key) <input id="mGemKey" type="password" placeholder="AIza…" autocomplete="off"></label>
+    <label class="f"><span><input type="radio" name="aiProv" value="openai"> A model of your own (Ollama, e.g. Krikri, or a partner's server compatible with OpenAI)</span></label>
+    <div id="mOwnRows">
+      <label class="f">Address <input id="mUrl" placeholder="http://localhost:11434/v1" data-no-i18n></label>
+      <label class="f">Model <input id="mModel" placeholder="ilsp/llama-krikri-8b-instruct:q8_0" data-no-i18n></label>
+      <label class="f">Key (only if the server asks for one) <input id="mKey" type="password" autocomplete="off"></label>
+      <label class="f"><span><input type="checkbox" id="mVision"> This model sees pictures (Krikri does not)</span></label>
+      <p class="muted small">On your own computer: install Ollama and run it once with this page allowed (in PowerShell: setx OLLAMA_ORIGINS "https://adaptech.aegean.gr" and setx OLLAMA_CONTEXT_LENGTH "16384", then quit and open Ollama again).</p>
+      <button type="button" id="mTest">Test the connection</button> <span id="mTestMsg" class="small"></span>
+    </div>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
 <dialog id="aiDlg" class="wd">
   <form method="dialog">
-    <h2>✨ New walk with Gemini</h2>
+    <h2 id="aiDlgTitle">✨ New walk with Gemini</h2>
     <label class="f">What should the walk be about? <textarea id="aiPrompt" rows="4" placeholder="e.g. A walk for children about the animals in Chagall's paintings, about 15 minutes"></textarea></label>
     <div class="row">
       <div class="f" style="flex:1; min-width:160px"><span>For</span><div id="aiAuds" class="audchk"></div></div>
@@ -208,7 +227,7 @@ function fail(m) { $('pageMsg').textContent = m; $('pageMsg').hidden = false; }
 function setDirty(d = true) { dirty = d; $('dirty').hidden = !d; }
 function setBusy(text) {
   const el = $('busy'), was = el.hidden;
-  el.hidden = !text; el.textContent = text || '';
+  el.hidden = !text; el.textContent = text ? aiName(T(text)) : '';
   $('noWalk').classList.toggle('gone', !!text);   // the 'create a walk' hint is not wanted while one is being made
   if (text && was) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });   // on a phone the card may be below
 }
@@ -286,13 +305,73 @@ const GEM = 'https://generativelanguage.googleapis.com/v1beta';
 const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
 let gemModel = null, gemList = null;
-async function askGeminiKey() {
-  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.',
-    { value: lsGet('pozyx.gemini.key'), placeholder: 'AIza…', ok: 'Save' });
-  if (k === null) return false;
-  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
-  pozyxUi.toast(k.trim() ? 'Gemini key saved in this browser.' : 'Gemini key removed from this browser.');
-  return !!k.trim();
+// Which AI: Google Gemini, or a model of the curator's own with an API like OpenAI's (Ollama on their
+// computer, e.g. Krikri, or a partner's server). Kept only in this browser.
+const own = () => lsGet('pozyx.ai.provider') === 'openai';
+const ownCfg = () => ({ url: (lsGet('pozyx.ai.url') || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: lsGet('pozyx.ai.model') || 'ilsp/llama-krikri-8b-instruct:q8_0',
+  key: lsGet('pozyx.ai.key'), vision: lsGet('pozyx.ai.vision') === '1' });
+const ownShort = () => ownCfg().model.replace(/^.*\//, '').replace(/:.*$/, '');
+const aiName = (text) => own() ? String(text).replace(/Gemini/g, ownShort()) : text;
+function renderWho() {
+  $('aiWho').textContent = own() ? '· ' + ownCfg().model : (lsGet('pozyx.gemini.key') ? '· Gemini' : '');
+  // the buttons and titles name the AI in use (translated here, so they are left alone by the page translation)
+  for (const id of ['btnAiWalk', 'aiDlgTitle', 'btnRewrite', 'btnTranslate', 'noWalk']) {
+    const el = $(id); if (!el) continue;
+    if (!el.dataset.en) { el.dataset.en = el.textContent.trim(); el.dataset.enTitle = el.title || ''; el.setAttribute('data-no-i18n', ''); }
+    el.textContent = aiName(T(el.dataset.en)); if (el.dataset.enTitle) el.title = aiName(T(el.dataset.enTitle));
+  }
+}
+async function ownPing(c) {
+  const r = await fetch(`${c.url}/models`, { headers: c.key ? { Authorization: 'Bearer ' + c.key } : {}, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`${r.status}`);
+  const ids = ((await r.json()).data || []).map(m => m.id);
+  if (ids.length && !ids.includes(c.model)) throw new Error(T(`the model is not there; it has: ${ids.slice(0, 6).join(', ')}`));
+}
+const unreachable = (c) => T(`Cannot reach the model at ${c.url}: is Ollama open, and is this page allowed (OLLAMA_ORIGINS)?`);
+function chooseModel() {
+  return new Promise((done) => {
+    const d = $('modelDlg'), c = ownCfg(), f = d.querySelector('form');
+    const prov = () => (f.querySelector('input[name=aiProv]:checked') || {}).value || 'gemini';
+    const show = () => { $('mGemRow').hidden = prov() !== 'gemini'; $('mOwnRows').hidden = prov() !== 'openai'; };
+    f.querySelectorAll('input[name=aiProv]').forEach(i => { i.checked = i.value === (own() ? 'openai' : 'gemini'); i.onchange = show; });
+    $('mGemKey').value = lsGet('pozyx.gemini.key'); $('mUrl').value = lsGet('pozyx.ai.url'); $('mModel').value = lsGet('pozyx.ai.model');
+    $('mKey').value = c.key; $('mVision').checked = c.vision; $('mTestMsg').textContent = ''; show();
+    const read = () => ({ url: ($('mUrl').value.trim() || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: $('mModel').value.trim() || 'ilsp/llama-krikri-8b-instruct:q8_0', key: $('mKey').value.trim() });
+    $('mTest').onclick = async () => {
+      const m = $('mTestMsg'), cc = read(); m.className = 'small muted'; m.textContent = T('Testing…');
+      try { await ownPing(cc); m.className = 'small'; m.textContent = '✓ ' + T('The model answers.'); }
+      catch (e) { m.className = 'small msg err'; m.textContent = e instanceof TypeError ? unreachable(cc) : e.message; }
+    };
+    d.onclose = () => {
+      if (d.returnValue === 'ok') {
+        lsSet('pozyx.ai.provider', prov() === 'openai' ? 'openai' : '');
+        lsSet('pozyx.gemini.key', $('mGemKey').value.trim());
+        lsSet('pozyx.ai.url', $('mUrl').value.trim()); lsSet('pozyx.ai.model', $('mModel').value.trim());
+        lsSet('pozyx.ai.key', $('mKey').value.trim()); lsSet('pozyx.ai.vision', $('mVision').checked ? '1' : '');
+        gemModel = null; gemList = null; renderWho();
+        pozyxUi.toast(T(own() ? `The walks are written by ${ownCfg().model}.` : 'The walks are written by Gemini.'));
+      }
+      done(d.returnValue === 'ok');
+    };
+    d.returnValue = ''; d.showModal();
+  });
+}
+// One answer as JSON from the curator's own model (chat/completions, as OpenAI's API)
+async function ownJsonOnce(system, parts) {
+  const c = ownCfg();
+  const text = parts.filter(p => p.text != null).map(p => p.text).join('\n\n');
+  const imgs = c.vision ? parts.filter(p => p.inline_data).map(p => ({ type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } })) : [];
+  let r;
+  try {
+    r = await fetch(`${c.url}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(900000),
+      headers: { 'Content-Type': 'application/json', ...(c.key ? { Authorization: 'Bearer ' + c.key } : {}) },
+      body: JSON.stringify({ model: c.model, temperature: 0.6, stream: false, response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: system + '\nAnswer with JSON only.' }, { role: 'user', content: imgs.length ? [{ type: 'text', text }, ...imgs] : text }] }) });
+  } catch (e) { throw new Error(e.name === 'TimeoutError' ? 'no answer in time' : unreachable(c)); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${c.model}: ${(body.error && (body.error.message || body.error)) || r.status}`);
+  usedModels.add(c.model);
+  return parseJsonLoose((((body.choices || [])[0] || {}).message || {}).content || '');
 }
 async function geminiModels(key) {
   const out = [lsGet('pozyx.gemini.model'), ...(gemList || [])];   // the best model first, every time (not the one that answered last)
@@ -319,7 +398,7 @@ async function geminiJson(system, parts) {
     try { return await geminiJsonOnce(system, parts); }
     catch (e) {
       const limit = /free limit/.test(e.message) && !/daily/.test(e.message), again = /no answer in time|no JSON|not valid JSON|Unexpected|JSON|50\d|overloaded|UNAVAILABLE|INTERNAL/i.test(e.message);
-      if (/key is not valid/.test(e.message) || !(limit && attempt < 3) && !(again && attempt < 2)) throw e;
+      if (/key is not valid|Cannot reach/.test(e.message) || !(limit && attempt < 3) && !(again && attempt < 2)) throw e;
       const was = $('busy').textContent, wait = limit ? 60 : 5;
       for (let s = wait; s > 0; s--) { setBusy(limit ? T(`Gemini's free limit per minute is reached: waiting ${s} s…`) : T(`Gemini is busy: trying again in ${s} s…`)); await new Promise(r => setTimeout(r, 1000)); }
       setBusy(was);
@@ -327,6 +406,7 @@ async function geminiJson(system, parts) {
   }
 }
 async function geminiJsonOnce(system, parts) {
+  if (own()) return ownJsonOnce(system, parts);
   const apiKey = lsGet('pozyx.gemini.key');
   let last = null;
   const models = await geminiModels(apiKey);
@@ -394,7 +474,7 @@ function aboutOf(t) {
   return bits.join('; ');
 }
 const needsImage = (t) => !String(t.title || '').trim() && !String(t.shows || '').trim();
-async function needKey() { return !!lsGet('pozyx.gemini.key') || await askGeminiKey(); }
+async function needKey() { return own() || !!lsGet('pozyx.gemini.key') || await chooseModel() && (own() || !!lsGet('pozyx.gemini.key')); }
 
 // 1. Which pictures and in what order (Gemini sees them, what the editor says about them and where they hang)
 async function planWalk(prompt, aud, max) {
@@ -571,7 +651,7 @@ function noteModels(w, replace) {
   if (!usedModels.size) return;
   w.ai_models = [...new Set([...(replace ? [] : (w.ai_models || [])), ...usedModels])];
 }
-const weakModel = (m) => /lite|gemma|8b/i.test(m);
+const weakModel = (m) => /^gem/i.test(m) && /lite|gemma|8b/i.test(m);   // a lighter Gemini (not the curator's own model)
 function narrationResult(missing, okMsg) {
   renderMissing();
   if (!missing.length) { pozyxUi.toast(T(okMsg)); return; }
@@ -695,7 +775,7 @@ function renderInfo() {
   const ms = cur.ai_models || [];
   $('wModel').hidden = !ms.length;
   $('wModel').className = ms.some(weakModel) ? 'hint warn small' : 'muted small';
-  $('wModel').textContent = ms.length ? T(`Written by Gemini: ${ms.join(', ')}`) + (ms.some(weakModel) ? ' · ' + T('a lighter model: ✨ Write the narration again later may give a better walk') : '') : '';
+  $('wModel').textContent = ms.length ? T(`Written by: ${ms.join(', ')}`) + (ms.some(weakModel) ? ' · ' + T('a lighter model: ✨ Write the narration again later may give a better walk') : '') : '';
   renderMissing();
 }
 const walkUrl = (w) => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}&walk=${encodeURIComponent(w.id)}`, location.href).href;
@@ -892,7 +972,8 @@ $('btnEmpty').onclick = () => {
   setDirty();
   select(w);
 };
-$('btnAiKey').onclick = askGeminiKey;
+$('btnAiKey').onclick = chooseModel;
+renderWho();
 
 async function withBusy(label, fn) {
   if (busy) return;
