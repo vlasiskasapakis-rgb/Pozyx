@@ -153,7 +153,7 @@ function renderWalks() {
   $('walks').innerHTML = list.map(w => {
     const t0 = targetById.get(w.stops[0].target_id);
     // the pictures' files come after the recognition file, so they do not slow it down
-    const img = t0 ? esc(db.fileUrl(t0.image_path)) : '';
+    const img = t0 ? esc(picUrl(w, t0)) : '';
     return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" ${mindUrl ? `src="${img}"` : `data-src="${img}"`}>` : ''}`
       + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
   }).join('');
@@ -210,7 +210,7 @@ function render(say) {
     text = i === 0 ? txt(walk.intro) : txt(prev.bridge);
     const hint = i > 0 && prev.hint ? `<span class="chip">→ ${esc(T(hintShort(prev.hint)))}</span>` : '';
     body = (text ? `<p class="txt" data-no-i18n>${esc(text)}</p>` : '')
-      + `<div class="find">${t ? `<img alt="" src="${esc(db.fileUrl(t.image_path))}" data-zoom>` : ''}<div class="row" style="flex-direction:column;align-items:flex-start">${hint}<span>${T('Point the camera at this picture.')}</span></div></div>`
+      + `<div class="find">${t ? `<img alt="" src="${esc(picUrl(walk, t))}" data-zoom="${esc(db.fileUrl(t.image_path))}">` : ''}<div class="row" style="flex-direction:column;align-items:flex-start">${hint}<span>${T('Point the camera at this picture.')}</span></div></div>`
       + (note ? `<div class="note">${note}</div>` : '');
     acts = `${i > 0 ? `<button type="button" data-act="back">←</button>` : ''}<span class="spacer"></span><button type="button" data-act="skip">${T('Skip this picture')}</button>`;
     $('stepNo').textContent = T(`Stop ${i + 1} of ${n}`);
@@ -241,7 +241,7 @@ $('actions').addEventListener('click', (e) => {
 });
 $('cardBody').addEventListener('click', (e) => {
   const img = e.target.closest('[data-zoom]');
-  if (img) { $('zoomImg').src = img.src; $('zoom').hidden = false; return; }
+  if (img) { $('zoomImg').src = img.dataset.zoom || img.src; $('zoom').hidden = false; return; }   // the full picture only when asked
   const j = e.target.closest('[data-jump]');
   if (j) go(+j.dataset.jump, true);
 });
@@ -271,15 +271,22 @@ function onSeen(id) {
    twin's published file with all of them. Downloaded as soon as a walk is chosen, with its progress
    shown, and handed to MindAR from memory, so Start only has to open the camera. */
 let mindKey = '', mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
+// the small picture made when the walk was saved, else the AR image itself
+function picUrl(w, t) {
+  const p = w && w.thumbs && w.thumbs[t.id];
+  return db.fileUrl(p && walkMindOk(w, targetById) ? p : t.image_path);
+}
 function mindSource() {
-  if (walk && walkMindOk(walk, targetById)) return { path: walk.mind.path, ids: walk.mind.target_ids };
-  if (published) return { path: published.mind_path, ids: published.target_ids };
+  if (walk && walkMindOk(walk, targetById)) return { path: walk.mind.path, ids: walk.mind.target_ids, own: true };
+  if (published) return { path: published.mind_path, ids: published.target_ids, own: false };
   return null;
 }
 function loadText() {
   if (mindUrl) return 'The pictures are ready.';
-  // the server may send it compressed (deploy/speed.sh): then its size is not known ahead, only what came
-  return mindPct ? `Loading the pictures… ${mindPct}%` : mindMb >= 0.1 ? `Loading the pictures… ${mindMb.toFixed(1)} MB` : 'Loading the pictures…';
+  // which file (the walk's own, or all the pictures of the twin) and how much came; the server may send
+  // it compressed (deploy/speed.sh): then its size is not known ahead
+  const m = mindSource(), what = m ? `${m.ids.length} ${m.own ? 'pictures of the walk' : 'pictures of the twin'}` : '';
+  return mindPct ? `Loading ${what}… ${mindPct}%` : mindMb >= 0.1 ? `Loading ${what}… ${mindMb.toFixed(1)} MB` : `Loading ${what}…`;
 }
 function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
 function showThumbs() { document.querySelectorAll('#walks img[data-src]').forEach(i => { i.src = i.dataset.src; i.removeAttribute('data-src'); }); }

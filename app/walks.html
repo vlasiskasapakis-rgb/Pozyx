@@ -120,6 +120,7 @@
         <code class="url" id="walkUrl" data-no-i18n></code>
         <div class="row"><button id="btnCopy">Copy link</button><a class="btn" id="btnOpen" target="_blank" rel="noopener">Open</a></div>
         <div class="qr" id="qr"></div>
+        <p id="mindInfo" class="muted small"></p>
       </div>
     </div>
   </div>
@@ -525,6 +526,11 @@ function renderShare() {
   $('walkUrl').textContent = url;
   $('btnOpen').href = url;
   if (window.qrcode) { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); }
+  // what the phones download for this walk
+  const own = walkMindOk(cur, targetById) && cur.mind.bytes;
+  $('mindInfo').textContent = own
+    ? `Phones download this walk's own recognition file: ${cur.mind.target_ids.length} pictures, ${(cur.mind.bytes / 1e6).toFixed(1)} MB.`
+    : cur.stops.length ? 'Phones download the recognition file with all the pictures of the twin: Save to make the walk\'s own, much smaller.' : '';
 }
 $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(walkUrl(cur)); pozyxUi.toast(T('Link copied.')); } catch (e) {} };
 
@@ -534,8 +540,24 @@ const MINDAR = 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.pro
 function loadImg(src) {
   return new Promise((ok, bad) => { const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => ok(img); img.onerror = () => bad(new Error('could not load image ' + src)); img.src = src; });
 }
+const thumbsOk = (w) => !!w.thumbs && walkTargetIds(w).every(id => !targetById.has(id) || w.thumbs[id]);
+// Small pictures for the phone (the stop to find, the list of walks): the AR images can be large photos
+async function makeThumbs(w, ids, imgs) {
+  const old = Object.values(w.thumbs || {}), thumbs = {};
+  await Promise.all(ids.map(async (id, k) => {
+    const img = imgs[k], s = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8));
+    const path = `walks/thumbs/${id}_${Date.now().toString(36)}.jpg`;
+    await db.uploadFile(path, blob, 'image/jpeg');
+    thumbs[id] = path;
+  }));
+  w.thumbs = thumbs;
+  if (old.length) db.removeFiles(old).catch(() => {});
+}
 async function makeWalkMind(w) {
-  if (walkMindOk(w, targetById)) return;
+  if (walkMindOk(w, targetById) && thumbsOk(w)) return;
   const ids = walkTargetIds(w).filter(id => targetById.has(id));
   const old = w.mind && w.mind.path;
   if (!ids.length) { w.mind = null; if (old) db.removeFiles([old]).catch(() => {}); return; }
@@ -546,6 +568,8 @@ async function makeWalkMind(w) {
   const compiler = new Compiler();
   await compiler.compileImageTargets(imgs, (p) => setBusy(`Preparing the ${imgs.length} pictures of the walk for recognition… ${Math.round(p)}%`));
   const bytes = await compiler.exportData();
+  setBusy('Making small pictures for the phones…');
+  await makeThumbs(w, ids, imgs);
   setBusy('Uploading…');
   const path = `walks/mind/${w.id}_${Date.now()}.mind`;
   await db.uploadFile(path, new Blob([bytes]), 'application/octet-stream');
@@ -562,7 +586,7 @@ async function save() {
     catch (e) { console.warn(e); pozyxUi.toast(T('The walk\'s own recognition file could not be made; phones use the published one:') + ' ' + e.message, 'err'); }
     finally { busy = false; setBusy(''); }
     await saveWalks(db, data);
-    setDirty(false); renderList(); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
+    setDirty(false); renderList(); renderShare(); pozyxUi.toast(T(cur.published ? 'Saved: visitors see this walk now.' : 'Saved. Tick "On visitors\' phones" when it is ready.')); }
   catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
   $('btnSave').disabled = false;
 }
