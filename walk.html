@@ -84,6 +84,7 @@
   <select id="langSel" data-no-i18n hidden aria-label="Language"></select>
   <div id="walks" class="walks"></div>
   <button id="btnStart" class="big" disabled>Start the walk</button>
+  <p id="loadInfo" style="font-size:13px" hidden></p>
   <select data-lang-picker id="sitePick" style="width:auto; font-size:14px; border-color:#444"></select>
 </div>
 
@@ -143,6 +144,7 @@ async function load() {
   $('langSel').innerHTML = named.map(c => `<option value="${c}"${c === lang ? ' selected' : ''}>${LANG_NAMES[c]}</option>`).join('');
   if (lang && I18N && I18N.lang !== lang && LANG_NAMES[lang]) I18N.setLang(lang);
   renderWalks();
+  prefetchMind();   // while the visitor chooses: the pictures are ready by the time they tap Start
 }
 function renderWalks() {
   const list = walks.filter(w => { const l = walkLangs(w); return !lang || l.includes(lang) || l.includes(''); });
@@ -262,13 +264,53 @@ function onSeen(id) {
   if (note !== msg && (k !== i)) { note = msg; render(false); }
 }
 
+/* ---------- the pictures to recognise (the twin's published .mind file) ----------
+   Downloaded as soon as the page opens, with its progress shown, and handed to MindAR from memory,
+   so Start only has to open the camera. */
+let mindUrl = '', mindP = null, mindPct = 0;
+function loadText() {
+  if (mindUrl) return 'The pictures are ready.';
+  return mindPct ? `Loading the pictures… ${mindPct}%` : 'Loading the pictures…';
+}
+function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
+function prefetchMind() {
+  if (mindP || !published) return mindP;
+  const src = db.fileUrl(published.mind_path);
+  mindP = (async () => {
+    const r = await fetch(src);
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    const total = +r.headers.get('content-length') || 0, chunks = [];
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader();
+      let got = 0;
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        chunks.push(value); got += value.length;
+        if (total) { const p = Math.min(99, Math.round(got / total * 100)); if (p !== mindPct) { mindPct = p; showLoad(); } }
+      }
+    } else chunks.push(new Uint8Array(await r.arrayBuffer()));
+    mindUrl = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));
+    showLoad();
+    return mindUrl;
+  })().catch((e) => { console.warn('pictures not loaded ahead:', e); $('loadInfo').hidden = true; return src; });   // MindAR fetches it itself then
+  showLoad();
+  return mindP;
+}
+
 /* ---------- camera and recognition (MindAR, as in the visitor app) ---------- */
 async function startAR() {
   $('btnStart').disabled = true;
-  $('startInfo').textContent = 'Starting the camera…';
+  let prep = 0;
   if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap
+  const wait = setInterval(() => { if (!mindUrl) $('startInfo').textContent = loadText(); }, 200);
+  if (!mindUrl) $('startInfo').textContent = loadText();
+  const src = await prefetchMind();
+  clearInterval(wait);
+  $('startInfo').textContent = 'Starting the camera…';
+  $('loadInfo').hidden = true;
   try {
-    const mind = new MindARThree({ container: $('ar'), imageTargetSrc: db.fileUrl(published.mind_path), maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
+    const mind = new MindARThree({ container: $('ar'), imageTargetSrc: src || db.fileUrl(published.mind_path), maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
     const { renderer, scene, camera } = mind;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const found = new Set(), anchors = [];
@@ -280,7 +322,9 @@ async function startAR() {
       anchor.onTargetFound = () => found.add(k);
       anchor.onTargetLost = () => found.delete(k);
     });
+    prep = setTimeout(() => { $('startInfo').textContent = 'Getting the recognition of the pictures ready…'; }, 1500);   // after the camera, MindAR reads the pictures
     await mind.start();
+    clearTimeout(prep);
     $('startScreen').hidden = true;
     $('cross').hidden = $('top').hidden = $('card').hidden = false;
     keepAwake();
@@ -301,6 +345,7 @@ async function startAR() {
     });
     window.__walk = { mind, found, go, get step() { return step; }, onSeen, get walk() { return walk; } };   // for testing
   } catch (e) {
+    clearTimeout(prep);
     $('startInfo').textContent = `Could not start the camera: ${e.message || e}. Allow camera access for this page and try again.`;
     $('startInfo').className = 'err';
     $('btnStart').disabled = false;
