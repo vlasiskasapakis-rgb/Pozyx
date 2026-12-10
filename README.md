@@ -586,6 +586,12 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
       time while the phone's own voice reads it (🔊 turns the voice off; ↻ again; ☰ the whole text in
       the card), so the picture stays in view. Another picture of the walk offers to jump there; a picture not in the walk only
       says so; any stop can be skipped. The progress is kept on the phone for 3 hours.
+    - **Visitors on this walk** (walks page, under the QR code): per visitor category (or all, with the
+      categories side by side) and period: how many started, how many reached the end, the median time
+      to the end; per picture: how many found it, skipped it, the median time spent there and how many
+      went no further. The phone records only what happens on the walk (start, arrive, leave, skip,
+      finish), with a random id per walk and nothing personal. Needs `supabase/walk_stats.sql` (run by
+      `deploy/update.sh`; on the Supabase cloud, run it once in the SQL editor).
 
 **Set up once in Supabase:**
 

@@ -99,6 +99,7 @@ log "Database tables (supabase/schema.sql, supabase/accounts.sql, deploy/lockdow
 psqlf() { docker compose exec -T -e PGOPTIONS='-c client_min_messages=warning' db psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 "$@" >/dev/null; }
 psqlf < "$WWW/supabase/schema.sql"
 psqlf < "$WWW/supabase/accounts.sql"
+psqlf < "$WWW/supabase/walk_stats.sql"   # walk statistics
 psqlf < "$HERE/lockdown.sql"     # only Digital Twins here: no writing without an account
 psqlf -c "update storage.buckets set file_size_limit = null where id = 'ar';" -c "notify pgrst, 'reload schema';"
 

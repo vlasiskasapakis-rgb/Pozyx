@@ -56,8 +56,21 @@
   @media (prefers-color-scheme: dark) { .ai { color: #c2b2ff; border-color: #8f7ad9; } }
   .busy { font-size: 14px; color: var(--muted); }
   .unsaved { color: var(--danger); font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .kpi { background: var(--soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .kpi b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  table.st { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.st th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; line-height: 1.25; padding: 4px 5px; border-bottom: 1px solid var(--border); }
+  table.st td { padding: 5px 5px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.st td.n, table.st th.n { text-align: right; }
+  table.st td.n { white-space: nowrap; }
+  .tscroll { overflow-x: auto; }
+  table.st td.nm { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-11b"></script>
+<script src="../i18n_dict.js?v=2026-12-11c"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -128,6 +141,17 @@
         <div class="row"><button id="btnCopy">Copy link</button><a class="btn" id="btnOpen" target="_blank" rel="noopener">Open</a></div>
         <div class="qr" id="qr"></div>
         <p id="mindInfo" class="muted small"></p>
+      </div>
+      <div class="card" id="stats" hidden>
+        <h2>Visitors on this walk</h2>
+        <div class="row">
+          <label class="f" style="flex:1; min-width:120px">Category <select id="stAud"></select></label>
+          <label class="f" style="flex:1; min-width:120px">Period <select id="stDays">
+            <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="365">Last year</option><option value="0">All</option>
+          </select></label>
+          <button id="stReload" title="Load again" style="align-self:flex-end">↻</button>
+        </div>
+        <div id="stBody" class="list" style="gap:12px"><p class="muted small">Loading…</p></div>
       </div>
     </div>
   </div>
@@ -469,6 +493,7 @@ function select(w) {
   $('noWalk').hidden = !!cur;
   $('ed').hidden = !cur;
   $('share').hidden = !cur;
+  $('stats').hidden = !cur;
   renderList();
   if (!cur) { if (room && hasModel) room.showRoute([], null); return; }
   renderLangTabs();
@@ -484,6 +509,7 @@ function select(w) {
   renderStops();
   renderInfo();
   renderShare();
+  loadStats();
   drawRoute();
 }
 function renderLangTabs() {
@@ -569,6 +595,102 @@ function renderInfo() {
   $('wInfo').textContent = `${cur.stops.length} ${cur.stops.length === 1 ? 'stop' : 'stops'} · ≈ ${min} min` + (cur.walk_m ? ` · ≈ ${cur.walk_m} m of walking` : '');
 }
 const walkUrl = (w) => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}&walk=${encodeURIComponent(w.id)}`, location.href).href;
+/* ---------- statistics: what visitors did on this walk (walk.html records it, supabase/walk_stats.sql) ----------
+   Per visitor category: how many started, how many reached the end, how long it took; per picture: how
+   many found it, skipped it, the time they spent there, and how many went no further. */
+let stEvents = [], stFor = '', stMissing = false;
+async function loadStats() {
+  if (!cur) return;
+  $('stats').hidden = false;
+  const id = cur.id, days = +$('stDays').value;
+  const since = days ? Date.now() - days * 86400000 : 0;
+  $('stBody').innerHTML = `<p class="muted small">${T('Loading…')}</p>`;
+  try {
+    const rows = [];
+    for (let off = 0; ; off += 5000) {   // in pages, for busy walks
+      const page = await db.request(`tw_walk_events?select=run_id,event,stop_index,target_id,audience,lang,unix_ms,dur_ms&twin_id=eq.${encodeURIComponent(twinId)}&walk_id=eq.${encodeURIComponent(id)}&unix_ms=gte.${since}&order=unix_ms.asc&limit=5000&offset=${off}`);
+      rows.push(...page);
+      if (page.length < 5000) break;
+    }
+    if (!cur || cur.id !== id) return;
+    stEvents = rows; stFor = id; stMissing = false;
+  } catch (e) {
+    if (!cur || cur.id !== id) return;
+    stEvents = []; stFor = id; stMissing = /walk_events|does not exist|schema cache|404/i.test(e.message || '');
+    if (!stMissing) { $('stBody').innerHTML = `<p class="msg err">${esc(T('Could not load the statistics:'))} ${esc(e.message)}</p>`; return; }
+  }
+  renderStats();
+}
+$('stDays').onchange = loadStats;
+$('stReload').onclick = loadStats;
+$('stAud').onchange = renderStats;
+const median = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const fmtDur = (ms) => ms == null ? '–' : ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(ms < 600000 ? 1 : 0)} min`;
+const pctOf = (a, b) => b ? Math.round(100 * a / b) : 0;
+// The runs (one visitor's walk each) of the events, with their category
+function runsOf(events) {
+  const runs = new Map();
+  for (const e of events) {
+    let r = runs.get(e.run_id);
+    if (!r) runs.set(e.run_id, r = { aud: e.audience || '', lang: e.lang || '', events: [], first: e.unix_ms, last: null, finish: null });
+    r.events.push(e);
+    r.last = e;
+    if (e.event === 'finish' && r.finish == null) r.finish = e.unix_ms;
+  }
+  return [...runs.values()];
+}
+function summary(runs) {
+  const done = runs.filter(r => r.finish != null);
+  return { started: runs.length, finished: done.length, dur: median(done.map(r => r.finish - r.first)) };
+}
+function renderStats() {
+  if (!cur || stFor !== cur.id) return;
+  const auds = walkAudiences(cur).filter(a => audiences.some(x => x.id === a));
+  const runsAll = runsOf(stEvents);
+  const seenAuds = [...new Set(runsAll.map(r => r.aud))].filter(a => a && !auds.includes(a));   // categories the walk had before
+  const opts = [['', T('All categories')], ...[...auds, ...seenAuds].map(a => [a, audName(a) || a])];
+  const keep = $('stAud').value;
+  $('stAud').innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('');
+  $('stAud').value = opts.some(o => o[0] === keep) ? keep : '';
+  const aud = $('stAud').value;
+  if (stMissing) { $('stBody').innerHTML = `<p class="muted small">${esc(T('The database does not keep walk statistics yet: run supabase/walk_stats.sql (on the university server: deploy/update.sh).'))}</p>`; return; }
+  const runs = aud ? runsAll.filter(r => r.aud === aud) : runsAll;
+  if (!runs.length) {
+    $('stBody').innerHTML = `<p class="muted small">${esc(T('No visitor has taken this walk in this period yet.'))}${cur.published ? '' : ' ' + esc(T('The walk is not on visitors\' phones yet.'))}</p>`;
+    return;
+  }
+  const sm = summary(runs);
+  let h = `<div class="kpis">
+    <div class="kpi"><b>${sm.started}</b><span>${T('started')}</span></div>
+    <div class="kpi"><b>${sm.finished}</b><span>${T('reached the end')}</span></div>
+    <div class="kpi"><b>${pctOf(sm.finished, sm.started)}%</b><span>${T('finished')}</span></div>
+    <div class="kpi"><b>${fmtDur(sm.dur)}</b><span>${T('time to the end (median)')}</span></div>
+  </div>`;
+  // per picture, in the walk's order (events are matched by picture, so a new order still fits)
+  const rowsHtml = cur.stops.map((s, i) => {
+    const tid = s.target_id, t = targetById.get(tid);
+    const found = runs.filter(r => r.events.some(e => e.event === 'arrive' && e.target_id === tid)).length;
+    const skipped = runs.filter(r => r.events.some(e => e.event === 'skip' && e.target_id === tid) && !r.events.some(e => e.event === 'arrive' && e.target_id === tid)).length;
+    const time = median(runs.flatMap(r => r.events.filter(e => e.event === 'leave' && e.target_id === tid && e.dur_ms != null && e.dur_ms < 3600000).map(e => +e.dur_ms)));
+    const left = runs.filter(r => r.finish == null && r.last && r.last.target_id === tid && r.last.event !== 'start').length;
+    return `<tr><td>${i + 1}</td><td class="nm" data-no-i18n title="${esc(t ? t.name : tid)}">${esc(t ? t.name : tid)}</td>
+      <td class="n" title="${pctOf(found, runs.length)}%">${found}<div class="bar"><i style="width:${pctOf(found, runs.length)}%"></i></div></td><td class="n">${skipped || ''}</td><td class="n">${fmtDur(time)}</td><td class="n">${left || ''}</td></tr>`;
+  }).join('');
+  const notFirst = runs.filter(r => r.finish == null && r.last && r.last.event === 'start').length;
+  h += `<div class="tscroll"><table class="st"><thead><tr><th>#</th><th>${T('Picture')}</th><th class="n">${T('Found it')}</th><th class="n">${T('Skipped')}</th><th class="n">${T('Time there')}</th><th class="n" title="${esc(T('Visitors who did not go on after this picture (they may still be on the walk)'))}">${T('Went no further')}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  if (notFirst) h += `<p class="muted small">${esc(T('Did not find the first picture:'))} ${notFirst}</p>`;
+  // the categories side by side
+  if (!aud && auds.length + seenAuds.length > 1) {
+    h += `<div class="tscroll"><table class="st"><thead><tr><th>${T('Category')}</th><th class="n">${T('started')}</th><th class="n">${T('finished')}</th><th class="n">${T('time to the end (median)')}</th></tr></thead><tbody>` +
+      [...auds, ...seenAuds].map(a => { const x = summary(runsAll.filter(r => r.aud === a)); return `<tr><td data-no-i18n>${esc(audName(a) || a)}</td><td class="n">${x.started}</td><td class="n">${x.started ? pctOf(x.finished, x.started) + '%' : '–'}</td><td class="n">${fmtDur(x.dur)}</td></tr>`; }).join('') + '</tbody></table></div>';
+  }
+  // languages
+  const langs = [...new Set(runs.map(r => r.lang).filter(Boolean))];
+  if (langs.length > 1) h += `<p class="muted small">${T('Languages:')} <span data-no-i18n>${langs.map(l => `${esc(LANG_NAMES[l] || l)} ${runs.filter(r => r.lang === l).length}`).join(' · ')}</span></p>`;
+  h += `<p class="muted small">${esc(T('Times are medians: half the visitors took less, half more. A visitor is counted once per walk.'))}</p>`;
+  $('stBody').innerHTML = h;
+}
+
 function renderShare() {
   const url = walkUrl(cur);
   $('walkUrl').textContent = url;

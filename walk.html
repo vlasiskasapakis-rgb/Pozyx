@@ -68,7 +68,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-11b"></script>
+<script src="i18n_dict.js?v=2026-12-11c"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -281,12 +281,53 @@ $('btnVoice').onclick = () => {
 };
 $('btnMin').onclick = () => { const m = $('card').classList.toggle('min'); $('btnMin').textContent = m ? '▴' : '▾'; };
 
+/* ---------- what the visitor does, for the walk statistics (supabase/walk_stats.sql) ----------
+   Events of one visitor's walk share a run id: start, arrive / leave (with the time spent) at each
+   stop, skip, finish. They wait on the phone and are sent in small batches; nothing personal is sent. */
+const EVT_KEY = 'walk.events.' + TWIN;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+let run = '', arrivedAt = 0, evtBox = (() => { try { return JSON.parse(localStorage.getItem(EVT_KEY) || '[]'); } catch (e) { return []; } })(), evtSending = false, evtTimer = 0;
+function runAudience() { return walk && chosenAud && walkAudiences(walk).includes(chosenAud) ? chosenAud : (walk && walk.audience) || ''; }
+function logEvt(event, i, extra = {}) {
+  if (!walk || !run) return;
+  const stop = walk.stops[i];
+  evtBox.push({ id: newId(), twin_id: TWIN, walk_id: walk.id, run_id: run, event, stop_index: i, target_id: stop ? stop.target_id : null,
+    audience: runAudience(), lang: lang || null, unix_ms: Date.now(), dur_ms: null, ...extra });
+  if (evtBox.length > 2000) evtBox.splice(0, evtBox.length - 2000);
+  try { localStorage.setItem(EVT_KEY, JSON.stringify(evtBox)); } catch (e) {}
+  clearTimeout(evtTimer);
+  evtTimer = setTimeout(sendEvents, event === 'finish' ? 0 : 3000);
+}
+async function sendEvents(keepalive = false) {
+  if (evtSending || !evtBox.length || !db || !TWIN) return;
+  evtSending = true;
+  try {
+    while (evtBox.length) {
+      const rows = evtBox.slice(0, 100);
+      await db.request('rpc/add_walk_events', { method: 'POST', body: { rows }, keepalive });
+      evtBox.splice(0, rows.length);
+      try { localStorage.setItem(EVT_KEY, JSON.stringify(evtBox)); } catch (e) {}
+    }
+  } catch (e) {
+    clearTimeout(evtTimer);
+    evtTimer = setTimeout(sendEvents, 30000);   // offline, or the database has no walk statistics yet: later
+  } finally { evtSending = false; }
+}
+function leaveStop() {   // the visitor moves on from the stop they are in front of
+  if (step.at && step.i < walk.stops.length) logEvt('leave', step.i, { dur_ms: arrivedAt ? Date.now() - arrivedAt : null });
+}
+function startRun() { run = newId(); arrivedAt = 0; logEvt('start', 0); }
+
 /* ---------- the steps of the walk ---------- */
 let spoken = '', note = '';
-function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now() })); } catch (e) {} }
+function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now(), run, arrivedAt })); } catch (e) {} }
 function go(i, at) {
   stopMedia();
   showAll = false;
+  const n = walk.stops.length, was = step;
+  if (was.at && (i !== was.i || !at)) leaveStop();
+  if (at && i < n && !(was.at && was.i === i)) { arrivedAt = Date.now(); logEvt('arrive', i); }
+  if (i >= n && was.i < n) logEvt('finish', n);
   step = { i, at };
   note = '';
   save();
@@ -338,10 +379,10 @@ $('actions').addEventListener('click', (e) => {
   if (!b) return;
   const { i, at } = step, a = b.dataset.act;
   if (a === 'next') go(i + 1, false);
-  else if (a === 'skip') go(i + 1, false);
+  else if (a === 'skip') { logEvt('skip', i); go(i + 1, false); }
   else if (a === 'back') { if (at) go(i, false); else go(Math.max(0, i - 1), true); }
-  else if (a === 'restart') go(0, false);
-  else if (a === 'close') { stopSubs(); try { localStorage.removeItem(KEY()); } catch (err) {} location.reload(); }
+  else if (a === 'restart') { leaveStop(); step = { i: 0, at: false }; startRun(); go(0, false); }
+  else if (a === 'close') { stopSubs(); leaveStop(); sendEvents(true); try { localStorage.removeItem(KEY()); } catch (err) {} location.reload(); }
 });
 $('cardBody').addEventListener('click', (e) => {
   const img = e.target.closest('[data-zoom]');
@@ -469,7 +510,12 @@ async function startAR() {
     keepAwake();
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY()) || 'null'); } catch (e) {}
-    if (saved && Date.now() - saved.t < 3 * 3600 * 1000 && saved.i <= walk.stops.length) step = { i: saved.i, at: !!saved.at };
+    if (saved && Date.now() - saved.t < 3 * 3600 * 1000 && saved.i <= walk.stops.length) {
+      step = { i: saved.i, at: !!saved.at };
+      run = saved.run || ''; arrivedAt = saved.arrivedAt || 0;   // the same visitor's walk goes on
+    }
+    if (!run) startRun();
+    save();
     renderVoice();
     render(true);
     arCamera = camera;
@@ -513,7 +559,7 @@ let wake = null;
 async function keepAwake() {
   try { if (!wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else stopSubs(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else { stopSubs(); sendEvents(true); } });
 $('btnStart').onclick = startAR;
 if (I18N) I18N.onChange(() => { if (!$('startScreen').hidden) renderWalks(); });
 load();
