@@ -364,7 +364,6 @@ function chooseModel() {
     $('mModelSel').onchange = () => pickModel(true);
     $('mUrl').onchange = fillModels;
     f.querySelectorAll('input[name=aiProv]').forEach(i => i.addEventListener('change', () => { if (prov() === 'openai') fillModels(); }));
-    if (own()) fillModels(); else { $('mModelSel').innerHTML = ''; }
     const read = () => ({ url: ($('mUrl').value.trim() || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: $('mModel').value.trim() || 'ilsp/llama-krikri-8b-instruct:q8_0', key: $('mKey').value.trim() });
     $('mTest').onclick = async () => {
       const m = $('mTestMsg'), cc = read(); m.className = 'small muted'; m.textContent = T('Testing…');
@@ -382,6 +381,7 @@ function chooseModel() {
       }
       done(d.returnValue === 'ok');
     };
+    if (own()) fillModels(); else $('mModelSel').innerHTML = '';
     d.returnValue = ''; d.showModal();
   });
 }
