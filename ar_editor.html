@@ -193,6 +193,17 @@
   .sizes img { width: 44px; height: 44px; object-fit: contain; background: var(--grid); border-radius: 4px; display: block; }
   .sizes input { font: inherit; width: 90px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .sizes .ok { color: var(--muted); font-size: 12px; }
+  #aboutDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+  #aboutDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #aboutDialog .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  #aboutDialog .head h2 { margin: 0; flex: 1; }
+  #aboutDialog .body { padding: 8px 16px 16px; }
+  .about td { vertical-align: top; }
+  .about input, .about textarea { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  .about textarea { min-height: 64px; resize: vertical; }
+  .about .c-title { width: 20%; } .about .c-creator { width: 16%; } .about .c-year { width: 9%; } .about .c-shows { width: 42%; }
+  .about tr.busy { opacity: .55; }
+  .about .nm { font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-word; max-width: 60px; }
   .sizes tr.missing td:nth-child(2) b::after { content: ' · no size yet'; color: #c2410c; font-weight: 400; font-size: 12px; }
   /* header: title and status left, actions right */
   header { flex-wrap: wrap; }
@@ -250,7 +261,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-11c"></script>
+<script src="i18n_dict.js?v=2026-12-12a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -264,6 +275,7 @@
       <summary class="btn">Tools ▾</summary>
       <div class="menulist">
         <button id="btnCoverage" title="Which images have content for each visitor category and language">Coverage of content…</button>
+        <button id="btnAbout" title="Title, creator, year and what each picture shows: Gemini fills them in once, you check. Gemini uses them for texts and walks">About the pictures…</button>
         <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes…</button>
         <button id="btnClearAll" class="danger" title="Delete every item placed on the images (texts, pictures, 3D models, sounds, videos), for every category and language. The images and the texts read aloud stay.">Delete all items on the images…</button>
         <button id="btnAiKey" title="The Google Gemini key that ✨ Suggest text uses, kept only in this browser">Gemini key…</button>
@@ -374,6 +386,22 @@
     <table class="sizes">
       <thead><tr><th></th><th>Image</th><th>Width (cm)</th><th>Height (cm)</th><th></th></tr></thead>
       <tbody id="sizesRows"></tbody>
+    </table>
+  </div>
+</dialog>
+<dialog id="aboutDialog">
+  <div class="head">
+    <h2>About the pictures</h2>
+    <span id="aboutState" class="hint"></span>
+    <button id="aboutFill" class="primary">✨ Fill in the empty fields with Gemini</button>
+    <button id="aboutStop" hidden>Stop</button>
+    <button id="aboutClose">Close</button>
+  </div>
+  <div class="body">
+    <p class="hint">Once per picture, in one language: what the work is and what is interesting to see in it. Visitors do not see these fields. Gemini reads them when it writes the texts and the walks, so it knows the work without looking at the picture again, and adds what it knows about it. Gemini fills them by looking at each picture and searching; check them and correct what is wrong. Leave a field empty when it is not known. Saved automatically.</p>
+    <table class="sizes about">
+      <thead><tr><th></th><th class="c-title">Title</th><th class="c-creator">Creator</th><th class="c-year">Year</th><th class="c-shows">What it shows (the interesting things to see)</th><th></th></tr></thead>
+      <tbody id="aboutRows"></tbody>
     </table>
   </div>
 </dialog>
@@ -554,6 +582,149 @@ function saveSizeSoon(id) {
   }, 500));
 }
 $('btnSizes').onclick = () => { renderSizes(); $('sizesDialog').showModal(); };
+
+/* ---------- about the pictures ----------
+   Title, creator, year and what each picture shows, on its image row (supabase/artwork.sql).
+   Once per picture, not per language or category; not shown to visitors. Gemini reads them when it
+   writes texts and walks, so walks need not send the pictures again. */
+const ABOUT = ['title', 'creator', 'year', 'shows'];
+const aboutTimers = new Map();
+let aboutStop = false, aboutRunning = false;
+function aboutOf(t) {   // the line Gemini gets about a picture ('' when nothing is known)
+  if (!t) return '';
+  const v = (k) => String(t[k] || '').trim();
+  const bits = [];
+  if (v('title')) bits.push(`title: ${v('title')}`);
+  if (v('creator')) bits.push(`creator: ${v('creator')}`);
+  if (v('year')) bits.push(`year: ${v('year')}`);
+  if (v('shows')) bits.push(`what it shows: ${v('shows')}`);
+  return bits.join('; ');
+}
+window.aboutOf = aboutOf;
+function aboutCount() { return targets.filter(t => ABOUT.every(k => String(t[k] || '').trim())).length; }
+function aboutStateText() { return `${aboutCount()} of ${targets.length} complete`; }
+function renderAbout() {
+  $('aboutRows').innerHTML = targets.map(t => `<tr data-id="${esc(t.id)}">
+      <td><img src="${esc(db.fileUrl(t.image_path))}" alt="" loading="lazy"><div class="nm" data-no-i18n>${esc(t.name)}</div></td>
+      <td><input data-k="title" value="${esc(t.title || '')}" aria-label="Title" data-no-i18n></td>
+      <td><input data-k="creator" value="${esc(t.creator || '')}" aria-label="Creator" data-no-i18n></td>
+      <td><input data-k="year" value="${esc(t.year || '')}" placeholder="e.g. c. 1911" aria-label="Year" data-no-i18n></td>
+      <td><textarea data-k="shows" aria-label="What it shows" data-no-i18n>${esc(t.shows || '')}</textarea></td>
+      <td><button data-act="ai" title="Gemini looks at this picture again and fills in all four fields">✨</button></td></tr>`).join('')
+    || '<tr><td colspan="6" class="hint">Upload images first.</td></tr>';
+  $('aboutState').textContent = aboutStateText();
+  aboutButtons();
+}
+function aboutButtons() {
+  $('aboutFill').disabled = aboutRunning || aiBusy || !canEdit() || !targets.length;
+  $('aboutStop').hidden = !aboutRunning;
+  for (const b of $('aboutRows').querySelectorAll('button[data-act="ai"]')) b.disabled = aboutRunning || aiBusy || !canEdit();
+  for (const i of $('aboutRows').querySelectorAll('input, textarea')) i.readOnly = !canEdit();
+}
+function aboutMissing(e) {
+  return /title|creator|year|shows|column/i.test(e.message || '')
+    ? 'Could not save: the database does not have these fields yet. Run supabase/artwork.sql (on the university server: deploy/update.sh).'
+    : `Could not save: ${e.message}`;
+}
+async function saveAbout(t, body) {
+  await db.request(`ar_targets?id=eq.${encodeURIComponent(t.id)}`, { method: 'PATCH', body, prefer: 'return=minimal' });
+  Object.assign(t, body);
+}
+function saveAboutSoon(t) {
+  clearTimeout(aboutTimers.get(t.id));
+  $('aboutState').textContent = 'Saving…';
+  aboutTimers.set(t.id, setTimeout(async () => {
+    const body = {}; for (const k of ABOUT) body[k] = String(t[k] || '').trim() || null;
+    try { await saveAbout(t, body); $('aboutState').textContent = `Saved · ${aboutStateText()}`; }
+    catch (e) { $('aboutState').textContent = aboutMissing(e); }
+  }, 600));
+}
+$('aboutRows').addEventListener('input', (e) => {
+  const inp = e.target.closest('[data-k]'), row = e.target.closest('tr[data-id]');
+  if (!inp || !row || !canEdit()) return;
+  const t = targets.find(x => x.id === row.dataset.id);
+  if (!t) return;
+  t[inp.dataset.k] = inp.value;
+  saveAboutSoon(t);
+});
+// Gemini looks at the picture and searches: { title, creator, year, shows }
+async function aboutAsk(t) {
+  const system = `You help a museum describe the works in its space. Look at the picture and identify the work: search Google to confirm.
+Answer with JSON only, no other words: {"title": "", "creator": "", "year": "", "shows": ""}
+- title: the work's real title, in English (with the original title in brackets if different); if it is not a known work, a short descriptive title.
+- creator: the artist or maker; empty if not known for sure.
+- year: when it was made, as the sources give it (e.g. "1911", "c. 1911", "1911–1912"); empty if not known for sure.
+- shows: 2 to 5 sentences, in English: what can be seen in the picture and where (top left, in the middle…), the details worth noticing (people, animals, symbols, colours, hidden or surprising things) and, if you know the work, what they mean. Only what is really in the picture or certain about it.
+Never guess a name or a date: leave it empty instead.`;
+  const notes = lsGet('areditor.notes.' + t.id);
+  const user = `Name of the image in the museum's list: ${t.name}` + (notes ? `\nThe curator's notes about it: ${notes}` : '')
+    + (aboutOf(t) ? `\nWhat the curator already wrote (keep what is right): ${aboutOf(t)}` : '');
+  const img = await imageForAi(t.image_path);
+  let raw;
+  try { raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true }); return parseJsonLoose(raw); }
+  catch (e) { if (/key is not valid|free limit/.test(e.message)) throw e; }
+  raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { json: true });   // strict JSON when the searched answer was unreadable
+  return parseJsonLoose(raw);
+}
+async function aboutFill(list, replace) {
+  if (aboutRunning || aiBusy || !canEdit()) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  aboutRunning = true; aboutStop = false; aiBusy = true; aboutButtons(); renderAddButtons();
+  let done = 0, failed = 0;
+  try {
+    for (const t of list) {
+      if (aboutStop) break;
+      const row = $('aboutRows').querySelector(`tr[data-id="${CSS.escape(t.id)}"]`);
+      if (row) { row.classList.add('busy'); row.scrollIntoView({ block: 'nearest' }); }
+      $('aboutState').textContent = `Gemini looks at ${done + 1} of ${list.length}: ${t.name}…`;
+      let ans = null;
+      for (let attempt = 0; attempt < 3 && !ans && !aboutStop; attempt++) {
+        try { ans = await aboutAsk(t); }
+        catch (e) {
+          if (/free limit/.test(e.message) && attempt < 2) {
+            for (let w = 60; w > 0 && !aboutStop; w--) { $('aboutState').textContent = `${t.name}: free limit of Gemini reached, waiting ${w} s…`; await sleep(1000); }
+            continue;
+          }
+          if (/key is not valid|free limit/.test(e.message)) { aboutStop = true; pozyxUi.toast(e.message, 'err'); }
+          break;
+        }
+      }
+      if (row) row.classList.remove('busy');
+      if (!ans) { failed++; done++; continue; }
+      const body = {};
+      for (const k of ABOUT) {
+        const v = clean(ans[k] || '');
+        if (replace ? v : (v && !String(t[k] || '').trim())) body[k] = v;
+      }
+      if (Object.keys(body).length) {
+        try { await saveAbout(t, body); }
+        catch (e) { $('aboutState').textContent = aboutMissing(e); aboutStop = true; failed++; break; }
+        if (row) for (const k of Object.keys(body)) { const el = row.querySelector(`[data-k="${k}"]`); if (el) el.value = body[k]; }
+      }
+      done++;
+    }
+  } finally {
+    aboutRunning = false; aiBusy = false; aboutButtons(); renderAddButtons();
+  }
+  if (!/Could not save/.test($('aboutState').textContent))
+    $('aboutState').textContent = (aboutStop ? 'Stopped · ' : '') + (failed ? `${failed} could not be filled · ` : '') + aboutStateText();
+}
+$('btnAbout').onclick = () => { renderAbout(); $('aboutDialog').showModal(); };
+$('aboutClose').onclick = () => { aboutStop = true; $('aboutDialog').close(); };
+$('aboutStop').onclick = () => { aboutStop = true; };
+$('aboutFill').onclick = () => {
+  const list = targets.filter(t => ABOUT.some(k => !String(t[k] || '').trim()));
+  if (!list.length) { $('aboutState').textContent = `Nothing empty · ${aboutStateText()}`; return; }
+  aboutFill(list, false);
+};
+$('aboutRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act="ai"]'), row = e.target.closest('tr[data-id]');
+  if (!b || !row) return;
+  const t = targets.find(x => x.id === row.dataset.id);
+  if (!t) return;
+  if (aboutOf(t) && !(await pozyxUi.ask(`Gemini will look at "${t.name}" again and replace its title, creator, year and description. Go on?`, { ok: 'Replace' }))) return;
+  aboutFill([t], true);
+});
 $('sizesClose').onclick = () => $('sizesDialog').close();
 $('sizesRows').addEventListener('change', (e) => {
   const inp = e.target.closest('input'), row = e.target.closest('tr[data-id]');
@@ -1096,7 +1267,8 @@ async function writeSay() {
 Write in ${lname} only. The listeners: ${a}. Match their age and interest (for children: simple words, short sentences, something to notice or imagine). It is heard, so write for the ear: natural spoken sentences, easy to follow.
 Length: 3 to 6 sentences, at most 110 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
 Facts: the curator's notes are right; follow them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.`;
-  const user = `Curator's notes: ${notes.trim() || '(none)'}
+  const user = (aboutOf(t) ? `About the work (checked by the curator; add what you know about it): ${aboutOf(t)}
+` : '') + `Curator's notes: ${notes.trim() || '(none)'}
 ` + (others.length ? `Texts already written for this image (keep the facts consistent):
 ${others.slice(0, 8).join('\n')}
 ` : '') + `Write the text for ${a}, in ${lname}.`;
@@ -1334,7 +1506,7 @@ async function setupWalk() {
   $('walkBar').hidden = false;
   $('walkTitle').textContent = walkInfo.title;
   $('walkBack').href = `app/walks.html?id=${encodeURIComponent(TWIN)}`;
-  for (const id of ['btnPublish', 'pubState', 'btnUpload', 'btnPhoto', 'btnDelTarget', 'btnFillAll', 'btnClearAll', 'btnAudiences', 'btnLanguages', 'sayBox', 'btnCoverage', 'btnSizes', 'viewerLink']) { const el = $(id); if (el) { el.hidden = true; el.style.display = 'none'; } }
+  for (const id of ['btnPublish', 'pubState', 'btnUpload', 'btnPhoto', 'btnDelTarget', 'btnFillAll', 'btnClearAll', 'btnAudiences', 'btnLanguages', 'sayBox', 'btnCoverage', 'btnSizes', 'btnAbout', 'viewerLink']) { const el = $(id); if (el) { el.hidden = true; el.style.display = 'none'; } }
   $('targetName').readOnly = true;
   document.title = `${walkInfo.title} · AR`;
 }
@@ -1554,7 +1726,7 @@ async function suggestText() {
 Write in ${lname} only. The readers: ${a}. Match their age and interest (for children: simple words, short sentences, something to notice or imagine).
 Length: 2 to 4 sentences, at most 60 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
 Facts: the curator's notes are right; follow them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.`;
-  const user = `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt or translate one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
+  const user = (aboutOf(t) ? `About the work (checked by the curator; add what you know about it): ${aboutOf(t)}\n` : '') + `Curator's notes: ${notes.trim() || '(none)'}\n` + (others ? `Texts already written for this image (keep the facts consistent; you may adapt or translate one of them):\n${others}\n` : '') + `Write the text for ${a}, in ${lname}.`;
   aiBusy = true; renderAddButtons();
   // the button shows that it is working and for how long
   const stop = busyButton($('btnAiText'), 'Writing…');
@@ -1679,7 +1851,7 @@ For each group of listeners write one text, and give it in each language asked f
 Each text: 3 to 6 sentences, at most 110 words. Plain text: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
 Follow the curator's instructions for all images. Facts: the curator's instructions and notes and the texts already written are right; agree with them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.
 Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} with exactly the groups and language codes asked.`;
-    const user = `Curator's instructions for all images: ${general || '(none)'}\nImage name in the museum's list: ${t.name}\nCurator's notes for this image: ${notes.trim() || '(none)'}\n` + (known ? `Texts already written for this image:\n${known}\n` : '') + `Write for these groups:\n${want}`;
+    const user = `Curator's instructions for all images: ${general || '(none)'}\nImage name in the museum's list: ${t.name}\n` + (aboutOf(t) ? `About the work (checked by the curator; add what you know about it): ${aboutOf(t)}\n` : '') + `Curator's notes for this image: ${notes.trim() || '(none)'}\n` + (known ? `Texts already written for this image:\n${known}\n` : '') + `Write for these groups:\n${want}`;
     let out = null, strict = false;
     for (let attempt = 0; attempt < 4 && !out && !fillStop; attempt++) {
       try {

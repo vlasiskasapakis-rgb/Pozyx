@@ -234,6 +234,22 @@ draft before publishing.
 - On the free tier Google may use what is sent to improve its products, and there are limits per minute
   and per day; when they are used up the editor says so.
 
+### About the pictures: title, creator, year, what it shows
+
+In the AR editor, **Tools → About the pictures** opens one table for all images, with four fields per
+picture: title, creator, year and *what it shows* (the details worth looking at). They are entered once
+per picture, in one language, and are not shown to visitors.
+
+**✨ Fill in the empty fields with Gemini** looks at each picture once, searches the web, and fills in
+only the fields that are still empty, so the curator's corrections stay. The ✨ on a row redoes that one
+picture. A name or date that is not known for sure stays empty.
+
+Gemini reads these fields when it writes the texts read aloud and the walks. It knows which work each
+picture is, adds what it knows about the work and its creator, and must not contradict the curator.
+Walks send no pictures for described images (only the text), so they are faster and use fewer tokens.
+Images with neither a title nor a description are still sent as pictures. Needs
+`supabase/artwork.sql` (run by `deploy/update.sh`).
+
 ### Painting sizes and distance (test)
 
 In the AR editor, **Painting sizes** opens a table of all images: type each

@@ -305,6 +305,12 @@ alter table room_model add column if not exists x_axis_heading real;
 alter table ar_targets add column if not exists width_m  real;
 alter table ar_targets add column if not exists height_m real;
 
+-- What each image is (AR editor, About the pictures): for Gemini, not shown to visitors (supabase/artwork.sql)
+alter table ar_targets add column if not exists title   text;
+alter table ar_targets add column if not exists creator text;
+alter table ar_targets add column if not exists year    text;
+alter table ar_targets add column if not exists shows   text;
+
 -- Distance from the phone to the painting during each look (AR viewer, from MindAR and the painting's
 -- width): average, closest and farthest in meters, and the average viewing angle (0 = straight on).
 -- Empty for looks of paintings without a size, and for looks saved before these columns existed.
