@@ -74,23 +74,37 @@ export function hintsFrom(geo) {
     const straight = Math.hypot(to[0], to[1]);
     const around = !leg.direct && leg.len > straight * 1.35 + 0.5;
     const m = leg.len < 1 ? Math.round(leg.len * 10) / 10 : Math.round(leg.len);
-    out.push({ m, side: where, wall, around });
+    // very close pictures (the mapping is off by some tens of cm): say just above / below / next to it,
+    // not "0.8 m on your right" for one hanging right above. Measured between the two pictures, in 3D.
+    let near = '';
+    const A = a.poster, B = b.poster;
+    if (A && B && A.length > 2 && B.length > 2) {
+      const dx = B[0] - A[0], dz = B[2] - A[2], dy = B[1] - A[1];
+      const flat = Math.hypot(dx, dz), d3 = Math.hypot(flat, dy);
+      if (Math.abs(dy) >= 0.25 && (flat < 0.6 || Math.abs(dy) > flat * 1.5) && d3 < 2) near = dy > 0 ? 'above' : 'below';
+      else if (d3 < 1.3) near = (dx * r[0] + dz * r[1]) >= 0 ? 'next-right' : 'next-left';
+    }
+    out.push(near ? { m, side: where, wall, around: false, near } : { m, side: where, wall, around });
   }
   out.push(null);   // the last stop: no next picture
   return out;
 }
 
 // The hint in plain English, for Gemini to put into words in the narration (and as a fallback)
+const NEAR_EN = { above: 'just above this picture', below: 'just below this picture', 'next-right': 'right next to this picture, on its right', 'next-left': 'right next to this picture, on its left' };
 export function hintEnglish(h) {
   if (!h) return '';
+  if (h.near && NEAR_EN[h.near]) return `very close: ${NEAR_EN[h.near]}`;
   const side = { ahead: 'ahead of you', behind: 'behind you', left: 'to your left', right: 'to your right', 'behind-left': 'behind you, on the left', 'behind-right': 'behind you, on the right' }[h.side];
   const wall = h.wall === 'same' ? `on the same wall, ${side}` : h.wall === 'opposite' ? 'on the opposite wall' + (h.side !== 'ahead' && h.side !== 'behind' ? `, ${side}` : '') : side;
   return `about ${h.m} m, ${wall}${h.around ? ' (the way goes round a wall or a case)' : ''}`;
 }
 
 // Short, for the phone and the editor (i18n.js translates it: the patterns are in the dictionary)
+const NEAR_SHORT = { above: 'just above this one', below: 'just below this one', 'next-right': 'right next to it, on the right', 'next-left': 'right next to it, on the left' };
 export function hintShort(h) {
   if (!h) return '';
+  if (h.near && NEAR_SHORT[h.near]) return NEAR_SHORT[h.near];
   const side = { ahead: 'ahead', behind: 'behind you', left: 'on your left', right: 'on your right', 'behind-left': 'behind you, left', 'behind-right': 'behind you, right' }[h.side];
   const wall = h.wall === 'same' ? `same wall, ${side}` : h.wall === 'opposite' ? `opposite wall` : side;
   return `≈ ${h.m} m · ${wall}`;

@@ -1,6 +1,10 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"just above this one":{"el": "ακριβώς από πάνω", "it": "proprio sopra questo", "es": "justo encima de este"},
+"just below this one":{"el": "ακριβώς από κάτω", "it": "proprio sotto questo", "es": "justo debajo de este"},
+"right next to it, on the right":{"el": "αμέσως δίπλα, στα δεξιά", "it": "subito accanto, a destra", "es": "justo al lado, a la derecha"},
+"right next to it, on the left":{"el": "αμέσως δίπλα, στα αριστερά", "it": "subito accanto, a sinistra", "es": "justo al lado, a la izquierda"},
 "Phones download this walk's own recognition file: {} pictures, {} MB.":{"el": "Τα κινητά κατεβάζουν το δικό αρχείο αναγνώρισης του περιπάτου: {1} πίνακες, {2} MB.", "it": "I telefoni scaricano il file di riconoscimento del percorso: {1} quadri, {2} MB.", "es": "Los móviles descargan el archivo de reconocimiento propio del recorrido: {1} cuadros, {2} MB."},
 "Phones download the recognition file with all the pictures of the twin: Save to make the walk's own, much smaller.":{"el": "Τα κινητά κατεβάζουν το αρχείο αναγνώρισης με όλους τους πίνακες του twin: πατήστε Αποθήκευση για να φτιαχτεί το δικό του περιπάτου, πολύ μικρότερο.", "it": "I telefoni scaricano il file di riconoscimento con tutti i quadri del gemello: salva per creare quello del percorso, molto più piccolo.", "es": "Los móviles descargan el archivo de reconocimiento con todos los cuadros del gemelo: guarda para crear el del recorrido, mucho más pequeño."},
 "Making small pictures for the phones…":{"el": "Δημιουργία μικρών εικόνων για τα κινητά…", "it": "Creazione di immagini piccole per i telefoni…", "es": "Creando imágenes pequeñas para los móviles…"},
