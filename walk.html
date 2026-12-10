@@ -57,7 +57,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-10b"></script>
+<script src="i18n_dict.js?v=2026-12-10c"></script>
 <script src="i18n.js?v=2026-12-09a"></script>
 </head>
 <body>
@@ -92,7 +92,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { centreIsOn } from './ar_scene.js?v=2026-12-09a';
+import { centreIsOn, addLights, buildTargetGroup, mixersIn, mediaIn } from './ar_scene.js?v=2026-12-09a';
 import { loadWalks, pick, hintShort, walkMindOk } from './walks.js?v=2026-12-10b';
 
 const $ = (id) => document.getElementById(id);
@@ -108,6 +108,47 @@ const SPEECH = { el: 'el-GR', en: 'en-GB', it: 'it-IT', es: 'es-ES' };
 const ARRIVE_MS = 700;   // the picture must stay in view this long before its stop opens
 
 let published = null, targetById = new Map(), walks = [], walk = null, lang = '';
+const overlaysBy = new Map();   // the content made in the AR editor, per picture
+
+/* ---------- the pictures' own AR content (from the AR editor) ----------
+   Shown on the painting as in the visitor app, unless the curator turned it off for this walk
+   (walk.ar === false). Of a picture's sets of content, the one closest to the walk: the mode the
+   curator chose for the visitor app, the walk's visitor category and language, else the sets for
+   everyone / all languages. */
+function arItems(target) {
+  if (!walk || walk.ar === false) return [];
+  let list = overlaysBy.get(target.id) || [];
+  const narrow = (f) => { const x = list.filter(f); if (x.length) list = x; };
+  const mode = published && published.visitor_mode === 'ai' ? 'ai' : 'generic';
+  narrow(o => (o.mode || 'generic') === mode);
+  if (list.some(o => (o.mode || 'generic') !== mode)) return [];
+  narrow(o => (o.audience || '') === (walk.audience || ''));
+  if (list.some(o => (o.audience || '') !== (walk.audience || ''))) narrow(o => !o.audience);
+  if (list.some(o => (o.audience || '') !== (walk.audience || '') && o.audience)) return [];   // only other categories' content
+  narrow(o => (o.lang || '') === lang);
+  if (list.some(o => (o.lang || '') !== lang)) narrow(o => !o.lang);
+  if (list.some(o => (o.lang || '') !== lang && o.lang)) return [];   // only other languages: nothing
+  return list;
+}
+const media = [];   // {el, ov, hit, object}: audio and video on the paintings, played with a tap
+let arCamera = null;
+const raycaster = new THREE.Raycaster();
+function visibleUp(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+function stopMedia() { for (const m of media) m.el.pause(); }
+function onTap(e) {
+  if (!arCamera || e.target.closest('.card, .top, .zoom')) return;
+  const r = $('ar').getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), arCamera);
+  const items = media.filter(m => visibleUp(m.object));
+  const hits = raycaster.intersectObjects(items.flatMap(m => m.hit), false);
+  if (!hits.length) return;
+  const item = items.find(m => m.hit.includes(hits[0].object));
+  if (item.el.paused) {
+    stopMedia();
+    if (window.speechSynthesis) speechSynthesis.cancel();   // one voice at a time
+    item.el.play().catch(() => {});
+  } else item.el.pause();
+}
 let step = { i: 0, at: false };   // at false: looking for stop i; true: in front of it; i === n: the end
 let voice = (() => { try { return localStorage.getItem('walk.voice') !== '0'; } catch (e) { return true; } })();
 const KEY = () => `walk.progress.${TWIN}.${walk.id}`;
@@ -127,7 +168,9 @@ async function load() {
     $('startTitle').textContent = name || T('Walk');
     if (name) document.title = name;
     published = (await db.request('ar_published?select=*'))[0] || null;
-    const targets = await db.request('ar_targets?select=id,name,image_path');
+    const targets = await db.request('ar_targets?select=*');
+    try { for (const o of await db.request('ar_overlays?select=*')) { if (!overlaysBy.has(o.target_id)) overlaysBy.set(o.target_id, []); overlaysBy.get(o.target_id).push(o); } }
+    catch (e) { console.warn('AR content not loaded:', e); }   // the walk works without it
     targetById = new Map(targets.map(t => [t.id, t]));
     walks = (await loadWalks(db)).walks.filter(w => w.published && w.stops.length);
   } catch (e) { $('startInfo').textContent = `Could not load the walk: ${e.message}`; $('startInfo').className = 'err'; return; }
@@ -168,6 +211,7 @@ function speak(text) {
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel();
   if (!voice || !text) return;
+  stopMedia();   // one voice at a time
   const u = new SpeechSynthesisUtterance(text);
   const code = SPEECH[lang] || SPEECH[I18N ? I18N.lang : 'en'];
   u.lang = code;
@@ -188,6 +232,7 @@ $('btnMin').onclick = () => { const m = $('card').classList.toggle('min'); $('bt
 let spoken = '', note = '';
 function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now() })); } catch (e) {} }
 function go(i, at) {
+  stopMedia();
   step = { i, at };
   note = '';
   save();
@@ -218,7 +263,8 @@ function render(say) {
     const t = stopTarget(i);
     title = t ? t.name : '';
     text = txt(walk.stops[i].here);
-    body = `<p class="txt" data-no-i18n>${esc(text)}</p>` + (note ? `<div class="note">${note}</div>` : '');
+    const more = t && arItems(t).length ? `<div class="note">✨ ${T('The picture has more to see: keep the camera on it.')}${arItems(t).some(o => o.kind === 'audio' || o.kind === 'video') ? ' ' + T('Tap a sound or video on it to play it.') : ''}</div>` : '';
+    body = `<p class="txt" data-no-i18n>${esc(text)}</p>` + more + (note ? `<div class="note">${note}</div>` : '');
     acts = `<button type="button" data-act="back">←</button><span class="spacer"></span><button type="button" data-act="next" class="go">${T(i === n - 1 ? 'Finish the walk' : 'Next picture')} ▶</button>`;
     $('stepNo').textContent = T(`Stop ${i + 1} of ${n}`);
   }
@@ -335,12 +381,24 @@ async function startAR() {
     const mind = new MindARThree({ container: $('ar'), imageTargetSrc: got.url, maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
     const { renderer, scene, camera } = mind;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    addLights(scene);
+    let mixers = [];
     const found = new Set(), anchors = [];
     got.ids.forEach((id, k) => {
       const target = targetById.get(id);
       if (!target) return;
       const anchor = mind.addAnchor(k);
-      anchors[k] = { anchor, target };
+      // the picture's AR content glides after MindAR's anchor, as in the visitor app
+      const follower = new THREE.Group();
+      follower.visible = false;
+      scene.add(follower);
+      anchors[k] = { anchor, target, follower, placed: false };
+      const items = arItems(target);
+      if (items.length) buildTargetGroup(target, items, (p) => db.fileUrl(p)).then(g => {
+        follower.add(g);
+        mixers = mixers.concat(mixersIn(g));
+        media.push(...mediaIn(g));
+      }).catch(e => console.warn('AR content of', target.name, e));
       anchor.onTargetFound = () => found.add(k);
       anchor.onTargetLost = () => found.delete(k);
     });
@@ -355,9 +413,15 @@ async function startAR() {
     if (saved && Date.now() - saved.t < 3 * 3600 * 1000 && saved.i <= walk.stops.length) step = { i: saved.i, at: !!saved.at };
     renderVoice();
     render(true);
+    arCamera = camera;
+    $('ar').addEventListener('click', onTap);
+    const clock = new THREE.Clock();
     renderer.setAnimationLoop(() => {
       if (document.visibilityState === 'hidden') return;
+      const dt = clock.getDelta();
+      for (const m of mixers) m.update(dt);
       scene.updateMatrixWorld();
+      glide(anchors, dt);
       let pointed = null;
       for (const k of found) if (anchors[k] && centreIsOn(anchors[k].target, anchors[k].anchor.group, camera)) { pointed = k; break; }
       if (pointed === null && found.size === 1) pointed = [...found][0];   // one picture in view: that one
@@ -365,12 +429,25 @@ async function startAR() {
       onSeen(pointed !== null ? anchors[pointed].target.id : '');
       renderer.render(scene, camera);
     });
-    window.__walk = { mind, found, go, get step() { return step; }, onSeen, get walk() { return walk; } };   // for testing
+    window.__walk = { mind, found, go, media, anchors, arItems, get step() { return step; }, onSeen, get walk() { return walk; } };   // for testing
   } catch (e) {
     clearTimeout(prep);
     $('startInfo').textContent = `Could not start the camera: ${e.message || e}. Allow camera access for this page and try again.`;
     $('startInfo').className = 'err';
     $('btnStart').disabled = false;
+  }
+}
+// content glides toward each new position instead of jumping (as GLIDE_S in the visitor app)
+const gPos = new THREE.Vector3(), gRot = new THREE.Quaternion(), gScale = new THREE.Vector3();
+function glide(anchors, dt) {
+  const k = 1 - Math.exp(-dt / 0.07);
+  for (const a of anchors) {
+    if (!a) continue;
+    if (!a.anchor.group.visible) { a.follower.visible = false; a.placed = false; continue; }
+    a.anchor.group.matrixWorld.decompose(gPos, gRot, gScale);
+    if (!a.placed) { a.follower.position.copy(gPos); a.follower.quaternion.copy(gRot); a.follower.scale.copy(gScale); a.placed = true; }
+    else { a.follower.position.lerp(gPos, k); a.follower.quaternion.slerp(gRot, k); a.follower.scale.lerp(gScale, k); }
+    a.follower.visible = true;
   }
 }
 let wake = null;

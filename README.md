@@ -544,6 +544,12 @@ users, without Pozyx: positions come only from the AR camera (distance and angle
       picture, or replacing an image in the AR editor, makes it again on the next Save (until then the
       list says "Pictures changed: Save again" and phones use the published file). Pictures outside the
       walk are then not recognised during it. Any AR image can be in a walk, published or not.
+    - **The pictures' AR content** (texts, images, sounds, videos, 3D models placed in the AR editor) appears
+      on each painting during the walk too, as in the visitor app: the set for the mode chosen for the
+      visitor app, the walk's visitor category (else the content for everyone) and language (else the
+      content for all languages). Sounds and videos play with a tap. **Show the pictures' AR content**
+      turns it off for one walk. Very close pictures get "just above / below / right next to it" instead
+      of meters.
     - **Visitors** open the walk's link or QR code (`walk.html?twin=<id>&walk=<id>`), choose a language
       and start the camera. The phone shows which picture to find next (its thumbnail, the bridge text
       and e.g. "≈ 5 m · on your left"); when the camera recognises it (the twin's published file, as in

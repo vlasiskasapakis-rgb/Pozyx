@@ -1,6 +1,10 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Show the pictures' AR content":{"el": "Εμφάνιση του περιεχομένου AR των πινάκων", "it": "Mostra i contenuti AR dei quadri", "es": "Mostrar el contenido AR de los cuadros"},
+"The texts, pictures, sounds, videos and 3D models placed on each picture in the AR editor appear on it during the walk too":{"el": "Τα κείμενα, οι εικόνες, οι ήχοι, τα βίντεο και τα 3D μοντέλα που έχουν μπει σε κάθε πίνακα στον AR editor εμφανίζονται πάνω του και στον περίπατο", "it": "Testi, immagini, suoni, video e modelli 3D posti su ogni quadro nell'editor AR appaiono anche durante la passeggiata", "es": "Los textos, imágenes, sonidos, vídeos y modelos 3D colocados en cada cuadro en el editor AR aparecen también durante el recorrido"},
+"The picture has more to see: keep the camera on it.":{"el": "Ο πίνακας έχει κι άλλα να δεις: κράτα την κάμερα πάνω του.", "it": "Il quadro ha altro da vedere: tieni la fotocamera puntata su di esso.", "es": "El cuadro tiene más que ver: mantén la cámara sobre él."},
+"Tap a sound or video on it to play it.":{"el": "Πάτησε σε έναν ήχο ή βίντεο πάνω του για να παίξει.", "it": "Tocca un suono o un video per riprodurlo.", "es": "Toca un sonido o vídeo para reproducirlo."},
 "just above this one":{"el": "ακριβώς από πάνω", "it": "proprio sopra questo", "es": "justo encima de este"},
 "just below this one":{"el": "ακριβώς από κάτω", "it": "proprio sotto questo", "es": "justo debajo de este"},
 "right next to it, on the right":{"el": "αμέσως δίπλα, στα δεξιά", "it": "subito accanto, a destra", "es": "justo al lado, a la derecha"},
