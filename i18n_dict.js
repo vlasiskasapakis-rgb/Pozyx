@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Looking for the pictures that fit… {}–{} of {}":{"el": "Ψάχνω τους πίνακες που ταιριάζουν… {1}–{2} από {3}", "it": "Cerco i quadri adatti… {1}–{2} di {3}", "es": "Buscando los cuadros adecuados… {1}–{2} de {3}"},
 "Looking for the models…":{"el": "Αναζήτηση μοντέλων…", "it": "Cerco i modelli…", "es": "Buscando los modelos…"},
 "The server has no models yet (Ollama: ollama pull …).":{"el": "Ο server δεν έχει ακόμα μοντέλα (Ollama: ollama pull …).", "it": "Il server non ha ancora modelli (Ollama: ollama pull …).", "es": "El servidor aún no tiene modelos (Ollama: ollama pull …)."},
 "Another name…":{"el": "Άλλο όνομα…", "it": "Un altro nome…", "es": "Otro nombre…"},
