@@ -533,7 +533,7 @@ async function planWalk(prompt, aud, max) {
   let list = targets;   // any AR image: the walk gets its own recognition file when saved
   if (list.length < 2) throw new Error('the twin needs at least 2 AR images');
   if (own() && list.length > 16) {
-    list = (await screenPictures(prompt, aud, list)).slice(0, 24);
+    list = (await screenPictures(prompt, aud, list)).slice(0, 48);
     if (list.length < 2) throw new Error('Gemini found fewer than 2 pictures for this theme; try another wording');
   }
   let where = '';
@@ -551,7 +551,8 @@ async function planWalk(prompt, aud, max) {
     const t = list[i];
     parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
     setBusy(`Showing the pictures to Gemini… ${i + 1} of ${list.length}`);   // small pictures (cheap) so it sees what fits the theme
-    try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
+    // a small context (own model): with many pictures left, their images would not all fit; it plans from what is known about them
+    if (!own() || list.length <= 20) try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
   }
   parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
     + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
