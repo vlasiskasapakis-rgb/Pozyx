@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Getting ready…":{"el": "Προετοιμασία…", "it": "Preparazione…", "es": "Preparando…"},
 "Gemini is busy: trying again in {} s…":{"el": "Το Gemini είναι απασχολημένο: νέα προσπάθεια σε {1} s…", "it": "Gemini è occupato: nuovo tentativo tra {1} s…", "es": "Gemini está ocupado: nuevo intento en {1} s…"},
 "Written by Gemini: {}":{"el": "Γράφτηκε από το Gemini: {1}", "it": "Scritto da Gemini: {1}", "es": "Escrito por Gemini: {1}"},
 "a lighter model: ✨ Write the narration again later may give a better walk":{"el": "ελαφρύτερο μοντέλο: το ✨ Γράψε ξανά την αφήγηση αργότερα μπορεί να δώσει καλύτερο περίπατο", "it": "un modello più leggero: ✨ Riscrivi la narrazione più tardi può dare un percorso migliore", "es": "un modelo más ligero: ✨ Volver a escribir la narración más tarde puede dar un recorrido mejor"},
