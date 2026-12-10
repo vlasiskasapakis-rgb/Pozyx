@@ -47,6 +47,9 @@
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
   .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .say { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .say .sayhd, .say .sayrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .say textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; }
   .hint, .empty { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 
   /* image list */
@@ -238,8 +241,8 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-10d"></script>
-<script src="i18n.js?v=2026-12-10d"></script>
+<script src="i18n_dict.js?v=2026-12-10f"></script>
+<script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
 <header>
@@ -305,6 +308,15 @@
       <button id="btnUndo" title="Undo the last change of an item (Ctrl+Z)" disabled>↶ Undo</button>
     </div>
     <div class="stagewrap"><div id="stage"><img id="stageImg" alt=""><div id="qLayer" hidden></div><div id="ovLayer" data-no-i18n></div></div></div>
+    <div class="say" id="sayBox">
+      <div class="sayhd"><b>🔊 Text read aloud on the phone</b><span class="grow"></span><span id="sayState" class="hint" style="margin:0"></span></div>
+      <textarea id="sayText" rows="4" placeholder="Shown under the picture on the visitor's phone (not over it) and read aloud by the phone when they point the camera at this image, for this category and language."></textarea>
+      <div class="sayrow">
+        <button id="btnSayPlay" title="Hear it as the phone reads it (your browser's voice)">▶ Listen</button>
+        <button id="btnSayAi" class="ai" data-label="✨ Write" title="Gemini writes this text from the picture and your notes, for this category and language. Check it.">✨ Write</button>
+        <button id="btnSayTr" class="ai" data-label="🌐 Translate" title="Gemini translates this text into the other languages of this space, for the same category">🌐 Translate</button>
+      </div>
+    </div>
     <p class="hint">Drag items to move them. The dot marks the point they are placed on (3D models stand on it). Click an item to change it on the right. Drop a picture, 3D model (.glb), sound or video here to add it; drop posters on the image list to add images.</p>
   </section>
 
@@ -397,7 +409,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-10d';
+import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas } from './ar_scene.js?v=2026-12-10f';
+import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -998,7 +1011,98 @@ async function publish() {
 }
 
 /* ---------- items on the image (overlays) ---------- */
+/* ---------- the text read aloud on the phone (narration.js): under the picture, not in AR ---------- */
+let narr = { version: 1, texts: {} }, narrReady = false, narrTimer = null, narrSaving = Promise.resolve();
+loadNarration(db).then(d => { narr = d; narrReady = true; renderSay(); }).catch(e => { console.warn('narration', e); narrReady = true; renderSay(); });
+function renderSay() {
+  const box = $('sayBox'); if (!box) return;
+  box.hidden = !selTarget;
+  if (!selTarget) return;
+  const ta = $('sayText');
+  if (document.activeElement !== ta || ta.dataset.key !== sayKey()) ta.value = narrationText(narr, selTarget.id, aud, clang);
+  ta.dataset.key = sayKey();
+  ta.disabled = !canEdit() || !narrReady;
+  $('btnSayAi').disabled = !canEdit() || aiBusy || !narrReady;
+  $('btnSayTr').disabled = !canEdit() || aiBusy || !narrReady || !ta.value.trim() || !trLangs().length;
+  $('btnSayPlay').disabled = !ta.value.trim();
+  if (!narrTimer) $('sayState').textContent = !aud || !clang ? 'Choose a category and a language above' : `${audName(aud)} · ${LANG_NAMES[clang] || clang}`;
+}
+const sayKey = () => selTarget ? `${selTarget.id}|${aud}|${clang}` : '';
+function saveSay(text, key) {
+  const [tid, a, l] = key.split('|');
+  setNarrationText(narr, tid, a, l, text.trim());
+  clearTimeout(narrTimer);
+  $('sayState').textContent = 'Saving…';
+  narrTimer = setTimeout(() => {
+    narrTimer = null;
+    narrSaving = narrSaving.then(() => saveNarration(db, narr)).then(() => { $('sayState').textContent = 'Saved: phones show it now'; })
+      .catch(e => { $('sayState').textContent = ''; setStatus(`Could not save the text read aloud: ${e.message}`, true); });
+  }, 700);
+}
+$('sayText').addEventListener('input', () => { const ta = $('sayText'); if (canEdit() && ta.dataset.key) saveSay(ta.value, ta.dataset.key); renderSaySoft(); });
+function renderSaySoft() { const v = $('sayText').value.trim(); $('btnSayPlay').disabled = !v; $('btnSayTr').disabled = !canEdit() || aiBusy || !v || !trLangs().length; }
+$('btnSayPlay').onclick = () => { if (window.speechSynthesis && speechSynthesis.speaking) { speechSynthesis.cancel(); return; } speakText($('sayText').value.trim(), clang); };
+async function writeSay() {
+  if (!canEdit() || aiBusy) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  const t = selTarget, key = 'areditor.notes.' + t.id, k = sayKey();
+  const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. Optional: Gemini also tries to recognise the work itself.', { value: lsGet(key), placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
+  if (notes === null) return;
+  lsSet(key, notes);
+  const a = audName(aud), lname = LANG_NAMES[clang] || clang;
+  const others = [];
+  for (const [ak, byLang] of Object.entries((narr.texts || {})[t.id] || {})) for (const [lk, tx] of Object.entries(byLang)) if (tx && !(ak === aud && lk === clang)) others.push(`- [${audName(ak)}, ${LANG_NAMES[lk] || lk}] ${tx}`);
+  for (const o of (overlaysBy.get(t.id) || []).filter(isText).slice(0, 4)) others.push(`- [text on the picture] ${o.text}`);
+  const system = `You write the short audio-guide text a museum's phone app shows under an exhibit and reads aloud, while the visitor looks at it.
+Write in ${lname} only. The listeners: ${a}. Match their age and interest (for children: simple words, short sentences, something to notice or imagine). It is heard, so write for the ear: natural spoken sentences, easy to follow.
+Length: 3 to 6 sentences, at most 110 words. Plain text only: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
+Facts: the curator's notes are right; follow them. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.`;
+  const user = `Curator's notes: ${notes.trim() || '(none)'}
+` + (others.length ? `Texts already written for this image (keep the facts consistent):
+${others.slice(0, 8).join('\n')}
+` : '') + `Write the text for ${a}, in ${lname}.`;
+  aiBusy = true; renderAddButtons(); renderSay();
+  const stop = busyButton($('btnSayAi'), 'Writing…');
+  setStatus('Writing the text read aloud with Gemini…');
+  try {
+    const img = await imageForAi(t.image_path);
+    const text = clean(await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true }));
+    if (!text) throw new Error('empty answer');
+    saveSay(text, k);
+    if (sayKey() === k) $('sayText').value = text;
+    setStatus('Text written. Read it and correct it: AI can be wrong.');
+  } catch (e) { setStatus(`Could not write the text: ${e.message}`, true); }
+  finally { stop(); aiBusy = false; renderAddButtons(); renderSay(); }
+}
+async function translateSay() {
+  const src = $('sayText').value.trim(), langs = trLangs(), t = selTarget, a0 = aud, l0 = clang;
+  if (!canEdit() || aiBusy || !src || !langs.length) return;
+  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  const names = langs.map(l => LANG_NAMES[l] || l).join(', ');
+  if (!(await pozyxUi.ask(`Translate the text read aloud from ${LANG_NAMES[l0]} into ${names}, for ${audName(a0)}? Texts already there are replaced.`, { ok: 'Translate' }))) return;
+  aiBusy = true; renderAddButtons(); renderSay();
+  const stop = busyButton($('btnSayTr'), 'Translating…');
+  try {
+    const system = `You translate the short audio-guide text a museum's phone app reads aloud about an exhibit. The listeners: ${audName(a0)}. Keep the meaning, the facts, the tone and the length; write natural spoken text as a native speaker would. Keep names of people and works in their usual form in each language. Plain text, no markdown.
+Answer with JSON only: an object whose keys are the language codes ${langs.map(l => `"${l}"`).join(', ')}, each the translation as a string.`;
+    const raw = await geminiAsk(system, [{ text: `Language of the input: ${LANG_NAMES[l0]} (${l0}).
+Input:
+${src}` }], { json: true });
+    let out; try { out = parseJsonLoose(raw); } catch (e) { throw new Error('the answer was not readable; try again'); }
+    let n = 0;
+    for (const l of langs) { const tx = clean(Array.isArray(out[l]) ? out[l][0] : out[l]); if (tx) { setNarrationText(narr, t.id, a0, l, tx); n++; } }
+    if (!n) throw new Error('empty answer');
+    await (narrSaving = narrSaving.then(() => saveNarration(db, narr)));
+    const msg = `Translated into ${names}. Choose the language above to see and correct it.`;
+    setStatus(msg); pozyxUi.toast(msg);
+  } catch (e) { setStatus(`Could not translate: ${e.message}`, true); }
+  finally { stop(); aiBusy = false; renderAddButtons(); renderSay(); }
+}
+$('btnSayAi').onclick = writeSay;
+$('btnSayTr').onclick = translateSay;
+
 function renderStage() {
+  renderSay();
   const layer = $('ovLayer');
   if (!selTarget) { layer.innerHTML = '<div class="empty" style="position:static;padding:40px">Upload an image to start.</div>'; return; }
   layer.innerHTML = '';

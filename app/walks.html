@@ -54,7 +54,7 @@
   .busy { font-size: 14px; color: var(--muted); }
   .unsaved { color: var(--danger); font-size: 13px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-10e"></script>
+<script src="../i18n_dict.js?v=2026-12-10f"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -145,7 +145,7 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { loadWalks, saveWalks, newId, pick, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10b';
-const V = '2026-12-10d';
+const V = '2026-12-10f';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

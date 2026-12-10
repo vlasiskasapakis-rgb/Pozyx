@@ -52,6 +52,12 @@
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   ol li { background: var(--glass); border-radius: 8px; padding: 5px 10px; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
   ol li .d { color: var(--muted); }
+  .say { background: var(--glass); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; backdrop-filter: blur(6px); }
+  .say .shd { display: flex; align-items: center; gap: 8px; }
+  .say .shd b { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .say .shd button { padding: 4px 10px; min-width: 0; }
+  .say p { margin: 0; font-size: 16px; line-height: 1.5; white-space: pre-line; max-height: 32vh; overflow-y: auto; }
+  .say.min p { display: none; }
   .player { background: var(--glass); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; backdrop-filter: blur(6px); }
   .player .ptitle { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .player .prow { display: flex; align-items: center; gap: 8px; }
@@ -71,8 +77,8 @@
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
-<script src="i18n_dict.js?v=2026-12-10d"></script>
-<script src="i18n.js?v=2026-12-10d"></script>
+<script src="i18n_dict.js?v=2026-12-10f"></script>
+<script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
 <div id="ar"></div>
@@ -86,6 +92,10 @@
     <div id="status" class="status">Starting…</div>
   </div>
   <div class="bottom" id="bottom" hidden>
+    <div id="say" class="say" hidden>
+      <div class="shd"><b id="sayTitle" data-no-i18n></b><button id="sayVoice" title="Read the text aloud">🔊</button><button id="sayMin" title="Smaller">▾</button><button id="sayClose" title="Close">✕</button></div>
+      <p id="sayText" data-no-i18n></p>
+    </div>
     <div id="player" class="player" hidden>
       <div id="pTitle" class="ptitle"></div>
       <div class="prow">
@@ -119,7 +129,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10d';
+import { addLights, buildTargetGroup, mixersIn, centreIsOn, mediaIn } from './ar_scene.js?v=2026-12-10f';
+import { loadNarration, narrationText, speakText } from './narration.js?v=2026-12-10f';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -504,6 +515,7 @@ function onTap(e) {
   const item = items.find(m => m.hit.includes(hits[0].object));
   if (item.el.paused) {
     for (const m of media) if (m !== item) m.el.pause();   // one at a time
+    if (window.speechSynthesis) speechSynthesis.cancel();   // and not over the text read aloud
     item.el.play().catch(err => flashStatus(`Could not play: ${err.message}`));
   } else {
     item.el.pause();
@@ -696,6 +708,7 @@ async function loadContent() {
     } catch (e) { audiences = []; }   // a database without visitor categories
     try { languages = (await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc')).filter(l => l.enabled !== false).map(l => l.code); }
     catch (e) { languages = []; }      // a database without languages
+    loadNarration(db).then(d => { narr = d; }).catch(e => console.warn('narration', e));   // the text read aloud (optional)
     for (const o of await db.request('ar_overlays?select=*')) {
       if (!overlaysBy.has(o.target_id)) overlaysBy.set(o.target_id, []);
       overlaysBy.get(o.target_id).push(o);
@@ -717,6 +730,7 @@ async function loadContent() {
 async function startAR() {
   idleSince = performance.now();
   startOrientation();   // first, while this still counts as the tap
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap
   touchVisit();   // the chosen language and category: a new visit when they changed
   $('btnStart').disabled = true;
   $('startInfo').textContent = 'Starting the camera…';
@@ -788,7 +802,7 @@ async function startAR() {
       const t = performance.now();
       if (t - uiAt > 100) { uiAt = t; renderLookNow(); renderPlayer(); renderDistance(); }
     });
-    window.__ar = { mind, found, anchors, media, get dist() { return dist; }, get look() { return look; }, get pose() { return pose; }, poseQueue, cameraPose };   // for testing
+    window.__ar = { mind, found, anchors, media, showSay: (id) => showSay(targetsById.get(id)), get dist() { return dist; }, get look() { return look; }, get pose() { return pose; }, poseQueue, cameraPose };   // for testing
   } catch (e) {
     $('startInfo').textContent = `Could not start the camera: ${e.message || e}. Allow camera access for this page and try again.`;
     $('startInfo').className = 'err';
@@ -796,8 +810,44 @@ async function startAR() {
   }
 }
 // no image found for a while: a hint how to find one
+/* ---------- the text read aloud (written in the AR editor, narration.js) ----------
+   When the circle has been on a picture for a moment, its text for the chosen category and language
+   shows in a card under it and the phone reads it aloud (🔊 turns the voice off). It is not read again
+   while the same picture stays in view or comes back within a minute. */
+let narr = null, sayFor = '', sayAt = 0, sayClosed = '';
+let sayVoice = (() => { try { return localStorage.getItem('arviewer.voice') !== '0'; } catch (e) { return true; } })();
+const SAY_AFTER_MS = 700;
+function renderVoice() { $('sayVoice').textContent = sayVoice ? '🔊' : '🔇'; }
+function checkSay() {
+  if (!narr || !look) return;
+  const t = targetsById.get(published.target_ids[look.idx]);
+  if (!t || now() - look.start < SAY_AFTER_MS) return;
+  showSay(t);
+}
+function showSay(t) {
+  const recent = Date.now() - sayAt < 60000;
+  if ((t.id === sayFor || t.id === sayClosed) && recent) { sayAt = Date.now(); return; }
+  const text = narrationText(narr, t.id, curAud(), curLang() || uiLang());
+  if (!text) return;
+  sayFor = t.id; sayAt = Date.now(); sayClosed = '';
+  $('sayTitle').textContent = t.name;
+  $('sayText').textContent = text;
+  $('say').hidden = false; $('say').classList.remove('min'); $('sayMin').textContent = '▾';
+  if (sayVoice) { stopAll(); speakText(text, curLang() || uiLang()); }
+}
+$('sayVoice').onclick = () => {
+  sayVoice = !sayVoice;
+  try { localStorage.setItem('arviewer.voice', sayVoice ? '1' : '0'); } catch (e) {}
+  renderVoice();
+  if (sayVoice && !$('say').hidden) { stopAll(); speakText($('sayText').textContent, curLang() || uiLang()); } else if (window.speechSynthesis) speechSynthesis.cancel();
+};
+$('sayMin').onclick = () => { const m = $('say').classList.toggle('min'); $('sayMin').textContent = m ? '▴' : '▾'; };
+$('sayClose').onclick = () => { $('say').hidden = true; sayClosed = sayFor; sayFor = ''; if (window.speechSynthesis) speechSynthesis.cancel(); };
+renderVoice();
+
 let idleSince = performance.now();
 function renderLookNow() {
+  checkSay();
   const el = $('lookNow');
   const on = !!look;
   if (on) idleSince = performance.now();
@@ -846,6 +896,7 @@ $('pSeek').addEventListener('input', () => {
 $('pSeek').addEventListener('change', () => { seeking = false; });
 $('btnRefresh').onclick = () => loadSessions(true);
 $('session').onchange = () => { current = $('session').value; saveLocal(); renderStatus(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && window.speechSynthesis) speechSynthesis.cancel(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { stopAll(); if (look) { finishLook(look, look.last); look = null; } reportLive(true); send(); }
   else { keepAwake(); touchVisit(); send(); loadSessions(); syncClock(); }

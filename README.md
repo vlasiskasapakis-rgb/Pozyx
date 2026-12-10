@@ -129,6 +129,11 @@ Needs the updated `supabase/schema.sql` (tables `ar_targets`, `ar_overlays`,
    to Unusable) from its feature points (detail, tracking, spread over the
    image, and what is left from far away), with tips to improve it.
    **Show feature points** draws the points and tints areas without detail.
+   **🔊 Text read aloud on the phone** (under the image): a text for each image, category and
+   language that the phone shows in a card under the picture (not over it in AR) and reads aloud
+   with the phone's voice when the visitor points the camera at it. **✨ Write** (Gemini, from the
+   picture and your notes), **🌐 Translate** into the other languages, **▶ Listen**. Saved as you
+   type in `twins/<twin>/narration/narration.json` (no new table, no Publish needed; `narration.js`).
 2. Pick an image. There is one set of content per visitor category and language (the earlier
    **AI assisted** mode was taken out: its items stay in the database, hidden, and **Copy items
    from … AI assisted (earlier)** brings them into the content visitors see).
