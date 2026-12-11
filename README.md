@@ -261,6 +261,20 @@ curator"**. Gemini's ✨ fills a draft (never ticked). Once ticked, the read-alo
 walks are written only from these fields, with no facts of the AI's own; the walk dialog shows how many
 pictures are checked. Database: `supabase/description.sql` (run by `deploy/update.sh`).
 
+### Everything starts from the museum's facts
+1. The curator fills **About the pictures** (title, creator, year, what it shows, the curator's description)
+   and ticks "checked". The button "✨ Fill in the empty fields with AI (for testing)" writes drafts; it is
+   meant only for tests and will be removed.
+2. **📖 Texts read aloud from About the pictures…** (AR editor, under the images) writes and translates the
+   text read aloud for every chosen category and language, **only** from About the pictures and the
+   curator's notes: no image is sent, nothing is searched, nothing is added from the model's knowledge.
+   Pictures with nothing in About are left out; "Write again" replaces texts already written.
+3. The walks are planned and written **without images**, from About the pictures and the texts read aloud
+   (far fewer tokens).
+
+The AR editor's **Tools → AI model…** chooses the same AI as the walks page (Gemini or a model of your own,
+kept in the browser); every ✨ button of the editor uses it. A model of your own gets no Google Search.
+
 ### Walks with a model of your own (Ollama, e.g. Krikri)
 On the walks page, **AI model…** chooses who writes the walks: Google Gemini (default) or a model of your own
 with an API like OpenAI's: Ollama on the curator's computer (e.g. `ilsp/llama-krikri-8b-instruct:q8_0`) or a

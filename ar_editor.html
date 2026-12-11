@@ -266,7 +266,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-14b"></script>
+<script src="i18n_dict.js?v=2026-12-15a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -283,7 +283,7 @@
         <button id="btnAbout" title="Title, creator, year and what each picture shows: Gemini fills them in once, you check. Gemini uses them for texts and walks">About the pictures…</button>
         <button id="btnSizes" title="The real size of each painting as it hangs, so the phone can tell how far away it is">Painting sizes…</button>
         <button id="btnClearAll" class="danger" title="Delete every item placed on the images (texts, pictures, 3D models, sounds, videos), for every category and language. The images and the texts read aloud stay.">Delete all items on the images…</button>
-        <button id="btnAiKey" title="The Google Gemini key that ✨ Suggest text uses, kept only in this browser">Gemini key…</button>
+        <button id="btnAiKey" title="Which AI writes: Google Gemini (your key) or a model of your own (Ollama, e.g. Gemma or Krikri). Kept only in this browser">AI model…</button>
         <a class="btn" id="viewerLink" href="ar_viewer.html" target="_blank">Open AR viewer ↗</a>
       </div>
     </details>
@@ -307,6 +307,7 @@
     <div id="targetList" class="tlist"></div>
     <p class="hint">Or drop posters here.</p>
     <button id="btnFillAll" class="ai fillall" title="Gemini writes the missing texts read aloud of every image, for the visitor categories and languages you choose">✨ Texts read aloud for all images…</button>
+    <button id="btnFillAbout" class="ai fillall" title="The AI writes and translates the texts read aloud of every image only from About the pictures (no image is sent), for the categories and languages you choose">📖 Texts read aloud from About the pictures…</button>
   </aside>
 
   <section class="card">
@@ -398,7 +399,7 @@
   <div class="head">
     <h2>About the pictures</h2>
     <span id="aboutState" class="hint"></span>
-    <button id="aboutFill" class="primary">✨ Fill in the empty fields with Gemini</button>
+    <button id="aboutFill" class="primary">✨ Fill in the empty fields with AI (for testing)</button>
     <button id="aboutStop" hidden>Stop</button>
     <button id="aboutClose">Close</button>
   </div>
@@ -434,9 +435,11 @@
   </div>
 </dialog>
 <dialog id="fillDialog">
-  <div class="head"><h2>✨ Texts read aloud for all images</h2><button id="fillClose">Close</button></div>
+  <div class="head"><h2 id="fillTitle">✨ Texts read aloud for all images</h2><button id="fillClose">Close</button></div>
   <div class="body">
-    <p class="hint">Gemini looks at each image and writes its text read aloud on the phone (🔊, under the image) for every visitor category and language ticked below, only where it is still empty. Texts you have written are not touched; they are given to Gemini so the new ones agree with them. Notes you wrote for an image with ✨ Write are used too. Phones show the texts as soon as they are written.</p>
+    <p class="hint" id="fillHintPic">Gemini looks at each image and writes its text read aloud on the phone (🔊, under the image) for every visitor category and language ticked below, only where it is still empty. Texts you have written are not touched; they are given to Gemini so the new ones agree with them. Notes you wrote for an image with ✨ Write are used too. Phones show the texts as soon as they are written.</p>
+    <p class="hint" id="fillHintAbout" hidden>The AI writes the text read aloud on the phone (🔊, under the image) for every visitor category and language ticked below, only from what is in About the pictures (title, creator, year, what it shows, the curator's description) and your notes. No image is sent and nothing is searched: it adds nothing from its own knowledge. Pictures with nothing in About the pictures are left out.</p>
+    <label id="fillReplaceRow" hidden><input type="checkbox" id="fillReplace"> Write again the texts already written (otherwise only the empty ones)</label>
     <label class="fillnotes">What should visitors learn? (for every image)
       <textarea id="fillNotes" rows="4" placeholder="e.g. All are lithographs by Joan Miró from the museum's collection, 1960–1975. Talk about the shapes and colours, what they may stand for, and the technique. For children, ask them to find something in the picture."></textarea></label>
     <div class="fillopts">
@@ -473,6 +476,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas, markElement, spotElement, markSpec } from './ar_scene.js?v=2026-12-11a';
 import { loadWalks, pick as pickText } from './walks.js?v=2026-12-10m';
+import { own, ownCfg, ownChat, chooseModel } from './ai_model.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
 
 const $ = (id) => document.getElementById(id);
@@ -686,7 +690,7 @@ Never guess a name or a date: leave it empty instead.`;
 }
 async function aboutFill(list, replace) {
   if (aboutRunning || aiBusy || !canEdit()) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   aboutRunning = true; aboutStop = false; aiBusy = true; aboutButtons(); renderAddButtons();
   let done = 0, failed = 0;
   try {
@@ -833,6 +837,7 @@ function renderAddButtons() {
   for (const b of ['btnAddText', 'btnAddImage', 'btnAddModel', 'btnAddAudio', 'btnAddVideo', 'btnAddMark']) $(b).disabled = !canEdit();
   $('btnAiText').disabled = !canEdit() || aiBusy;
   $('btnFillAll').disabled = !targets.length || !audiences.length || !languages.length;
+  $('btnFillAbout').disabled = $('btnFillAll').disabled;
   $('btnAiTr').disabled = !canEdit() || aiBusy || !trSources().length || !trLangs().length;
 }
 function selectTarget(id) {
@@ -1274,7 +1279,7 @@ function renderSaySoft() { const v = $('sayText').value.trim(); $('btnSayPlay').
 $('btnSayPlay').onclick = () => { if (window.speechSynthesis && speechSynthesis.speaking) { speechSynthesis.cancel(); return; } speakText($('sayText').value.trim(), clang); };
 async function writeSay() {
   if (!canEdit() || aiBusy) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   const t = selTarget, key = 'areditor.notes.' + t.id, k = sayKey();
   const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. Optional: Gemini also tries to recognise the work itself.', { value: lsGet(key), placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
   if (notes === null) return;
@@ -1308,7 +1313,7 @@ ${others.slice(0, 8).join('\n')}
 async function translateSay() {
   const src = $('sayText').value.trim(), langs = trLangs(), t = selTarget, a0 = aud, l0 = clang;
   if (!canEdit() || aiBusy || !src || !langs.length) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   const names = langs.map(l => LANG_NAMES[l] || l).join(', ');
   if (!(await pozyxUi.ask(`Translate the text read aloud from ${LANG_NAMES[l0]} into ${names}, for ${audName(a0)}? Texts already there are replaced.`, { ok: 'Translate' }))) return;
   aiBusy = true; renderAddButtons(); renderSay();
@@ -1526,7 +1531,7 @@ async function setupWalk() {
   $('walkBar').hidden = false;
   $('walkTitle').textContent = walkInfo.title;
   $('walkBack').href = `app/walks.html?id=${encodeURIComponent(TWIN)}`;
-  for (const id of ['btnPublish', 'pubState', 'btnUpload', 'btnPhoto', 'btnDelTarget', 'btnFillAll', 'btnClearAll', 'btnAudiences', 'btnLanguages', 'sayBox', 'btnCoverage', 'btnSizes', 'btnAbout', 'viewerLink']) { const el = $(id); if (el) { el.hidden = true; el.style.display = 'none'; } }
+  for (const id of ['btnPublish', 'pubState', 'btnUpload', 'btnPhoto', 'btnDelTarget', 'btnFillAll', 'btnFillAbout', 'btnClearAll', 'btnAudiences', 'btnLanguages', 'sayBox', 'btnCoverage', 'btnSizes', 'btnAbout', 'viewerLink']) { const el = $(id); if (el) { el.hidden = true; el.style.display = 'none'; } }
   $('targetName').readOnly = true;
   document.title = `${walkInfo.title} · AR`;
 }
@@ -1634,14 +1639,8 @@ const GEM = 'https://generativelanguage.googleapis.com/v1beta';
 const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
 let aiBusy = false, gemModel = null, gemList = null, gemNoSearch = new Set();   // gemModel: the model that last answered
-async function askGeminiKey() {
-  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer. Leave empty to remove it.',
-    { value: lsGet('pozyx.gemini.key'), placeholder: 'AIza…', ok: 'Save' });
-  if (k === null) return false;
-  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
-  setStatus(k.trim() ? 'Gemini key saved in this browser.' : 'Gemini key removed from this browser.');
-  return !!k.trim();
-}
+// Is an AI chosen? Else the curator chooses one (Gemini with a key, or a model of their own)
+async function needAi() { return own() || !!lsGet('pozyx.gemini.key') || (await chooseModel() && (own() || !!lsGet('pozyx.gemini.key'))); }
 // The models to try, best first: the chosen one, then the flash models the key can use (newest first,
 // "lite" last), then known names. Some (the newest ones, or with Google Search) have no free quota: the
 // editor moves on to the next and remembers the first that answers.
@@ -1677,6 +1676,7 @@ function showNewText() {
 // One request to Gemini: tries the models in turn (and without Google Search when it is not offered or
 // not free for a model) until one answers; each try has a time limit. Returns the answer's text.
 async function geminiAsk(system, parts, { search = false, json = false } = {}) {
+  if (own()) return ownChat(system, parts, { json });   // a model of the curator's own: no Google Search
   const apiKey = lsGet('pozyx.gemini.key');
   const call = (model, srch) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(srch ? 35000 : 30000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: json ? 0.2 : 0.5, ...(json ? { responseMimeType: 'application/json' } : {}) },
@@ -1734,7 +1734,7 @@ async function imageForAi(path) {
 }
 async function suggestText() {
   if (!canEdit() || aiBusy) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   const t = selTarget, key = 'areditor.notes.' + t.id;
   const notes = await pozyxUi.askText('What should visitors learn about this image? Title, artist, year, a few facts. Optional: Gemini also tries to recognise the work itself.', { value: lsGet(key), placeholder: 'e.g. The Spring, Nikolaos Gyzis, 1886, oil on canvas…', ok: 'Write' });
   if (notes === null) return;
@@ -1776,7 +1776,7 @@ const samePlace = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 
 async function translateTexts() {
   const src = trSources(), langs = trLangs(), t = selTarget;
   if (!canEdit() || aiBusy || !src.length || !langs.length) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   const names = langs.map(l => LANG_NAMES[l] || l).join(', ');
   if (!(await pozyxUi.ask(`Translate ${src.length === 1 ? 'this text' : `the ${src.length} texts of this image`} from ${LANG_NAMES[clang]} into ${names}, for ${audName(aud)}? Earlier translations at the same place are replaced.`, { ok: 'Translate' }))) return;
   aiBusy = true; renderAddButtons();
@@ -1821,21 +1821,30 @@ Answer with JSON only: an object whose keys are the language codes ${langs.map(l
 // together (so the languages agree with each other). Only empty places are filled, for the chosen
 // content mode. Requests are spaced out for the free limits; when a limit is hit it waits and tries
 // again, and when the day's limit is used up it stops: starting again goes on where it stopped.
-let fillStop = false;
+let fillStop = false, fillFromAbout = false;   // fillFromAbout: write only from About the pictures, no image, no search
 function fillChoice() {
   const auds = [...document.querySelectorAll('#fillAuds input:checked')].map(i => i.value);
   const langs = [...document.querySelectorAll('#fillLangs input:checked')].map(i => i.value);
   return { auds, langs };
 }
+const fillReplace = () => fillFromAbout && $('fillReplace').checked;
 function fillTodo({ auds, langs }) {
-  return targets.map(t => ({ t, cells: auds.flatMap(a => langs.map(l => ({ a, l }))).filter(c => !narrationText(narr, t.id, c.a, c.l)) })).filter(x => x.cells.length);
+  return targets.filter(t => !fillFromAbout || aboutOf(t))
+    .map(t => ({ t, cells: auds.flatMap(a => langs.map(l => ({ a, l }))).filter(c => fillReplace() || !narrationText(narr, t.id, c.a, c.l)) })).filter(x => x.cells.length);
 }
 function renderFillPlan() {
   const todo = fillTodo(fillChoice()), n = todo.reduce((s, x) => s + x.cells.length, 0);
-  $('fillPlan').textContent = n ? `${n} texts to write on ${todo.length} of ${targets.length} images.` : 'Nothing to write: every image already has a text for these categories and languages.';
+  const none = fillFromAbout ? targets.filter(t => !aboutOf(t)).length : 0;
+  const T = (x) => window.pozyxI18n ? window.pozyxI18n.t(x) : x;
+  $('fillPlan').setAttribute('data-no-i18n', '');
+  $('fillPlan').textContent = T(n ? `${n} texts to write on ${todo.length} of ${targets.length} images.` : 'Nothing to write: every image already has a text for these categories and languages.')
+    + (none ? ' ' + T(`${none} images have nothing in About the pictures: left out.`) : '');
   $('fillStart').disabled = !n || aiBusy;
 }
-function openFill() {
+function openFill(fromAbout) {
+  if (!aiBusy) fillFromAbout = fromAbout === true;
+  $('fillTitle').textContent = fillFromAbout ? '📖 Texts read aloud from About the pictures' : '✨ Texts read aloud for all images';
+  $('fillHintPic').hidden = fillFromAbout; $('fillHintAbout').hidden = !fillFromAbout; $('fillReplaceRow').hidden = !fillFromAbout;
   $('fillAuds').innerHTML = audiences.filter(a => a.enabled).map(a => `<label><input type="checkbox" value="${esc(a.id)}" checked><span data-no-i18n>${esc(a.name)}</span></label>`).join('') || '<p class="hint">No categories yet</p>';
   $('fillLangs').innerHTML = languages.filter(l => l.enabled !== false).map(l => `<label><input type="checkbox" value="${l.code}" checked><span data-no-i18n>${esc(LANG_NAMES[l.code] || l.code)}</span></label>`).join('') || '<p class="hint">No languages yet</p>';
   $('fillNotes').value = lsGet('areditor.fillnotes.' + TWIN);
@@ -1848,7 +1857,7 @@ function fillLog(msg, err) { const li = document.createElement('li'); li.textCon
 async function fillAll() {
   const choice = fillChoice(), todo = fillTodo(choice);
   if (!todo.length || aiBusy) return;
-  if (!lsGet('pozyx.gemini.key') && !(await askGeminiKey())) return;
+  if (!(await needAi())) return;
   const general = $('fillNotes').value.trim();
   lsSet('areditor.fillnotes.' + TWIN, general);
   aiBusy = true; fillStop = false; renderAddButtons();
@@ -1863,7 +1872,7 @@ async function fillAll() {
     const knownList = [];
     for (const [ak, byLang] of Object.entries((narr.texts || {})[t.id] || {})) for (const [lk, tx] of Object.entries(byLang)) if (tx) knownList.push(`- [${audN(ak)}, ${LANG_NAMES[lk] || lk}] ${tx}`);
     for (const o of (overlaysBy.get(t.id) || []).filter(isText)) knownList.push(`- [text on the picture, ${audN(audOf(o))}, ${LANG_NAMES[langOf(o)] || langOf(o) || '?'}] ${o.text}`);
-    const known = knownList.slice(0, 8).join('\n');
+    const known = fillFromAbout ? '' : knownList.slice(0, 8).join('\n');
     const notes = lsGet('areditor.notes.' + t.id);
     const want = auds.map(a => `"${keyOf(a)}": readers "${audN(a)}", languages ${cells.filter(c => c.a === a).map(c => `"${c.l}" (${LANG_NAMES[c.l] || c.l})`).join(', ')}`).join('\n');
     const system = `You write the short audio-guide text a museum's phone app shows under an exhibit and reads aloud, while the visitor looks at it.
@@ -1871,12 +1880,18 @@ For each group of listeners write one text, and give it in each language asked f
 Each text: 3 to 6 sentences, at most 110 words. Plain text: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
 Follow the curator's instructions for all images. Facts: the curator's instructions and notes and the texts already written are right; agree with them. When "About the work" is checked by the curator, its facts are the only ones you may use about the work: nothing from your own knowledge or from searching. You may recognise the work from the picture and search Google to confirm facts, but include a name, date, place or number only if you are sure of it. Otherwise describe what can be seen.
 Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} with exactly the groups and language codes asked.`;
+    const systemAbout = `You write the short audio-guide text a museum's phone app shows under an exhibit and reads aloud, while the visitor looks at it.
+For each group of listeners write one text, and give it in each language asked for that group: the same content in every language, natural spoken language as a native speaker would say it. It is heard, so write for the ear: easy to follow sentences. Match the listeners' age and interest (for children: simple words, short sentences, something to notice or imagine).
+Each text: 3 to 6 sentences, at most 110 words. Plain text: no title, no quotes, no lists, no markdown, no emoji, no sources or links.
+Use ONLY the facts in "About the work" and in the curator's instructions and notes: they are the museum's own. Add no names, dates, places, events, meanings or details from your own knowledge. Translate names and titles naturally into each language. If the facts are few, write a shorter text: invite the visitor to look and notice, without inventing.
+Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} with exactly the groups and language codes asked.`;
     const user = `Curator's instructions for all images: ${general || '(none)'}\nImage name in the museum's list: ${t.name}\n` + (aboutOf(t) ? `About the work (${aboutNote(t)}): ${aboutOf(t)}\n` : '') + `Curator's notes for this image: ${notes.trim() || '(none)'}\n` + (known ? `Texts already written for this image:\n${known}\n` : '') + `Write for these groups:\n${want}`;
     let out = null, strict = false;
     for (let attempt = 0; attempt < 4 && !out && !fillStop; attempt++) {
       try {
         // first with Google Search (its answer is plain text holding JSON); again in strict JSON mode when unreadable
-        const raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t.image_path) } }, { text: user }], strict ? { json: true } : { search: true });
+        const raw = fillFromAbout ? await geminiAsk(systemAbout, [{ text: user }], { json: true })
+          : await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t.image_path) } }, { text: user }], strict || own() ? { json: true } : { search: true });
         try { out = parseJsonLoose(raw); } catch (e) { if (strict) throw new Error('the answer was not readable'); strict = true; attempt--; continue; }
       } catch (e) {
         if (/free limit/.test(e.message) && attempt < 3) {
@@ -1892,7 +1907,7 @@ Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} w
       let n = 0;
       for (const c of cells) {
         const text = clean(((out[keyOf(c.a)] || {})[c.l]) || '');
-        if (!text || narrationText(narr, t.id, c.a, c.l)) continue;   // written by hand meanwhile: kept
+        if (!text || (!fillReplace() && narrationText(narr, t.id, c.a, c.l))) continue;   // written by hand meanwhile: kept
         setNarrationText(narr, t.id, c.a, c.l, text); n++;
       }
       try {
@@ -1904,10 +1919,10 @@ Answer with JSON only, no other words: {"c1": {"el": "...", "en": "..."}, ...} w
     } else if (!fillStop) failed++;
     done++;
     $('fillBar').style.width = `${Math.round(done / todo.length * 100)}%`;
-    if (!fillStop && done < todo.length) await sleep(4000);    // about 15 a minute at most, within the free limits
+    if (!fillStop && done < todo.length && !own()) await sleep(4000);    // about 15 a minute at most, within the free limits
   }
   $('fillNow').textContent = `Done: ${written} texts written on ${done} images${failed ? `, ${failed} images failed` : ''}. Read them: AI can be wrong.`;
-  setStatus(`${written} texts read aloud written by Gemini. Read them: AI can be wrong.`);
+  setStatus(`${written} texts read aloud written by ${own() ? ownCfg().model : 'Gemini'}. Read them: AI can be wrong.`);
   aiBusy = false; $('fillStop').hidden = true; renderAddButtons(); renderFillPlan(); schedulePreview();
 }
 
@@ -2489,12 +2504,13 @@ $('drawLayer').addEventListener('pointerup', async (e) => {
 });
 $('btnAiText').onclick = suggestText;
 $('btnAiTr').onclick = translateTexts;
-$('btnFillAll').onclick = openFill;
+$('btnFillAll').onclick = () => openFill(false);
+$('btnFillAbout').onclick = () => openFill(true);
 $('fillClose').onclick = () => $('fillDialog').close();
 $('fillStart').onclick = fillAll;
 $('fillStop').onclick = () => { fillStop = true; $('fillStop').hidden = true; };
 $('fillDialog').addEventListener('change', renderFillPlan);
-$('btnAiKey').onclick = askGeminiKey;
+$('btnAiKey').onclick = async () => { if (await chooseModel()) { gemModel = null; gemList = null; setStatus(own() ? `The AI is now ${ownCfg().model}.` : 'The AI is now Gemini.'); } };
 $('modeSel').onchange = (e) => setMode(e.target.value);
 $('btnCopy').onclick = copyItems;
 $('visMode').onchange = () => setVisMode($('visMode').value);
