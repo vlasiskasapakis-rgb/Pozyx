@@ -49,8 +49,11 @@
     style();
     if (!box) { box = document.createElement('div'); box.className = 'pz-toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
     const t = document.createElement('div');
+    // kind 'raw': the text is already translated (e.g. holds a server's own words) and is shown as it is
+    const raw = / raw\b|^raw\b/.test(kind);
     t.className = 'pz-toast ' + kind;
-    t.textContent = tr(msg);
+    t.textContent = raw ? msg : tr(msg);
+    if (raw) t.setAttribute('data-no-i18n', '');
     box.appendChild(t);
     requestAnimationFrame(() => t.classList.add('show'));
     setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, ms);

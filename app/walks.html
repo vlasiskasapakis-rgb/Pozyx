@@ -199,7 +199,7 @@
   </form>
 </dialog>
 
-<script src="../ui.js?v=2026-12-04a"></script>
+<script src="../ui.js?v=2026-12-13a"></script>
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
@@ -311,6 +311,8 @@ let gemModel = null, gemList = null;
 const own = () => lsGet('pozyx.ai.provider') === 'openai';
 const ownCfg = () => ({ url: (lsGet('pozyx.ai.url') || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: lsGet('pozyx.ai.model') || 'ilsp/llama-krikri-8b-instruct:q8_0',
   key: lsGet('pozyx.ai.key'), vision: lsGet('pozyx.ai.vision') === '1' });
+// How many pictures one request may carry (Mistral's API takes only a few)
+const ownMaxImgs = () => /mistral\.ai/i.test(ownCfg().url) ? 8 : 16;
 const ownShort = () => ownCfg().model.replace(/^.*\//, '').replace(/:.*$/, '');
 const aiName = (text) => own() ? String(text).replace(/Gemini/g, ownShort()) : text;
 function renderWho() {
@@ -392,6 +394,8 @@ async function ownJsonOnce(system, parts) {
   // each picture right after its number and what is known about it, so the model knows which image is which
   const seq = parts.map(p => p.text != null ? { type: 'text', text: p.text }
     : (c.vision && p.inline_data ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } } : null)).filter(Boolean);
+  let n = 0; const capped = seq.filter(x => x.type !== 'image_url' || ++n <= ownMaxImgs());
+  seq.length = 0; seq.push(...capped);
   const imgs = seq.filter(x => x.type === 'image_url');
   let r;
   try {
@@ -401,7 +405,12 @@ async function ownJsonOnce(system, parts) {
         messages: [{ role: 'system', content: system + '\nAnswer with JSON only.' }, { role: 'user', content: imgs.length ? seq : text }] }) });
   } catch (e) { throw new Error(e.name === 'TimeoutError' ? 'no answer in time' : unreachable(c)); }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`${c.model}: ${(body.error && (body.error.message || body.error)) || r.status}`);
+  if (!r.ok) {
+    const why = (body.error && (body.error.message || body.error)) || body.message || body.detail || '';
+    const err = new Error(`${c.model}: ${r.status} ${typeof why === 'string' ? why : JSON.stringify(why)}`.trim());
+    err.raw = true;   // the server's own words: shown as they are, not translated
+    throw err;
+  }
   usedModels.add(c.model);
   return parseJsonLoose((((body.choices || [])[0] || {}).message || {}).content || '');
 }
@@ -512,7 +521,7 @@ async function needKey() { return own() || !!lsGet('pozyx.gemini.key') || await 
 // With a model of the curator's own (a small context, e.g. Ollama): look through the pictures in groups
 // first and keep the ones that fit, so that every picture is really seen (too many at once are cut off)
 async function screenPictures(prompt, aud, all) {
-  const B = 16, keep = [], vision = ownCfg().vision;
+  const B = ownCfg().vision ? ownMaxImgs() : 16, keep = [], vision = ownCfg().vision;
   for (let a = 0; a < all.length; a += B) {
     const chunk = all.slice(a, a + B), parts = [];
     setBusy(`Looking for the pictures that fit… ${a + 1}–${a + chunk.length} of ${all.length}`);
@@ -532,7 +541,7 @@ Answer with JSON only: {"fit": [the numbers of the pictures that fit; [] if none
 async function planWalk(prompt, aud, max) {
   let list = targets;   // any AR image: the walk gets its own recognition file when saved
   if (list.length < 2) throw new Error('the twin needs at least 2 AR images');
-  if (own() && list.length > 16) {
+  if (own() && list.length > (ownCfg().vision ? ownMaxImgs() : 16)) {
     list = (await screenPictures(prompt, aud, list)).slice(0, 48);
     if (list.length < 2) throw new Error('Gemini found fewer than 2 pictures for this theme; try another wording');
   }
@@ -552,7 +561,7 @@ async function planWalk(prompt, aud, max) {
     parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
     setBusy(`Showing the pictures to Gemini… ${i + 1} of ${list.length}`);   // small pictures (cheap) so it sees what fits the theme
     // a small context (own model): with many pictures left, their images would not all fit; it plans from what is known about them
-    if (!own() || list.length <= 20) try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
+    if (!own() || list.length <= Math.min(20, ownMaxImgs())) try { parts.push({ inline_data: { mime_type: 'image/jpeg', data: await imageForAi(t, 384) } }); } catch (e) {}
   }
   parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
     + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
@@ -1040,7 +1049,10 @@ async function withBusy(label, fn) {
   $('busy').dataset.s = '0';
   const t0 = Date.now(), timer = setInterval(() => { $('busy').dataset.s = Math.round((Date.now() - t0) / 1000); }, 1000);
   try { await fn(); }
-  catch (e) { pozyxUi.toast(`${T(label)}: ${e.message}`, 'err'); }
+  catch (e) {
+    if (e.raw) pozyxUi.toast(`${T(label)}: ${e.message}`, 'err raw', 12000);   // the server's words as they are
+    else pozyxUi.toast(`${T(label)}: ${e.message}`, 'err');
+  }
   finally {
     clearInterval(timer); setBusy(''); busy = false;
     document.querySelectorAll('#ed button, #btnAiWalk, #btnEmpty').forEach(b => { b.disabled = false; });
