@@ -77,7 +77,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-15e"></script>
+<script src="../i18n_dict.js?v=2026-12-15f"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -194,6 +194,7 @@
       <div class="f" style="flex:1; min-width:160px"><span>For</span><div id="aiAuds" class="audchk"></div></div>
       <label class="f" style="width:150px">Pictures, at most <input type="number" id="aiMax" min="2" max="30" value="8"></label>
     </div>
+    <label class="f" id="aiSrcRow" hidden><span><input type="checkbox" id="aiUseSrc" checked> Use the museum's sources too (books, catalogues: 📚 Sources in the AR editor) for the story, its order and the links between the pictures</span></label>
     <p class="muted small" id="aiNote"></p>
     <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="aiGo">✨ Create</button></div>
   </form>
@@ -203,6 +204,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
+import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10m';
 const V = '2026-12-10f';
 const $ = (id) => document.getElementById(id);
@@ -527,7 +529,19 @@ Answer with JSON only: {"fit": [the numbers of the pictures that fit; [] if none
   }
   return keep;
 }
-async function planWalk(prompt, aud, max) {
+// Passages of the museum's sources (sources.js) about the walk's theme and its pictures, as background for
+// the story, its order and the links (only when the curator ticked it). A small model gets less of them.
+async function sourcesFor(w, words, chars) {
+  if (!w || !w.use_sources) return '';
+  setBusy("Looking in the museum's sources…");
+  try {
+    const found = await searchSources(db, words, own() ? Math.round(chars * 0.6) : chars);
+    found.sort((a, b) => a.src.localeCompare(b.src) || (a.p || 0) - (b.p || 0));   // in the book's own order: a story reads in its order
+    return found.map(x => `[${x.src}${x.p ? `, p. ${x.p}` : ''}] ${x.t}`).join('\n\n');
+  } catch (e) { console.warn('sources', e); return ''; }
+}
+const SRC_RULE = 'Background passages from the museum\'s own sources (books, catalogues) may be given: they are the museum\'s facts. Use them for the story or theme, the order of its scenes and the links between the pictures; never contradict them, and do not copy long sentences from them.';
+async function planWalk(prompt, aud, max, w) {
   let list = targets;   // any AR image: the walk gets its own recognition file when saved
   if (list.length < 2) throw new Error('the twin needs at least 2 AR images');
   if (own() && list.length > 16) {
@@ -549,12 +563,14 @@ async function planWalk(prompt, aud, max) {
     const t = list[i];
     parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
   }
-  parts.push({ text: (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
+  const bg = await sourcesFor(w, [prompt], 6000);
+  parts.push({ text: (bg ? `Background from the museum's sources:\n${bg}\n\n` : '') + (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
     + `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}. At most ${max} pictures.` });
   const system = `You plan a walk through a museum space: a narrated tour from picture to picture.
 Choose the pictures that fit the curator's request: what they show, their colours, animals, people, stories. Follow the request strictly: if it names artists, periods or places, choose only pictures that match them; if it names several artists, include works of EACH of them. A story or theme in the request is the thread of the narration, not a reason to leave out an artist the curator asked for. For each picture you get what the museum knows about it (title, creator, year, the curator's description); you do not see the pictures, so choose from these facts (and what you know about the works and their creators). Put them in an order that tells a story AND is easy to walk: avoid going back and forth across the room; neighbours on the same wall follow each other when the story allows.
 The curator's wishes about the order come first: if they say e.g. "first the works of X, then those of Y", keep exactly that order, even if the walk becomes longer; make it easy to walk only within it.
 Use only the pictures listed (#1, #2…). At least 2, at most the number asked.
+${SRC_RULE} When the request follows a story, put its scenes in the order the sources tell it.
 Answer with JSON only: {"title": "a short inviting title in English", "stops": [numbers of the pictures in walking order], "why": "one sentence"}`;
   setBusy('Gemini is choosing the pictures and their order…');
   const ans = await geminiJson(system, parts);
@@ -579,6 +595,8 @@ async function writeNarration(w, lg, onlyMissing = false) {
     parts.push({ text: `Stop ${i + 1}: "${t.name}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '')
       + (next ? `\nThe next picture, "${next.name}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
   }
+  const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], 10000);
+  if (bg) parts.unshift({ text: `Background from the museum's sources:\n${bg}` });
   parts.push({ text: `The theme of the walk: ${w.prompt || pick(w.title, lg) || 'the pictures of this space'}.\nWrite everything in ${langName(lg)}, for ${aud}.` });
   const system = `You write the narration of a museum walk that a visitor follows on their phone, picture by picture.
 Write in ${langName(lg)} only, for ${aud}: match their age (for children: simple words, short sentences, questions, things to find in the picture).
@@ -587,6 +605,7 @@ For each stop:
 - "bridge": 1 to 3 sentences (at most 45 words) that lead to the next picture: a link in the story, and where to go, using exactly the direction given (distance, left/right, same or opposite wall; never invent a direction; if none is given, describe what the next picture looks like so it can be recognised). The last stop has an empty bridge.
 Also "title" (at most 7 words), "intro" (1 to 3 sentences before the first picture, saying where to find it if known) and "outro" (1 to 2 sentences that close the walk).
 Sources: "About the work" (title, creator, year, the curator's description) and what the museum says come from the curator: follow them and never contradict them. For a work marked CHECKED, use only those facts about it: add no names, dates, places, events or meanings from your own knowledge. For the other works, add what you know about the works, their creators and their time, to make the story rich and interesting. Mention a detail to look at only if it is in the curator's description or certain for this work. Include a name, date or number only if you are sure. Plain text: no markdown, no emoji, no lists.
+${SRC_RULE}
 Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", "bridge": ""}], "outro": ""} with exactly ${w.stops.length} stops in the same order.`;
   const ans = await geminiJson(system, parts);
   const st = Array.isArray(ans.stops) ? ans.stops : [];
@@ -1091,6 +1110,8 @@ $('btnAiWalk').onclick = async () => {
   $('aiNote').textContent = aiName($('aiNote').textContent) + ' · ' + T(`${nc} of ${nt} pictures have a description checked by the curator (AR editor → Tools → About the pictures).`)
     + (nc < nt ? ' ' + T('For the others the AI adds what it knows, and may be wrong.') : '');
   $('aiNote').setAttribute('data-no-i18n', '');
+  $('aiSrcRow').hidden = true;
+  listSources(db).then(l => { $('aiSrcRow').hidden = !l.length; }).catch(() => {});
   $('aiDlg').returnValue = '';
   $('aiDlg').showModal();
 };
@@ -1105,8 +1126,9 @@ $('aiDlg').addEventListener('close', () => {
     setBusy('Getting ready…');
     await roomReady;
     usedModels.clear();
-    const plan = await planWalk(prompt, aud, max);
-    const w = { id: newId(), title: {}, audience: aud, audiences: auds.length ? auds : [aud], published: false, intro: {}, outro: {}, prompt, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
+    const useSrc = !$('aiSrcRow').hidden && $('aiUseSrc').checked;
+    const plan = await planWalk(prompt, aud, max, { use_sources: useSrc });
+    const w = { id: newId(), title: {}, audience: aud, audiences: auds.length ? auds : [aud], published: false, intro: {}, outro: {}, prompt, use_sources: useSrc, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
     if (dirty) { data = await loadWalks(db); setDirty(false); }
     data.walks.unshift(w);
     select(w);
