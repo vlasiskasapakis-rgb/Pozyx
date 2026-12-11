@@ -127,7 +127,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls } from './mapped_room.js?v=2026-12-10f';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-16a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-10f';
 
@@ -856,6 +857,15 @@ function saveProgress() {
   try { localStorage.setItem(PROGRESS_KEY(), JSON.stringify({ v: 1, savedAt: Date.now(), map: m })); } catch (e) {}
   savedMap = { ...m, savedAt: Date.now(), from: 'phone' };
 }
+async function mapOfGlb(room) {
+  const parts = ((room.model_files || {})[':parts'] || []);
+  const blobs = [];
+  for (const p of (parts.length ? parts : [room.model_path])) { const res = await fetch(db.fileUrl(p)); if (!res.ok) return null; blobs.push(await res.blob()); }
+  let blob = new Blob(blobs);
+  if (/\.gz$/i.test(room.model_path)) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), '');
+  return mapFromModel(gltf.scene);
+}
 async function findSavedMap() {
   let local = null, server = null;
   try { const x = JSON.parse(localStorage.getItem(PROGRESS_KEY()) || 'null'); if (x && x.map && x.map.paintings && x.map.paintings.length) local = { ...x.map, savedAt: x.savedAt, from: 'phone' }; } catch (e) {}
@@ -865,6 +875,10 @@ async function findSavedMap() {
     if (mp) {
       const j = await (await fetch(db.fileUrl(mp) + '?t=' + Date.now())).json();
       if (j && j.map && j.map.paintings && j.map.paintings.length) server = { ...j.map, savedAt: +room.updated_at_unix_ms || 0, from: 'saved model' };
+    } else if (room && room.model_path && room.model_type !== 'fbx') {
+      // a mapped model uploaded again as a GLB (its map file is gone): the pictures are read from the model itself
+      const m = await mapOfGlb(room);
+      if (m && m.paintings.length) server = { ...m, savedAt: +room.updated_at_unix_ms || 0, from: 'saved model' };
     }
   } catch (e) {}
   // the newer of the two (the phone's progress is newer when it was not saved as the model yet)

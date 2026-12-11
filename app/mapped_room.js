@@ -221,3 +221,37 @@ export function mappedWalls(map) {
   });
   return out;
 }
+
+// A map read back from a model made here (a mapped GLB that was downloaded and uploaded again, so
+// its map file is gone): every object marked as an exhibit gives a picture (its name, middle, facing,
+// top and size), and the model's frame, when it is in the file, gives the phone's coordinates back.
+// The room corners and the 360° photos are not in the model, so they are not in the map.
+export function mapFromModel(root) {
+  root.updateMatrixWorld(true);
+  let base = null;
+  root.traverse((o) => { if (!base && o.userData && o.userData.frame && o.userData.frame.mid) base = o; });
+  const f = base ? base.userData.frame : null;
+  const frame = f ? { turnDeg: +f.turnDeg || 0, mid: [+f.mid[0] || 0, +f.mid[1] || 0], floorY: +f.floorY || 0 } : { turnDeg: 0, mid: [0, 0], floorY: 0 };
+  const toBase = new THREE.Matrix4().copy((base || root).matrixWorld).invert();
+  const paintings = [];
+  root.traverse((o) => {
+    if (!o.userData || !o.userData.exhibit || !o.name || paintings.some(p => p.name === o.name)) return;
+    const m = new THREE.Matrix4().multiplyMatrices(toBase, o.matrixWorld), e = m.elements;
+    const N = new THREE.Vector3(e[8], e[9], e[10]).normalize(), U = new THREE.Vector3(e[4], e[5], e[6]).normalize();
+    // its size: the box of its own shape (the picture and its frame, PICTURE_DEPTH deep)
+    const box = new THREE.Box3();
+    o.traverse((c) => {
+      if (!c.isMesh) return;
+      c.geometry.computeBoundingBox();
+      const b = c.geometry.boundingBox.clone();
+      if (c !== o) b.applyMatrix4(new THREE.Matrix4().copy(o.matrixWorld).invert().multiply(c.matrixWorld));
+      box.union(b);
+    });
+    if (box.isEmpty()) return;
+    const sz = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()).applyMatrix4(m);
+    const c = mid.addScaledVector(N, -PIC_D / 2);   // the marked middle: the back of the picture
+    paintings.push({ name: o.name, pos: modelToMap([c.x, c.y, c.z], frame), normal: modelDirToMap(N.toArray(), frame), up: modelDirToMap(U.toArray(), frame),
+      w: +sz.x.toFixed(3), h: +sz.y.toFixed(3), fixedTurn: true });
+  });
+  return { floorY: frame.floorY, paintings, corners: [], panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
+}

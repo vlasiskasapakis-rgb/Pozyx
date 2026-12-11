@@ -172,7 +172,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-16c';
+const V = '2026-12-16d';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -469,6 +469,7 @@ async function loadRoomConfig() {
     const parts = ((roomCfg.model_files || {})[':parts'] || []).map(p => db.fileUrl(p));
     const res = await room.loadModel(db.fileUrl(roomCfg.model_path), (p) => roomInfo(`Loading ${roomCfg.model_name}… ${Math.round(p * 100)}%`),
       isFbx ? { type: 'fbx', files, parts, zUp: roomCfg.z_up, onWait } : { parts, onWait });
+    if (room.model && !(roomCfg.model_files || {})[':map']) $('adjustRow').hidden = !room.hasExhibits;   // a mapped model uploaded again as a GLB
     if (isFbx && roomCfg.z_up == null && res && res.zUp != null) { roomCfg.z_up = res.zUp; db.upsert('room_model', [roomCfg], 'id').catch(() => {}); }
     room.resetView();
     roomInfo(`Model: ${roomCfg.model_name}${isFbx ? ` with ${Object.keys(files).length} texture files` : ''}.`);

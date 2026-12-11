@@ -1694,6 +1694,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     setDecorVisible(v) { decor.visible = !!v; needsRender = true; },
     loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames, exhibitSize,
     get hasModel() { return !!model; },
+    get hasExhibits() { return exhibitFrames.size > 0; },
     get model() { return model; },
     get stats() { return stats; },
     suggestPlan, setPlan, showPlan, movePlanAnchor, pickPlanCentre, findRooms, selectRoom,
