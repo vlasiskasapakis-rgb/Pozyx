@@ -266,7 +266,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-15b"></script>
+<script src="i18n_dict.js?v=2026-12-15c"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -399,7 +399,7 @@
   <div class="head">
     <h2>About the pictures</h2>
     <span id="aboutState" class="hint"></span>
-    <button id="aboutFill" class="primary">✨ Fill in the empty fields with AI (for testing)</button>
+    <button id="aboutFill" class="primary">✨ Fill in the empty fields with Gemini (for testing)</button>
     <button id="aboutStop" hidden>Stop</button>
     <button id="aboutClose">Close</button>
   </div>
@@ -628,7 +628,7 @@ function renderAbout() {
       <td><input data-k="year" value="${esc(t.year || '')}" placeholder="e.g. c. 1911" aria-label="Year" data-no-i18n></td>
       <td><textarea data-k="description" aria-label="The curator's description" placeholder="What it shows and the interesting things to see (and where), the work's story and context, technique, what it means…" data-no-i18n>${esc(descOf(t))}</textarea>
       <label class="ok-row"><input type="checkbox" data-k="about_ok"${t.about_ok ? ' checked' : ''}> Checked by the curator: the AI writes about this work only from these fields</label></td>
-      <td><button data-act="ai" title="The AI looks at this picture again and fills in all the fields as a draft">✨</button></td></tr>`).join('')
+      <td><button data-act="ai" title="Gemini looks at this picture again and fills in all the fields as a draft">✨</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="hint">Upload images first.</td></tr>';
   $('aboutState').textContent = aboutStateText();
   aboutButtons();
@@ -685,14 +685,14 @@ Never guess a name or a date: leave it empty instead.`;
     + (aboutOf(t) ? `\nWhat the curator already wrote (keep what is right): ${aboutOf(t)}` : '');
   const img = await imageForAi(t.image_path);
   let raw;
-  try { raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true }); return parseJsonLoose(raw); }
+  try { raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true, gemini: true }); return parseJsonLoose(raw); }
   catch (e) { if (/key is not valid|free limit/.test(e.message)) throw e; }
-  raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { json: true });   // strict JSON when the searched answer was unreadable
+  raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { json: true, gemini: true });   // strict JSON when the searched answer was unreadable
   return parseJsonLoose(raw);
 }
 async function aboutFill(list, replace) {
   if (aboutRunning || aiBusy || !canEdit()) return;
-  if (!(await needAi())) return;
+  if (!(await needGeminiKey())) return;   // always Gemini here (it looks at the picture and searches), whatever AI writes the texts
   aboutRunning = true; aboutStop = false; aiBusy = true; aboutButtons(); renderAddButtons();
   let done = 0, failed = 0;
   try {
@@ -749,7 +749,7 @@ $('aboutRows').addEventListener('click', async (e) => {
   if (!b || !row) return;
   const t = targets.find(x => x.id === row.dataset.id);
   if (!t) return;
-  if (aboutOf(t) && !(await pozyxUi.ask(`The AI will look at "${t.name}" again and replace its title, creator, year and description with a new draft. Go on?`, { ok: 'Replace' }))) return;
+  if (aboutOf(t) && !(await pozyxUi.ask(`Gemini will look at "${t.name}" again and replace its title, creator, year and description with a new draft. Go on?`, { ok: 'Replace' }))) return;
   aboutFill([t], true);
 });
 $('sizesClose').onclick = () => $('sizesDialog').close();
@@ -1643,6 +1643,14 @@ const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) {
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
 let aiBusy = false, gemModel = null, gemList = null, gemNoSearch = new Set();   // gemModel: the model that last answered
 // Is an AI chosen? Else the curator chooses one (Gemini with a key, or a model of their own)
+// The Gemini key, asked for when there is none (About the pictures always uses Gemini)
+async function needGeminiKey() {
+  if (lsGet('pozyx.gemini.key')) return true;
+  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer.', { placeholder: 'AIza…', ok: 'Save' });
+  if (!k || !k.trim()) return false;
+  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
+  return true;
+}
 async function needAi() { return own() || !!lsGet('pozyx.gemini.key') || (await chooseModel() && (own() || !!lsGet('pozyx.gemini.key'))); }
 // The models to try, best first: the chosen one, then the flash models the key can use (newest first,
 // "lite" last), then known names. Some (the newest ones, or with Google Search) have no free quota: the
@@ -1678,8 +1686,8 @@ function showNewText() {
 }
 // One request to Gemini: tries the models in turn (and without Google Search when it is not offered or
 // not free for a model) until one answers; each try has a time limit. Returns the answer's text.
-async function geminiAsk(system, parts, { search = false, json = false } = {}) {
-  if (own()) return ownChat(system, parts, { json });   // a model of the curator's own: no Google Search
+async function geminiAsk(system, parts, { search = false, json = false, gemini = false } = {}) {
+  if (own() && !gemini) return ownChat(system, parts, { json });   // gemini: always Gemini (About the pictures, for tests)   // a model of the curator's own: no Google Search
   const apiKey = lsGet('pozyx.gemini.key');
   const call = (model, srch) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(srch ? 35000 : 30000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: json ? 0.2 : 0.5, ...(json ? { responseMimeType: 'application/json' } : {}) },
