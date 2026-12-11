@@ -975,6 +975,45 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     playPhone.visible = false;
     needsRender = true;
   }
+  // The real size of an exhibit in the model, in meters: { w, h } (null when it is not in the model).
+  // The smallest part that uses the image's material is measured: across the image and up it when its
+  // facing is known (models from app/map.html), else along its longest level direction and its height
+  // (or, lying flat, its two level directions). Includes the model's alignment scale.
+  function exhibitSize(name) {
+    const mats = new Set(entriesFor(name).map(e => e.mat));
+    if (!mats.size || !model) return null;
+    model.updateMatrixWorld(true);
+    let best = null;
+    const v = new THREE.Vector3();
+    model.traverse((o) => {
+      if (!o.isMesh || !o.geometry.attributes.position) return;
+      const g = o.geometry, pos = g.attributes.position, idx = g.index, ranges = [];
+      if (Array.isArray(o.material)) { for (const gr of g.groups) if (mats.has(o.material[gr.materialIndex])) ranges.push([gr.start, gr.count]); }
+      else if (mats.has(o.material)) ranges.push([0, idx ? idx.count : pos.count]);
+      if (!ranges.length) return;
+      const ids = new Set();   // each corner once (triangles share them; counted twice they would tilt the measuring)
+      for (const [start, count] of ranges) {
+        const end = Math.min(start + count, idx ? idx.count : pos.count);
+        for (let i = start; i < end; i++) ids.add(idx ? idx.getX(i) : i);
+      }
+      const pts = [], box = new THREE.Box3(), list = [...ids], step = Math.max(1, Math.floor(list.length / 20000));
+      for (let i = 0; i < list.length; i += step) { const p = v.fromBufferAttribute(pos, list[i]).applyMatrix4(o.matrixWorld).clone(); pts.push(p); box.expandByPoint(p); }
+      const sz = box.getSize(new THREE.Vector3()), area = sz.x * sz.y + sz.y * sz.z + sz.x * sz.z;
+      if (pts.length && (!best || area < best.area)) best = { pts, area };
+    });
+    if (!best) return null;
+    const range = (dir) => { let lo = Infinity, hi = -Infinity; for (const p of best.pts) { const d = p.dot(dir); if (d < lo) lo = d; if (d > hi) hi = d; } return hi - lo; };
+    const f = exhibitFrame(name);
+    if (f) return { w: range(f.r), h: range(f.u) };
+    // the longest level direction (principal axis of the points seen from above)
+    let mx = 0, mz = 0; for (const p of best.pts) { mx += p.x; mz += p.z; } mx /= best.pts.length; mz /= best.pts.length;
+    let sxx = 0, szz = 0, sxz = 0; for (const p of best.pts) { const dx = p.x - mx, dz = p.z - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+    const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+    const a = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang)), b = new THREE.Vector3(-Math.sin(ang), 0, Math.cos(ang));
+    const wa = range(a), wb = range(b), hy = range(new THREE.Vector3(0, 1, 0));
+    if (hy < 0.25 * Math.max(wa, 0.01)) return { w: Math.max(wa, wb), h: Math.min(wa, wb), flat: true };   // lying flat
+    return { w: wa, h: hy };
+  }
   // the smallest part of the model that uses the image's material (the poster, not a whole wall)
   function partBox(name) {
     const mats = new Set(entriesFor(name).map(e => e.mat));
@@ -1593,7 +1632,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     hide() { running = false; label.hidden = true; },
     setDecor(obj) { decor.clear(); if (obj) decor.add(obj); needsRender = true; },
     setDecorVisible(v) { decor.visible = !!v; needsRender = true; },
-    loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames,
+    loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames, exhibitSize,
     get hasModel() { return !!model; },
     get model() { return model; },
     get stats() { return stats; },
