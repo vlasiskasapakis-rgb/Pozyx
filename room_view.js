@@ -230,7 +230,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (key !== lastStateKey) { lastStateKey = key; needsRender = true; }
     if (routePlay) { stepRoutePlay(dt); needsRender = true; }
     if (needsRender) { updateDynamic(state); placePlanLabels(); placeRouteLabels(); }
-    if (model && updateGlow(routePlay ? routePlay.look : state.lookImage || litName, dt)) needsRender = true;
+    if (model && updateGlow(routePlay ? routePlay.look : state.lookImage, dt)) needsRender = true;
     if (needsRender) {
       renderer.render(scene, camera);
       needsRender = false;
@@ -1376,7 +1376,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (litStop >= 0) highlightStop(litStop);
     needsRender = true;
   }
-  // light one stop (from the walks page's list): its number turns orange and bigger, its painting glows
+  // light one stop (from the walks page's list): its number turns orange and bigger
   function highlightStop(i) {
     litStop = Number.isInteger(i) && i >= 0 && i < routeStops.length ? i : -1;
     litName = litStop >= 0 ? routeStops[litStop].name : '';

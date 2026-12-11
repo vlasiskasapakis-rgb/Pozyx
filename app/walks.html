@@ -208,7 +208,7 @@
 <script type="module">
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10m';
-const V = '2026-12-16b';
+const V = '2026-12-16c';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
