@@ -1,6 +1,10 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"✨ Fill in from the sources (own model)":{"el": "✨ Συμπλήρωσε από τις πηγές (δικό σας μοντέλο)", "it": "✨ Compila dalle fonti (modello vostro)", "es": "✨ Rellenar desde las fuentes (modelo propio)"},
+"✨ Fill in with Gemini (for tests)":{"el": "✨ Συμπλήρωσε με το Gemini (για δοκιμές)", "it": "✨ Compila con Gemini (per prove)", "es": "✨ Rellenar con Gemini (para pruebas)"},
+"For tests: Gemini looks at each picture, searches Google and fills in the empty fields as a draft":{"el": "Για δοκιμές: το Gemini κοιτάζει κάθε εικόνα, ψάχνει στο Google και συμπληρώνει τα κενά πεδία ως πρόχειρο", "it": "Per prove: Gemini guarda ogni immagine, cerca su Google e compila i campi vuoti come bozza", "es": "Para pruebas: Gemini mira cada imagen, busca en Google y rellena los campos vacíos como borrador"},
+"Add a Gemini key first (AI model…).":{"el": "Βάλτε πρώτα κλειδί Gemini (Μοντέλο AI…).", "it": "Inserite prima una chiave Gemini (Modello AI…).", "es": "Añada primero una clave de Gemini (Modelo de IA…)."},
 "⬇ Download":{"el": "⬇ Λήψη", "it": "⬇ Scarica", "es": "⬇ Descargar"},
 "Making the GLB from the model…":{"el": "Φτιάχνω το GLB από το μοντέλο…", "it": "Creo il GLB dal modello…", "es": "Creando el GLB a partir del modelo…"},
 "The model is not loaded.":{"el": "Το μοντέλο δεν έχει φορτώσει.", "it": "Il modello non è caricato.", "es": "El modelo no está cargado."},
