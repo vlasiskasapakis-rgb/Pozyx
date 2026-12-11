@@ -263,8 +263,11 @@ pictures are checked. Database: `supabase/description.sql` (run by `deploy/updat
 
 ### Everything starts from the museum's facts
 1. The curator fills **About the pictures** (title, creator, year and one description with everything: what it shows, the interesting things to see, story, technique)
-   and ticks "checked". The button "✨ Fill in the empty fields with AI (for testing)" writes drafts; it is
-   meant only for tests and will be removed.
+   and ticks "checked". **📚 Sources…** keeps the museum's own books, catalogues and notes (PDF with
+   text, .docx, .txt: only their text, in passages with their page, in `sources/` of the space's files);
+   **✨ Fill in from the sources** has the AI of the curator's own computer (Ollama) find the passages about
+   each picture (by title, creator, name; with a model that sees pictures, also by what it sees) and write
+   title, creator, year and description only from them, with the pages used. No Gemini here.
 2. **📖 Texts read aloud from About the pictures…** (AR editor, under the images) writes and translates the
    text read aloud for every chosen category and language, **only** from About the pictures and the
    curator's notes: no image is sent, nothing is searched, nothing is added from the model's knowledge.

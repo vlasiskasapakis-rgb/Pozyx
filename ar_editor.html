@@ -194,6 +194,11 @@
   .sizes img { width: 44px; height: 44px; object-fit: contain; background: var(--grid); border-radius: 4px; display: block; }
   .sizes input { font: inherit; width: 90px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .sizes .ok { color: var(--muted); font-size: 12px; }
+  #srcDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(760px, calc(100vw - 32px)); }
+  #srcDialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #srcDialog .head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  #srcDialog .head h2 { margin: 0; flex: 1; }
+  #srcDialog .body { padding: 8px 16px 16px; }
   #aboutDialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 0; width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
   #aboutDialog::backdrop { background: rgba(0, 0, 0, .35); }
   #aboutDialog .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); z-index: 1; }
@@ -267,7 +272,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-15d"></script>
+<script src="i18n_dict.js?v=2026-12-15e"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -398,11 +403,20 @@
     <ul id="sizesFromMsg" class="hint"></ul>
   </div>
 </dialog>
+<dialog id="srcDialog">
+  <div class="head"><h2>📚 Sources</h2><span id="srcState" class="hint"></span><button id="srcClose">Close</button></div>
+  <div class="body">
+    <p class="hint">The museum's own material about the works of this space: books, catalogues, notes. PDF with text, Word (.docx) or text (.txt). Only their text is kept, in short passages with their page. With ✨ Fill in from the sources, the AI of your own computer finds the passages about each picture and writes its title, creator, year and description only from them. Scanned PDFs (pictures of pages) have no text: they need text recognition first. Mind the rights of the books: the text is kept in this space's files.</p>
+    <p><input type="file" id="srcFile" accept=".pdf,.docx,.txt,.md" multiple hidden><button id="srcAdd" class="primary">+ Add files</button></p>
+    <table class="sizes"><thead><tr><th>File</th><th>Pages</th><th>Passages</th><th></th></tr></thead><tbody id="srcRows"></tbody></table>
+  </div>
+</dialog>
 <dialog id="aboutDialog">
   <div class="head">
     <h2>About the pictures</h2>
     <span id="aboutState" class="hint"></span>
-    <button id="aboutFill" class="primary">✨ Fill in the empty fields with Gemini (for testing)</button>
+    <button id="btnSources" title="The museum's books, catalogues and notes about these works: the AI fills in the fields from them">📚 Sources…</button>
+    <button id="aboutFill" class="primary" title="The AI of your own computer (Ollama) fills in the empty fields only from the sources, for every picture">✨ Fill in from the sources</button>
     <button id="aboutStop" hidden>Stop</button>
     <button id="aboutClose">Close</button>
   </div>
@@ -480,6 +494,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas, markElement, spotElement, markSpec } from './ar_scene.js?v=2026-12-11a';
 import { loadWalks, pick as pickText } from './walks.js?v=2026-12-10m';
 import { own, ownCfg, ownChat, chooseModel } from './ai_model.js?v=2026-12-15a';
+import { listSources, addSource, removeSource, searchSources } from './sources.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
 
 const $ = (id) => document.getElementById(id);
@@ -676,7 +691,7 @@ function renderAbout() {
       <td><input data-k="year" value="${esc(t.year || '')}" placeholder="e.g. c. 1911" aria-label="Year" data-no-i18n></td>
       <td><textarea data-k="description" aria-label="The curator's description" placeholder="What it shows and the interesting things to see (and where), the work's story and context, technique, what it means…" data-no-i18n>${esc(descOf(t))}</textarea>
       <label class="ok-row"><input type="checkbox" data-k="about_ok"${t.about_ok ? ' checked' : ''}> Checked by the curator: the AI writes about this work only from these fields</label></td>
-      <td><button data-act="ai" title="Gemini looks at this picture again and fills in all the fields as a draft">✨</button></td></tr>`).join('')
+      <td><button data-act="ai" title="The AI reads the sources again for this picture and fills in all the fields as a draft">✨</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="hint">Upload images first.</td></tr>';
   $('aboutState').textContent = aboutStateText();
   aboutButtons();
@@ -720,49 +735,56 @@ $('aboutRows').addEventListener('input', (e) => {
   saveAboutSoon(t);
 });
 // The AI looks at the picture (and Gemini searches): { title, creator, year, description }
+// The AI of the curator's own computer writes { found, title, creator, year, description } about a
+// picture only from the passages of the museum's sources that talk about it (sources.js)
 async function aboutAsk(t) {
-  const system = `You help a museum describe the works in its space. Look at the picture and identify the work: search Google to confirm.
-Answer with JSON only, no other words: {"title": "", "creator": "", "year": "", "description": ""}
-- title: the work's real title, in English (with the original title in brackets if different); if it is not a known work, a short descriptive title.
-- creator: the artist or maker; empty if not known for sure.
-- year: when it was made, as the sources give it (e.g. "1911", "c. 1911", "1911–1912"); empty if not known for sure.
-- description: a draft for the curator to check, 150 to 300 words, in ${ABOUT_LANG()}: what the work is; what can be seen in it and where (top left, in the middle…) and the details worth noticing (people, animals, symbols, colours, hidden or surprising things); its story and context, the technique, and what it means. Only what is really in the picture or certain about the work; say nothing rather than guess.
-Never guess a name or a date: leave it empty instead.`;
-  const notes = lsGet('areditor.notes.' + t.id);
-  const user = `Name of the image in the museum's list: ${t.name}` + (notes ? `\nThe curator's notes about it: ${notes}` : '')
-    + (aboutOf(t) ? `\nWhat the curator already wrote (keep what is right): ${aboutOf(t)}` : '');
-  const img = await imageForAi(t.image_path);
-  let raw;
-  try { raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { search: true, gemini: true }); return parseJsonLoose(raw); }
-  catch (e) { if (/key is not valid|free limit/.test(e.message)) throw e; }
-  raw = await geminiAsk(system, [{ inline_data: { mime_type: 'image/jpeg', data: img } }, { text: user }], { json: true, gemini: true });   // strict JSON when the searched answer was unreadable
-  return parseJsonLoose(raw);
+  const notes = lsGet('areditor.notes.' + t.id), vision = ownCfg().vision;
+  const img = vision ? await imageForAi(t.image_path).catch(() => null) : null;
+  const words = [t.title, t.creator, String(t.name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' '), notes].filter(Boolean);
+  // nothing known that can be searched for: the model looks at the picture and says what to look for
+  if (!t.title && img) {
+    try {
+      const k = parseJsonLoose(await geminiAsk('You help a museum find a picture in its books. Look at the picture. Answer with JSON only: {"keywords": ["the likely title, artist, subject, the people, animals and things in it, in English and in the language of the name"]} (at most 10).',
+        [{ text: `Name of the image in the museum's list: ${t.name}` }, { inline_data: { mime_type: 'image/jpeg', data: img } }], { json: true }));
+      if (Array.isArray(k.keywords)) words.push(...k.keywords.map(String));
+    } catch (e) {}
+  }
+  const passages = await searchSources(db, words, 12000);
+  if (!passages.length) return { found: false };
+  const text = passages.map(x => `[${x.src}${x.p ? `, p. ${x.p}` : ''}]\n${x.t}`).join('\n\n');
+  const system = `You help a museum describe the works in its space, only from the museum's own sources. Below are passages from them (with the file and page), then the picture${img ? ' and its image' : "'s name"}.
+Find what the passages say about THIS work. If they do not talk about it, answer {"found": false}. Never use your own knowledge: only what the passages say.
+Answer with JSON only: {"found": true, "title": "", "creator": "", "year": "", "description": ""}
+- title, creator, year: as the passages give them; empty when they do not say.
+- description: in ${ABOUT_LANG()}, 150 to 300 words, in your own words (do not copy long sentences): what the work is, what can be seen in it and the details worth noticing, its story and context, the technique and what it means, as far as the passages say. End with the sources used, e.g. (Book name, p. 42).`;
+  const parts = [{ text: `Passages from the museum's sources:\n\n${text}\n\nThe picture: name in the museum's list "${t.name}"` + (aboutOf(t) ? `; what the curator already wrote: ${aboutOf(t)}` : '') + (notes ? `; the curator's notes: ${notes}` : '') }];
+  if (img) parts.push({ inline_data: { mime_type: 'image/jpeg', data: img } });
+  return parseJsonLoose(await geminiAsk(system, parts, { json: true }));
 }
 async function aboutFill(list, replace) {
   if (aboutRunning || aiBusy || !canEdit()) return;
-  if (!(await needGeminiKey())) return;   // always Gemini here (it looks at the picture and searches), whatever AI writes the texts
+  // only the AI of the curator's own computer (Ollama…), and only from the museum's sources
+  if (!own() && !(await chooseModel() && own())) { $('aboutState').textContent = 'This works only with a model of your own computer (AI model…, Ollama).'; return; }
+  if (!(await listSources(db).catch(() => [])).length) { $('aboutState').textContent = 'Add the museum\'s sources first (📚 Sources…).'; return; }
   aboutRunning = true; aboutStop = false; aiBusy = true; aboutButtons(); renderAddButtons();
   let done = 0, failed = 0;
+  const none = [];
   try {
     for (const t of list) {
       if (aboutStop) break;
       const row = $('aboutRows').querySelector(`tr[data-id="${CSS.escape(t.id)}"]`);
       if (row) { row.classList.add('busy'); row.scrollIntoView({ block: 'nearest' }); }
-      $('aboutState').textContent = `Gemini looks at ${done + 1} of ${list.length}: ${t.name}…`;
+      $('aboutState').textContent = `${ownCfg().model} reads the sources for ${done + 1} of ${list.length}: ${t.name}…`;
       let ans = null;
-      for (let attempt = 0; attempt < 3 && !ans && !aboutStop; attempt++) {
+      for (let attempt = 0; attempt < 2 && !ans && !aboutStop; attempt++) {
         try { ans = await aboutAsk(t); }
         catch (e) {
-          if (/free limit/.test(e.message) && attempt < 2) {
-            for (let w = 60; w > 0 && !aboutStop; w--) { $('aboutState').textContent = `${t.name}: free limit of Gemini reached, waiting ${w} s…`; await sleep(1000); }
-            continue;
-          }
-          if (/key is not valid|free limit/.test(e.message)) { aboutStop = true; pozyxUi.toast(e.message, 'err'); }
-          break;
+          if (/Cannot reach/.test(e.message) || e.raw) { aboutStop = true; pozyxUi.toast(e.message, e.raw ? 'err raw' : 'err', 12000); break; }
         }
       }
       if (row) row.classList.remove('busy');
       if (!ans) { failed++; done++; continue; }
+      if (ans.found === false || !ABOUT.some(k => clean(ans[k] || ''))) { none.push(t.name); done++; continue; }
       const body = {};
       for (const k of ABOUT) {
         const v = clean(ans[k] || '');
@@ -783,8 +805,40 @@ async function aboutFill(list, replace) {
   }
   if (!/Could not save/.test($('aboutState').textContent))
     $('aboutState').textContent = (aboutStop ? 'Stopped · ' : '') + (failed ? `${failed} could not be filled · ` : '') + aboutStateText();
+  if (none.length) pozyxUi.toast((window.pozyxI18n ? window.pozyxI18n.t('Nothing about these in the sources:') : 'Nothing about these in the sources:') + ' ' + none.join(', '), 'raw', 12000);
 }
 $('btnAbout').onclick = () => { renderAbout(); $('aboutDialog').showModal(); };
+/* ---------- the museum's sources (sources.js) ---------- */
+async function renderSources() {
+  let list = [];
+  try { list = await listSources(db); } catch (e) { $('srcState').textContent = `Could not read the sources: ${e.message}`; }
+  $('srcRows').innerHTML = list.map(x => `<tr data-id="${esc(x.id)}"><td data-no-i18n>${esc(x.name)}</td><td>${x.pages || '–'}</td><td>${x.passages}</td><td><button class="danger small" data-act="del">Delete</button></td></tr>`).join('')
+    || '<tr><td colspan="4" class="hint">No sources yet.</td></tr>';
+  if (!/Could not/.test($('srcState').textContent)) $('srcState').textContent = list.length ? `${list.length} files` : '';
+}
+$('btnSources').onclick = () => { $('srcState').textContent = ''; renderSources(); $('srcDialog').showModal(); };
+$('srcClose').onclick = () => $('srcDialog').close();
+$('srcAdd').onclick = () => $('srcFile').click();
+$('srcFile').onchange = async () => {
+  const files = [...$('srcFile').files]; $('srcFile').value = '';
+  $('srcAdd').disabled = true;
+  for (const f of files) {
+    try {
+      $('srcState').textContent = `Reading ${f.name}…`;
+      const e = await addSource(db, f, (q) => { $('srcState').textContent = `Reading ${f.name}… ${Math.round(q * 100)}%`; });
+      $('srcState').textContent = `${f.name}: ${e.passages} passages`;
+    } catch (e) { $('srcState').textContent = `Could not add ${f.name}: ${e.message}`; break; }
+  }
+  $('srcAdd').disabled = false;
+  renderSources();
+};
+$('srcRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act="del"]'), row = e.target.closest('tr[data-id]');
+  if (!b || !row) return;
+  if (!(await pozyxUi.ask(`Delete this source? Fields already filled in from it stay.`, { ok: 'Delete', danger: true }))) return;
+  try { await removeSource(db, row.dataset.id); } catch (err) { $('srcState').textContent = `Could not delete: ${err.message}`; }
+  renderSources();
+});
 $('aboutClose').onclick = () => { aboutStop = true; $('aboutDialog').close(); };
 $('aboutStop').onclick = () => { aboutStop = true; };
 $('aboutFill').onclick = () => {
@@ -797,7 +851,7 @@ $('aboutRows').addEventListener('click', async (e) => {
   if (!b || !row) return;
   const t = targets.find(x => x.id === row.dataset.id);
   if (!t) return;
-  if (aboutOf(t) && !(await pozyxUi.ask(`Gemini will look at "${t.name}" again and replace its title, creator, year and description with a new draft. Go on?`, { ok: 'Replace' }))) return;
+  if (aboutOf(t) && !(await pozyxUi.ask(`The AI will read the sources again for "${t.name}" and replace its title, creator, year and description with a new draft. Go on?`, { ok: 'Replace' }))) return;
   aboutFill([t], true);
 });
 $('sizesClose').onclick = () => $('sizesDialog').close();
@@ -1691,14 +1745,6 @@ const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) {
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
 let aiBusy = false, gemModel = null, gemList = null, gemNoSearch = new Set();   // gemModel: the model that last answered
 // Is an AI chosen? Else the curator chooses one (Gemini with a key, or a model of their own)
-// The Gemini key, asked for when there is none (About the pictures always uses Gemini)
-async function needGeminiKey() {
-  if (lsGet('pozyx.gemini.key')) return true;
-  const k = await pozyxUi.askText('Paste your Google Gemini API key. Get one free at aistudio.google.com → Get API key. It is kept only in this browser on this computer.', { placeholder: 'AIza…', ok: 'Save' });
-  if (!k || !k.trim()) return false;
-  lsSet('pozyx.gemini.key', k.trim()); gemModel = null; gemList = null;
-  return true;
-}
 async function needAi() { return own() || !!lsGet('pozyx.gemini.key') || (await chooseModel() && (own() || !!lsGet('pozyx.gemini.key'))); }
 // The models to try, best first: the chosen one, then the flash models the key can use (newest first,
 // "lite" last), then known names. Some (the newest ones, or with Google Search) have no free quota: the
@@ -1734,8 +1780,8 @@ function showNewText() {
 }
 // One request to Gemini: tries the models in turn (and without Google Search when it is not offered or
 // not free for a model) until one answers; each try has a time limit. Returns the answer's text.
-async function geminiAsk(system, parts, { search = false, json = false, gemini = false } = {}) {
-  if (own() && !gemini) return ownChat(system, parts, { json });   // gemini: always Gemini (About the pictures, for tests)   // a model of the curator's own: no Google Search
+async function geminiAsk(system, parts, { search = false, json = false } = {}) {
+  if (own()) return ownChat(system, parts, { json });   // a model of the curator's own: no Google Search   // a model of the curator's own: no Google Search
   const apiKey = lsGet('pozyx.gemini.key');
   const call = (model, srch) => fetch(`${GEM}/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(srch ? 35000 : 30000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { temperature: json ? 0.2 : 0.5, ...(json ? { responseMimeType: 'application/json' } : {}) },
