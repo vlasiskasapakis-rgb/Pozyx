@@ -51,7 +51,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-15f"></script>
+<script src="../i18n_dict.js?v=2026-12-16a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -137,6 +137,7 @@
             <div class="row">
               <button id="btnGlb">Upload GLB</button>
               <button id="btnFbx">Upload FBX folder</button>
+              <button id="btnDlModel" hidden>⬇ Download</button>
               <button id="btnNoModel" class="danger" hidden>Remove</button>
             </div>
             <p class="muted small" style="border-top:1px solid var(--border); padding-top:10px"><b>No 3D model?</b> Make a simple one with an Android phone: walk round and mark where each AR image hangs. <a id="mapLink" target="_blank" rel="noopener">Map the images</a></p>
@@ -454,6 +455,7 @@ async function loadRoomConfig() {
   try { roomCfg = (await db.request('room_model?select=*'))[0] || null; }
   catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
   $('btnNoModel').hidden = !(roomCfg && roomCfg.model_path);
+  $('btnDlModel').hidden = !(roomCfg && roomCfg.model_path);
   $('adjustRow').hidden = !(roomCfg && roomCfg.model_files && roomCfg.model_files[':map']);
   $('adjustLink').href = `map.html?id=${encodeURIComponent(twinId)}#adjust`;
   if (!roomCfg || !roomCfg.model_path) { room.removeModel && room.model && room.removeModel(); roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.'); room.resetView(); return; }
@@ -606,6 +608,45 @@ $('fbxDir').onchange = async () => {
     if (failed) roomInfo(`${$('roomInfo').textContent} ${failed} textures could not be uploaded: upload the folder again.`, true);
   } catch (e) { roomInfo(`Could not upload: ${e.message}`, true); }
 };
+function saveBlob(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Download the 3D model: a GLB as it was uploaded (its pieces joined, unzipped); an FBX as a GLB made from the loaded model.
+$('btnDlModel').onclick = async () => {
+  if (!roomCfg || !roomCfg.model_path) return;
+  const b = $('btnDlModel'); b.disabled = true;
+  const base = String(roomCfg.model_name || 'model').replace(/\.gz$/i, '').replace(/\.(glb|gltf|fbx)$/i, '');
+  try {
+    if (roomCfg.model_type === 'fbx') {
+      await (roomLoading || Promise.resolve());
+      if (!room || !room.model) throw new Error('The model is not loaded.');
+      roomInfo('Making the GLB from the model…');
+      const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+      const buf = await new GLTFExporter().parseAsync(room.model, { binary: true });
+      saveBlob(safeName(base) + '.glb', new Blob([buf], { type: 'model/gltf-binary' }));
+    } else {
+      const parts = ((roomCfg.model_files || {})[':parts'] || []);
+      const urls = (parts.length ? parts : [roomCfg.model_path]).map(p => db.fileUrl(p));
+      const blobs = [];
+      for (let i = 0; i < urls.length; i++) {
+        roomInfo(`Downloading ${roomCfg.model_name}… ${i + 1} / ${urls.length}`);
+        const res = await fetch(urls[i]);
+        if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+        blobs.push(await res.blob());
+      }
+      let blob = new Blob(blobs);
+      if (/\.gz$/i.test(roomCfg.model_path)) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+      const ext = /\.gltf$/i.test(base + '') || /\.gltf(\.gz)?$/i.test(roomCfg.model_path) ? '.gltf' : '.glb';
+      saveBlob(safeName(base) + ext, new Blob([blob], { type: ext === '.glb' ? 'model/gltf-binary' : 'model/gltf+json' }));
+    }
+    roomInfo(`${roomCfg.model_name}: downloaded.`);
+  } catch (e) { roomInfo(`Could not download the model: ${e.message}`, true); }
+  b.disabled = false;
+};
 $('btnNoModel').onclick = async () => {
   if (!roomCfg || !(await pozyxUi.ask('Remove the 3D model of this twin?', { ok: 'Remove', danger: true }))) return;
   const old = roomFiles();
@@ -614,7 +655,7 @@ $('btnNoModel').onclick = async () => {
     db.removeFiles(old).catch(() => {});
     roomCfg = null;
     if (room) { room.clearRoute(); room.removeModel(); room.resetView(); }
-    $('btnNoModel').hidden = true;
+    $('btnNoModel').hidden = true; $('btnDlModel').hidden = true;
     roomInfo('No 3D model: routes need one. Upload a GLB or an FBX folder.');
   } catch (e) { roomInfo(`Could not remove: ${e.message}`, true); }
 };

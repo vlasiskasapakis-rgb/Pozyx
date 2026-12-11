@@ -1,6 +1,12 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"⬇ Download":{"el": "⬇ Λήψη", "it": "⬇ Scarica", "es": "⬇ Descargar"},
+"Making the GLB from the model…":{"el": "Φτιάχνω το GLB από το μοντέλο…", "it": "Creo il GLB dal modello…", "es": "Creando el GLB a partir del modelo…"},
+"The model is not loaded.":{"el": "Το μοντέλο δεν έχει φορτώσει.", "it": "Il modello non è caricato.", "es": "El modelo no está cargado."},
+"Downloading {}… {} / {}":{"el": "Λήψη {1}… {2} / {3}", "it": "Download di {1}… {2} / {3}", "es": "Descargando {1}… {2} / {3}"},
+"{}: downloaded.":{"el": "{1}: κατέβηκε.", "it": "{1}: scaricato.", "es": "{1}: descargado."},
+"Could not download the model: {}":{"el": "Δεν ήταν δυνατή η λήψη του μοντέλου: {1}", "it": "Impossibile scaricare il modello: {1}", "es": "No se pudo descargar el modelo: {1}"},
 "Use the museum's sources too (books, catalogues: 📚 Sources in the AR editor) for the story, its order and the links between the pictures":{"el": "Χρησιμοποίησε και τις πηγές του μουσείου (βιβλία, κατάλογοι: 📚 Πηγές στον AR editor) για την ιστορία, τη σειρά της και τις συνδέσεις ανάμεσα στους πίνακες", "it": "Usa anche le fonti del museo (libri, cataloghi: 📚 Fonti nell'AR editor) per la storia, il suo ordine e i collegamenti tra le opere", "es": "Usar también las fuentes del museo (libros, catálogos: 📚 Fuentes en el AR editor) para la historia, su orden y los enlaces entre las obras"},
 "Looking in the museum's sources…":{"el": "Ψάχνω στις πηγές του μουσείου…", "it": "Cerco nelle fonti del museo…", "es": "Buscando en las fuentes del museo…"},
 "📚 Sources…":{"el": "📚 Πηγές…", "it": "📚 Fonti…", "es": "📚 Fuentes…"},
