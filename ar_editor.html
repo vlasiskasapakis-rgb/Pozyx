@@ -623,9 +623,10 @@ async function sizesFrom3d() {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:-4000px;top:0;width:64px;height:64px;';
   document.body.appendChild(box);
+  let room = null;
   try {
-    const { createRoomView } = await import('./room_view.js?v=2026-12-15b');
-    const room = createRoomView(box, () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null }), 'balanced');
+    const { createRoomView } = await import('./room_view.js?v=2026-12-16a');
+    room = createRoomView(box, () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null }), 'balanced');
     room.setAlign({ ox: cfg.offset_x || 0, oy: cfg.offset_y || 0, oz: cfg.offset_z || 0, rot: cfg.rotation_deg || 0, scale: cfg.scale || 1 });
     const files = {};
     for (const [name, path] of Object.entries(cfg.model_files || {})) if (name !== ':parts' && name !== ':map') files[name] = db.fileUrl(path);
@@ -651,7 +652,7 @@ async function sizesFrom3d() {
     if (odd.length) line(`Sizes that make no sense, left empty (is the model in meters?): ${odd.join(', ')}`);
     if (dflt.length) line(`Drawn 60 cm wide in the phone mapping because no size was typed then, left empty: ${dflt.join(', ')}`);
   } catch (e) { say(`Could not load the 3D model: ${e.message}`); }
-  finally { box.remove(); b.disabled = false; }
+  finally { try { room && room.dispose(); } catch (e) {} box.remove(); b.disabled = false; }   // let the model go: it can be hundreds of MB
 }
 $('sizesFrom3d').onclick = sizesFrom3d;
 

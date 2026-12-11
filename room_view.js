@@ -215,7 +215,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     camera.updateProjectionMatrix();
     needsRender = true;
   }
-  new ResizeObserver(resize).observe(container);
+  const resizeObs = new ResizeObserver(resize);
+  resizeObs.observe(container);
 
   let running = false, lastFrame = performance.now();
   function frame() {
@@ -361,7 +362,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
-    if (model) upright.remove(model);
+    if (model) { upright.remove(model); freeObject(model); }
     model = root;
     upright.add(model);
     floorGrid.visible = false;
@@ -546,9 +547,22 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     }
     return { textures: [...textures].sort(), materials: [...materials].sort(), unnamedTextures };
   }
+  // free the model's memory (geometry, picking trees, textures): a big model left behind holds hundreds of MB
+  function freeObject(root) {
+    const texs = new Set();
+    root.traverse((o) => {
+      if (o.geometry) { if (o.geometry.boundsTree) o.geometry.boundsTree = null; o.geometry.dispose(); }
+      for (const m of [].concat(o.material || [])) {
+        for (const k in m) { const v = m[k]; if (v && v.isTexture) texs.add(v); }
+        m.dispose();
+      }
+    });
+    for (const t of texs) t.dispose();
+  }
   function removeModel() {
-    if (model) upright.remove(model);
+    if (model) { upright.remove(model); freeObject(model); }
     model = null;
+    glowEntries.length = 0; glowCache.clear();
     decor.clear();
     floorGrid.visible = true;
     needsRender = true;
@@ -1630,6 +1644,12 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     _camera: camera, _controls: controls,   // for testing
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
+    // everything let go: model, WebGL context, canvas (for a view used once, e.g. to measure)
+    dispose() {
+      running = false; resizeObs.disconnect(); removeModel(); decor.clear();
+      controls.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      renderer.domElement.remove(); label.remove();
+    },
     setDecor(obj) { decor.clear(); if (obj) decor.add(obj); needsRender = true; },
     setDecorVisible(v) { decor.visible = !!v; needsRender = true; },
     loadModel, removeModel, setAlign, mirrorKeepingAnchors, setUpright, resetView, pick, alignFromPoints, glowMatches, modelNames, exhibitSize,
