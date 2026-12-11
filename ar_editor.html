@@ -266,7 +266,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-14a"></script>
+<script src="i18n_dict.js?v=2026-12-14b"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -624,7 +624,7 @@ function renderAbout() {
       <td><button data-act="ai" title="Gemini looks at this picture again and fills in all the fields as a draft">✨</button></td></tr>
     <tr class="desc${t.about_ok ? ' checked' : ''}" data-id="${esc(t.id)}"><td></td><td colspan="4">
       <textarea data-k="description" aria-label="The curator's description" placeholder="The curator's description: the work's story and context, technique, what to look at and where, what it means…" data-no-i18n>${esc(t.description || '')}</textarea>
-      <label class="ok-row"><input type="checkbox" data-k="about_ok"${t.about_ok ? ' checked' : ''}> Checked by the curator: the AI writes only from these fields</label></td><td></td></tr>`).join('')
+      <label class="ok-row"><input type="checkbox" data-k="about_ok"${t.about_ok ? ' checked' : ''}> Checked by the curator: the AI writes about this work only from its title, creator, year, what it shows and this description</label></td><td></td></tr>`).join('')
     || '<tr><td colspan="6" class="hint">Upload images first.</td></tr>';
   $('aboutState').textContent = aboutStateText();
   aboutButtons();
