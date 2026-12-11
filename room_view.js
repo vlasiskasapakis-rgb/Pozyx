@@ -230,7 +230,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (key !== lastStateKey) { lastStateKey = key; needsRender = true; }
     if (routePlay) { stepRoutePlay(dt); needsRender = true; }
     if (needsRender) { updateDynamic(state); placePlanLabels(); placeRouteLabels(); }
-    if (model && updateGlow(routePlay ? routePlay.look : state.lookImage, dt)) needsRender = true;
+    if (model && updateGlow(routePlay ? routePlay.look : state.lookImage || litName, dt)) needsRender = true;
     if (needsRender) {
       renderer.render(scene, camera);
       needsRender = false;
@@ -982,10 +982,13 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   scene.add(routeGroup);
   const ROUTE_COLOR = 0x3567d6;
   let routeGroups = [], routeLabels = [], routeStops = [], routePts = [], routeLen = 0, routePlay = null, navGrid = null;
+  // simple drawing (walks page): the walk's line and each stop's number on its painting; one stop can be lit
+  let routeSimple = false, posterBadges = [], litStop = -1, litName = '';
   function clearRoute() {
     routeGroup.clear();
     routeLabels.forEach(l => l.remove());
     routeLabels = []; routeStops = []; routeGroups = []; stopDashGroups = []; routePts = []; routeLen = 0; routePlay = null;
+    posterBadges = []; litStop = -1; litName = '';
     playPhone.visible = false;
     needsRender = true;
   }
@@ -1193,7 +1196,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   // list: [{name, seconds, label}] in visiting order. Returns what was found.
   // opts.dryRun: only work the walk out (its length), nothing is drawn and a route shown stays
   async function showRoute(list, progress, opts = {}) {
-    if (!opts.dryRun) clearRoute();
+    if (!opts.dryRun) { clearRoute(); routeSimple = !!opts.simple; }
     if (!model) return null;
     if (!navGrid) await buildNav(p => progress && progress(`Reading the floor of the model… ${p}%`));
     const stops = [], missing = [];
@@ -1293,6 +1296,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
         routeGroup.add(arrow);
       }
     }
+    if (routeSimple) { drawPosterBadges(); return; }
     const lookLine = (a, b) => lookDashes(a, b, routeGroup);
     // stops at (almost) the same spot, like a poster visited twice, share one marker: "1 · 6"
     routeGroups = [];
@@ -1352,6 +1356,42 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     routeDot.renderOrder = 7;
     routeDot.visible = false;
     routeGroup.add(routeDot);
+    needsRender = true;
+  }
+  // the stop numbers on the paintings themselves (a painting in the walk twice: "2 · 6")
+  function drawPosterBadges() {
+    posterBadges = [];
+    routeStops.forEach((s, i) => {
+      const b = posterBadges.find(q => q.poster.distanceTo(s.poster) < 0.05);
+      if (b) b.idx.push(i); else posterBadges.push({ poster: s.poster, face: s.face || (s.frame && s.frame.n) || null, idx: [i] });
+    });
+    for (const b of posterBadges) {
+      b.text = b.idx.map(i => i + 1).join(' · ');
+      b.pos = b.poster.clone();
+      if (b.face) b.pos.addScaledVector(b.face, 0.08);   // just in front of the painting
+      b.sprite = numberSprite(b.text, '#3567d6');
+      b.sprite.position.copy(b.pos);
+      routeGroup.add(b.sprite);
+    }
+    if (litStop >= 0) highlightStop(litStop);
+    needsRender = true;
+  }
+  // light one stop (from the walks page's list): its number turns orange and bigger, its painting glows
+  function highlightStop(i) {
+    litStop = Number.isInteger(i) && i >= 0 && i < routeStops.length ? i : -1;
+    litName = litStop >= 0 ? routeStops[litStop].name : '';
+    for (const b of posterBadges) {
+      const on = b.idx.includes(litStop);
+      if (b.lit === on) continue;
+      b.lit = on;
+      routeGroup.remove(b.sprite);
+      b.sprite.material.map.dispose(); b.sprite.material.dispose();
+      b.sprite = numberSprite(b.text, on ? '#e8812a' : '#3567d6');
+      if (on) b.sprite.scale.multiplyScalar(1.6);
+      b.sprite.renderOrder = on ? 9 : 8;
+      b.sprite.position.copy(b.pos);
+      routeGroup.add(b.sprite);
+    }
     needsRender = true;
   }
   // what was looked at: yellow dashes to the painting (thin tubes, since WebGL lines are 1 px)
@@ -1657,7 +1697,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     get model() { return model; },
     get stats() { return stats; },
     suggestPlan, setPlan, showPlan, movePlanAnchor, pickPlanCentre, findRooms, selectRoom,
-    showRoute, clearRoute, playRoute, setLookPhones, setRouteLabels,
+    showRoute, clearRoute, playRoute, setLookPhones, setRouteLabels, highlightStop,
     // the route as shown, in room coordinates: for drawing it elsewhere (the 360° view of app/twin.html)
     routeData() {
       return {

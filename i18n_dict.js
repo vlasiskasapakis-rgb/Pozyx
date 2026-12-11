@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"The number on each picture is its place in the walk. Click a stop in the list to light it.":{"el": "Ο αριθμός πάνω σε κάθε πίνακα είναι η σειρά του στον περίπατο. Πατήστε μια στάση στη λίστα για να ανάψει.", "it": "Il numero su ogni quadro è il suo posto nella passeggiata. Cliccate una tappa nella lista per evidenziarla.", "es": "El número sobre cada cuadro es su lugar en el paseo. Pulse una parada de la lista para resaltarla."},
 "✨ Fill in from the sources (own model)":{"el": "✨ Συμπλήρωσε από τις πηγές (δικό σας μοντέλο)", "it": "✨ Compila dalle fonti (modello vostro)", "es": "✨ Rellenar desde las fuentes (modelo propio)"},
 "✨ Fill in with Gemini (for tests)":{"el": "✨ Συμπλήρωσε με το Gemini (για δοκιμές)", "it": "✨ Compila con Gemini (per prove)", "es": "✨ Rellenar con Gemini (para pruebas)"},
 "For tests: Gemini looks at each picture, searches Google and fills in the empty fields as a draft":{"el": "Για δοκιμές: το Gemini κοιτάζει κάθε εικόνα, ψάχνει στο Google και συμπληρώνει τα κενά πεδία ως πρόχειρο", "it": "Per prove: Gemini guarda ogni immagine, cerca su Google e compila i campi vuoti come bozza", "es": "Para pruebas: Gemini mira cada imagen, busca en Google y rellena los campos vacíos como borrador"},
