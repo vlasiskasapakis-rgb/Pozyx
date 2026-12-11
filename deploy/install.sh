@@ -101,6 +101,7 @@ psqlf < "$WWW/supabase/schema.sql"
 psqlf < "$WWW/supabase/accounts.sql"
 psqlf < "$WWW/supabase/walk_stats.sql"   # walk statistics
 psqlf < "$WWW/supabase/artwork.sql"      # title, creator, year, what it shows
+psqlf < "$WWW/supabase/description.sql"  # the curator's description, checked or not
 psqlf < "$HERE/lockdown.sql"     # only Digital Twins here: no writing without an account
 psqlf -c "update storage.buckets set file_size_limit = null where id = 'ar';" -c "notify pgrst, 'reload schema';"
 

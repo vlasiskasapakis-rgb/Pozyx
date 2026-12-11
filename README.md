@@ -254,6 +254,13 @@ shows under the walk which Gemini model wrote it. Needs
 `supabase/artwork.sql` (run by `deploy/update.sh`).
 
 
+
+**The curator's description.** Under each picture in the same table there is a large field for the
+curator's own description (story, context, technique, what to look at) and a tick **"Checked by the
+curator"**. Gemini's ✨ fills a draft (never ticked). Once ticked, the read-aloud texts (AR editor) and the
+walks are written only from these fields, with no facts of the AI's own; the walk dialog shows how many
+pictures are checked. Database: `supabase/description.sql` (run by `deploy/update.sh`).
+
 ### Walks with a model of your own (Ollama, e.g. Krikri)
 On the walks page, **AI model…** chooses who writes the walks: Google Gemini (default) or a model of your own
 with an API like OpenAI's: Ollama on the curator's computer (e.g. `ilsp/llama-krikri-8b-instruct:q8_0`) or a
