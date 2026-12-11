@@ -262,7 +262,7 @@ walks are written only from these fields, with no facts of the AI's own; the wal
 pictures are checked. Database: `supabase/description.sql` (run by `deploy/update.sh`).
 
 ### Everything starts from the museum's facts
-1. The curator fills **About the pictures** (title, creator, year, what it shows, the curator's description)
+1. The curator fills **About the pictures** (title, creator, year and one description with everything: what it shows, the interesting things to see, story, technique)
    and ticks "checked". The button "✨ Fill in the empty fields with AI (for testing)" writes drafts; it is
    meant only for tests and will be removed.
 2. **📖 Texts read aloud from About the pictures…** (AR editor, under the images) writes and translates the
