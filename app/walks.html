@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-16c"></script>
+<script src="../i18n_dict.js?v=2026-12-17a"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -98,6 +98,7 @@
       <div class="card">
         <p class="muted small">A walk takes visitors from picture to picture in an order, with a narration: what to see at each picture and how to get to the next. Visitors open the walk's own link on their phone.</p>
         <button id="btnAiWalk" class="primary">✨ New walk with Gemini…</button>
+        <button id="btnAll" title="Every exhibit of the AR editor, in the order they were uploaded: then write its texts from About the pictures">+ Walk with all the exhibits…</button>
         <button id="btnEmpty">+ Empty walk</button>
         <button id="btnAiKey" class="link" title="Which AI writes the walks: Google Gemini or a model of your own (e.g. Krikri on Ollama)">AI model…</button> <span id="aiWho" class="muted small" data-no-i18n></span>
       </div>
@@ -117,6 +118,7 @@
         <label class="f">Title <input type="text" id="wTitle" data-no-i18n></label>
         <div class="row">
           <div class="f" style="flex:1; min-width:180px"><span>For</span><div id="wAuds" class="audchk"></div></div>
+          <div class="f" style="flex:1; min-width:180px" id="wLangsRow"><span>Languages</span><div id="wLangs" class="audchk"></div></div>
           <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wPub" style="width:auto"> On visitors' phones</label>
           <label class="chk" style="display:flex;gap:6px;align-items:center" title="The texts, pictures, sounds, videos and 3D models placed on each picture in the AR editor appear on it during the walk too"><input type="checkbox" id="wAr" style="width:auto"> Show the pictures' AR content</label>
           <a class="btn small" id="wArEdit" href="#" title="Give this walk its own AR on its pictures, starting from the AR editor's; the AR editor's content does not change">✏️ This walk's AR…</a>
@@ -153,6 +155,13 @@
         <div class="qr" id="qr"></div>
         <p id="mindInfo" class="muted small"></p>
       </div>
+      <div class="card" id="shareAll" hidden>
+        <h2>All the walks of this space</h2>
+        <p class="muted small">One QR code for the entrance: visitors see every walk on their phones (in their language), with who it is for, and choose one.</p>
+        <code class="url" id="allUrl" data-no-i18n></code>
+        <div class="row"><button id="btnCopyAll">Copy link</button><a class="btn" id="btnOpenAll" target="_blank" rel="noopener">Open</a></div>
+        <div class="qr" id="qrAll"></div>
+      </div>
       <div class="card" id="stats" hidden>
         <h2>Visitors on this walk</h2>
         <div class="row">
@@ -188,6 +197,19 @@
   </form>
 </dialog>
 
+<dialog id="allDlg" class="wd">
+  <form method="dialog">
+    <h2>+ Walk with all the exhibits</h2>
+    <p class="muted small">Every exhibit of the AR editor, in the order they were uploaded. Then you can change the order, take some out and correct the texts.</p>
+    <label class="f">Title <input type="text" id="allTitle" data-no-i18n></label>
+    <div class="f"><span>For</span><div id="allAuds" class="audchk"></div></div>
+    <div class="f" id="allLangsRow"><span>Languages</span><div id="allLangs" class="audchk"></div></div>
+    <label class="f"><span><input type="checkbox" id="allWrite" checked> ✨ Write the texts now with the AI, from About the pictures (AR editor)</span></label>
+    <p class="muted small" id="allNote" data-no-i18n></p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Create</button></div>
+  </form>
+</dialog>
+
 <dialog id="aiDlg" class="wd">
   <form method="dialog">
     <h2 id="aiDlgTitle">✨ New walk with Gemini</h2>
@@ -196,6 +218,7 @@
       <div class="f" style="flex:1; min-width:160px"><span>For</span><div id="aiAuds" class="audchk"></div></div>
       <label class="f" style="width:150px">Pictures, at most <input type="number" id="aiMax" min="2" max="30" value="8"></label>
     </div>
+    <div class="f" id="aiLangsRow"><span>Languages</span><div id="aiLangs" class="audchk"></div></div>
     <label class="f" id="aiSrcRow" hidden><span><input type="checkbox" id="aiUseSrc" checked> Use the museum's sources too (books, catalogues: 📚 Sources in the AR editor) for the story, its order and the links between the pictures</span></label>
     <p class="muted small" id="aiNote"></p>
     <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="aiGo">✨ Create</button></div>
@@ -223,7 +246,12 @@ let twin = null, targets = [], targetById = new Map(), overlays = [], audiences 
 let data = { version: 1, walks: [] }, cur = null, lang = '', dirty = false, busy = false;
 let room = null, roomReady = Promise.resolve(), hasModel = false;
 
-const LANGS = () => languages.length ? languages : [''];   // '' = the walk's texts are for every language
+// The languages of a walk: those the curator chose for it (w.langs), else all the space's; '' = the texts are for every language
+const LANGS = (w = cur) => {
+  const all = languages.length ? languages : [''];
+  const mine = w && Array.isArray(w.langs) ? w.langs.filter(l => all.includes(l)) : [];
+  return mine.length ? mine : all;
+};
 const langName = (c) => c ? LANG_EN[c] || c : LANG_EN[I18N ? I18N.lang : 'en'] || 'English';
 const audName = (id) => { const a = audiences.find(x => x.id === id); return a ? a.name : ''; };
 const thumbUrl = (t) => db.fileUrl(t.image_path);
@@ -504,6 +532,7 @@ function aboutOf(t) {
   if (v('title')) bits.push(`title: ${v('title')}`);
   if (v('creator')) bits.push(`creator: ${v('creator')}`);
   if (v('year')) bits.push(`year: ${v('year')}`);
+  if (v('art_type')) bits.push(`type of exhibit: ${v('art_type')}`);
   if (v('shows')) bits.push(`what it shows: ${v('shows')}`);
   if (v('description')) bits.push(`the curator's description: ${v('description')}`);
   return bits.join('; ') + (bits.length && t.about_ok ? ' [CHECKED by the curator: use only these facts about this work]' : '');
@@ -588,44 +617,74 @@ function compass(face) {   // the model's -z is "north" on the plan
 }
 
 // 2. The narration for the pictures in their order, in one language
+// A long walk is written in parts of CHUNK stops (one answer for 60 stops would be cut off, above all by a small model)
+const CHUNK = 12;
+const txt0 = (o, lg) => String((o || {})[lg] || '').trim();
+function missingRange(w, lg, a, b) {
+  let n = (a === 0 && !txt0(w.intro, lg) ? 1 : 0) + (b === w.stops.length && !txt0(w.outro, lg) ? 1 : 0);
+  for (let i = a; i < b; i++) { if (!txt0(w.stops[i].here, lg)) n++; if (i < w.stops.length - 1 && !txt0(w.stops[i].bridge, lg)) n++; }
+  return n;
+}
 async function writeNarration(w, lg, onlyMissing = false) {
-  const aud = audName(w.audience) || 'all visitors';
+  const n = w.stops.length, label = $('busy').textContent;
+  for (let a = 0; a < Math.max(n, 1); a += CHUNK) {
+    const b = Math.min(n, a + CHUNK);
+    if (onlyMissing && !missingRange(w, lg, a, b)) continue;
+    if (n > CHUNK) setBusy(label.replace(/ · \d+–\d+ \/ \d+$/, '') + ` · ${a + 1}–${b} / ${n}`);
+    await writeChunk(w, lg, onlyMissing, a, b);
+  }
+}
+async function writeChunk(w, lg, onlyMissing, a, b) {
+  const aud = audName(w.audience) || 'all visitors', n = w.stops.length;
   const parts = [];
-  for (let i = 0; i < w.stops.length; i++) {
+  if (a > 0) {   // what came before, so the story goes on
+    const before = w.stops.slice(0, a).map((s, i) => { const t = targetById.get(s.target_id) || {}; return `${i + 1}. ${t.title || t.name || ''}`; }).join('; ');
+    parts.push({ text: `The walk so far (stops 1 to ${a}): ${before}.` + (txt0(w.stops[a - 1].bridge, lg) ? `\nThe last words before stop ${a + 1}: "${txt0(w.stops[a - 1].bridge, lg)}"` : '') });
+  }
+  for (let i = a; i < b; i++) {
     const s = w.stops[i], t = targetById.get(s.target_id);
     if (!t) continue;
-    const next = i < w.stops.length - 1 ? targetById.get(w.stops[i + 1].target_id) : null;
+    const next = i < n - 1 ? targetById.get(w.stops[i + 1].target_id) : null;
     parts.push({ text: `Stop ${i + 1}: "${t.name}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '')
-      + (next ? `\nThe next picture, "${next.name}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
+      + (next ? `\nThe next ${next.art_type || 'picture'}, "${next.name}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
   }
-  const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], 10000);
+  const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.slice(a, b).map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], n > CHUNK ? 6000 : 10000);
   if (bg) parts.unshift({ text: `Background from the museum's sources:\n${bg}` });
   parts.push({ text: `The theme of the walk: ${w.prompt || pick(w.title, lg) || 'the pictures of this space'}.\nWrite everything in ${langName(lg)}, for ${aud}.` });
+  const part = n > CHUNK ? `This is one part of a longer walk of ${n} stops: write stops ${a + 1} to ${b} only.${a > 0 ? ' Leave "title" and "intro" empty.' : ''}${b < n ? ' Leave "outro" empty.' : ''}\n` : '';
   const system = `You write the narration of a museum walk that a visitor follows on their phone, picture by picture.
 Write in ${langName(lg)} only, for ${aud}: match their age (for children: simple words, short sentences, questions, things to find in the picture).
 For each stop:
 - "here": what the visitor hears in front of the picture: 2 to 5 sentences (at most 80 words) about what to notice, linked to the theme of the walk and to the previous pictures.
 - "bridge": 1 to 3 sentences (at most 45 words) that lead to the next picture: a link in the story, and where to go, using exactly the direction given (distance, left/right, same or opposite wall; never invent a direction; if none is given, describe what the next picture looks like so it can be recognised). The last stop has an empty bridge.
 Also "title" (at most 7 words), "intro" (1 to 3 sentences before the first picture, saying where to find it if known) and "outro" (1 to 2 sentences that close the walk).
-Sources: "About the work" (title, creator, year, the curator's description) and what the museum says come from the curator: follow them and never contradict them. For a work marked CHECKED, use only those facts about it: add no names, dates, places, events or meanings from your own knowledge. For the other works, add what you know about the works, their creators and their time, to make the story rich and interesting. Mention a detail to look at only if it is in the curator's description or certain for this work. Include a name, date or number only if you are sure. Plain text: no markdown, no emoji, no lists.
+Call each work by its type when one is given (painting, statue…), not always "picture".
+Sources: "About the work" (title, creator, year, type, the curator's description) and what the museum says come from the curator: follow them and never contradict them. For a work marked CHECKED, use only those facts about it: add no names, dates, places, events or meanings from your own knowledge. For the other works, add what you know about the works, their creators and their time, to make the story rich and interesting. Mention a detail to look at only if it is in the curator's description or certain for this work. Include a name, date or number only if you are sure. Plain text: no markdown, no emoji, no lists.
 ${SRC_RULE}
-Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", "bridge": ""}], "outro": ""} with exactly ${w.stops.length} stops in the same order.`;
+${part}Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", "bridge": ""}], "outro": ""} with exactly ${b - a} stops in the same order.`;
   const ans = await geminiJson(system, parts);
   const st = Array.isArray(ans.stops) ? ans.stops : [];
-  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt(o, lg))) o[lg] = clean(v); return o; };
-  w.title = set(w.title, ans.title);
-  w.intro = set(w.intro, ans.intro);
-  w.outro = set(w.outro, ans.outro);
-  w.stops.forEach((s, i) => { s.here = set(s.here, (st[i] || {}).here); s.bridge = set(s.bridge, i < w.stops.length - 1 ? (st[i] || {}).bridge : ''); });
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt0(o, lg))) o[lg] = clean(v); return o; };
+  if (a === 0) { if (!(w.all && txt0(w.title, lg))) w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); }   // a walk of all the exhibits keeps the curator's title
+  if (b === n) w.outro = set(w.outro, ans.outro);
+  for (let i = a; i < b; i++) { const s = w.stops[i], x = st[i - a] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, i < n - 1 ? x.bridge : ''); }
 }
-// 3. The other languages, translated from one
+// 3. The other languages, translated from one (a long walk in parts)
 async function translateNarration(w, from, to, onlyMissing = false) {
-  const src = { title: pick(w.title, from), intro: pick(w.intro, from), outro: pick(w.outro, from), stops: w.stops.map(s => ({ here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' })) };
-  const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly, with all ${w.stops.length} stops and every field; translate only the texts. Answer with JSON only.`;
-  const ans = await geminiJson(system, [{ text: JSON.stringify(src) }]);
-  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt(o, to))) o[to] = clean(v); return o; };
-  w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); w.outro = set(w.outro, ans.outro);
-  w.stops.forEach((s, i) => { const x = (ans.stops || [])[i] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); });
+  const n = w.stops.length;
+  for (let a = 0; a < Math.max(n, 1); a += CHUNK) {
+    const b = Math.min(n, a + CHUNK);
+    if (onlyMissing && !missingRange(w, to, a, b)) continue;
+    const src = { stops: w.stops.slice(a, b).map(s => ({ here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' })) };
+    if (a === 0) { src.title = pick(w.title, from); src.intro = pick(w.intro, from); }
+    if (b === n) src.outro = pick(w.outro, from);
+    const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly, with all ${b - a} stops and every field; translate only the texts. Answer with JSON only.`;
+    const ans = await geminiJson(system, [{ text: JSON.stringify(src) }]);
+    const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt0(o, to))) o[to] = clean(v); return o; };
+    if (a === 0) { w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); }
+    if (b === n) w.outro = set(w.outro, ans.outro);
+    for (let i = a; i < b; i++) { const s = w.stops[i], x = (ans.stops || [])[i - a] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); }
+  }
 }
 // The texts still empty in one language for the category shown (the walk's title is shared)
 const txt = (o, lg) => String((o || {})[lg] || '').trim();
@@ -640,7 +699,7 @@ function missingReport(w) {
   const back = w.audience, out = [];
   for (const a of walkAudiences(w)) {
     switchAudience(w, a);
-    for (const lg of LANGS()) { const n = missingIn(w, lg); if (n) out.push({ aud: a, lang: lg, n }); }
+    for (const lg of LANGS(w)) { const n = missingIn(w, lg); if (n) out.push({ aud: a, lang: lg, n }); }
   }
   switchAudience(w, back);
   return out;
@@ -648,7 +707,7 @@ function missingReport(w) {
 // One category: write in the first language, then translate; each step is checked and tried again
 // (up to 3 times, only for the texts still empty) so no field is left empty without a word
 async function narrateAll(w, who = '', onlyMissing = false) {
-  const langs = LANGS(), first = langs.includes(lang) ? lang : langs[0], tag = who ? ` (${who})` : '';
+  const langs = LANGS(w), first = langs.includes(lang) ? lang : langs[0], tag = who ? ` (${who})` : '';
   let err = null;
   for (let attempt = 0; attempt < 3 && missingIn(w, first) + (onlyMissing || attempt ? 0 : 1); attempt++) {
     setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…` + tag + (attempt ? ` · ${T('again, for the texts still empty')}` : ''));
@@ -666,6 +725,7 @@ async function narrateAll(w, who = '', onlyMissing = false) {
 /* ---------- the list of walks ---------- */
 function renderList() {
   const lg = lang;
+  renderShareAll();
   $('walkList').innerHTML = data.walks.length ? data.walks.map(w => {
     const t0 = targetById.get((w.stops[0] || {}).target_id);
     return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" src="${esc(thumbUrl(t0))}">` : '<span class="thumb">🚶</span>'}`
@@ -688,18 +748,38 @@ $('walkList').addEventListener('click', async (e) => {
 const audChecks = (sel) => audiences.length ? audiences.map(a => `<label><input type="checkbox" value="${esc(a.id)}"${sel.includes(a.id) ? ' checked' : ''}> <span data-no-i18n>${esc(a.name)}</span></label>`).join('')
   : `<span class="muted small">${T('There are no visitor categories yet (make them in the AR editor)')}</span>`;
 const checked = (box) => [...$(box).querySelectorAll('input:checked')].map(i => i.value);
+// One category per walk: a choice of one
+const audRadios = (name, sel) => audiences.length ? audiences.map(a => `<label><input type="radio" name="${name}" value="${esc(a.id)}"${a.id === sel ? ' checked' : ''}> <span data-no-i18n>${esc(a.name)}</span></label>`).join('')
+  : `<span class="muted small">${T('There are no visitor categories yet (make them in the AR editor)')}</span>`;
+// The space's languages, the chosen ones ticked
+const langChecks = (sel) => languages.map(c => `<label><input type="checkbox" value="${esc(c)}"${sel.includes(c) ? ' checked' : ''}> <span data-no-i18n>${esc(LANG_NAMES[c] || c)}</span></label>`).join('');
 function renderAuds() {
-  $('wAuds').innerHTML = audChecks(cur.audiences);
+  const many = walkAudiences(cur).length > 1;   // an older walk with several categories
+  $('wAuds').innerHTML = many ? audChecks(cur.audiences) : audRadios('wAud1', cur.audience || '');
+  $('wLangsRow').hidden = languages.length < 2;
+  $('wLangs').innerHTML = langChecks(LANGS(cur));
   $('wAud').innerHTML = cur.audiences.map(id => `<option value="${esc(id)}" data-no-i18n>${esc(audName(id) || id)}</option>`).join('');
   $('wAud').value = cur.audience || '';
   $('wAud').closest('.audrow').hidden = cur.audiences.length < 2;
 }
 $('wAuds').addEventListener('change', (e) => {
+  if (e.target.type === 'radio') {   // the walk is for another category: the texts stay (written for the one before)
+    cur.audience = e.target.value; cur.audiences = [cur.audience]; delete cur.alt;
+    setDirty(); renderAuds(); renderList();
+    if (cur.stops.some(s => Object.values(s.here || {}).some(Boolean))) pozyxUi.toast(T('The texts were written for the category before: ✨ Write the narration again if they should change.'));
+    return;
+  }
   const ids = checked('wAuds');
   if (!ids.length) { e.target.checked = true; pozyxUi.toast(T('A walk needs at least one category.'), 'err'); return; }
   cur.audiences = audiences.map(a => a.id).filter(id => ids.includes(id));
   if (!cur.audiences.includes(cur.audience)) { switchAudience(cur, cur.audiences[0]); renderTexts(); renderStops(); renderInfo(); }
   setDirty(); renderAuds(); renderList();
+});
+$('wLangs').addEventListener('change', (e) => {
+  const ls = checked('wLangs');
+  if (!ls.length) { e.target.checked = true; pozyxUi.toast(T('A walk needs at least one language.'), 'err'); return; }
+  cur.langs = languages.filter(l => ls.includes(l));
+  setDirty(); renderLangTabs(); renderTexts(); renderStops(); renderMissing(); renderList();
 });
 // Another category's texts in the fields (the pictures stay)
 $('wAud').onchange = () => { switchAudience(cur, $('wAud').value); renderTexts(); renderStops(); renderInfo(); };
@@ -972,6 +1052,16 @@ function renderShare() {
     ? `Phones download this walk's own recognition file: ${cur.mind.target_ids.length} pictures, ${(cur.mind.bytes / 1e6).toFixed(1)} MB.`
     : cur.stops.length ? 'Phones download the recognition file with all the pictures of the twin: Save to make the walk\'s own, much smaller.' : '';
 }
+// The link of the twin's walks without one chosen: walk.html lists them all
+const allUrl = () => new URL(`../walk.html?twin=${encodeURIComponent(twinId)}`, location.href).href;
+function renderShareAll() {
+  $('shareAll').hidden = !data.walks.length;
+  if ($('shareAll').hidden) return;
+  const url = allUrl();
+  $('allUrl').textContent = url; $('btnOpenAll').href = url;
+  if (window.qrcode && !$('qrAll').dataset.done) { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); $('qrAll').innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); $('qrAll').dataset.done = '1'; }
+}
+$('btnCopyAll').onclick = async () => { try { await navigator.clipboard.writeText(allUrl()); pozyxUi.toast(T('Link copied.')); } catch (e) {} };
 $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(walkUrl(cur)); pozyxUi.toast(T('Link copied.')); } catch (e) {} };
 
 // The walk's own recognition file, with only its pictures (see walks.js): made in this browser with
@@ -1053,7 +1143,7 @@ $('btnDelete').onclick = async () => {
   } catch (e) { pozyxUi.toast(T('Could not save:') + ' ' + e.message, 'err'); }
 };
 $('btnEmpty').onclick = () => {
-  const w = { id: newId(), title: { [LANGS().includes(lang) ? lang : LANGS()[0]]: T('New walk') }, audience: audiences.length ? audiences[0].id : '', audiences: audiences.length ? [audiences[0].id] : [''], published: false, intro: {}, outro: {}, stops: [], prompt: '' };
+  const w = { id: newId(), title: { [LANGS(null).includes(lang) ? lang : LANGS(null)[0]]: T('New walk') }, audience: audiences.length ? audiences[0].id : '', audiences: audiences.length ? [audiences[0].id] : [''], published: false, intro: {}, outro: {}, stops: [], prompt: '' };
   data.walks.unshift(w);
   setDirty();
   select(w);
@@ -1064,7 +1154,7 @@ renderWho();
 async function withBusy(label, fn) {
   if (busy) return;
   busy = true;
-  document.querySelectorAll('#ed button, #btnAiWalk, #btnEmpty').forEach(b => { b.disabled = true; });
+  document.querySelectorAll('#ed button, #btnAiWalk, #btnAll, #btnEmpty').forEach(b => { b.disabled = true; });
   $('busy').dataset.s = '0';
   const t0 = Date.now(), timer = setInterval(() => { $('busy').dataset.s = Math.round((Date.now() - t0) / 1000); }, 1000);
   try { await fn(); }
@@ -1074,7 +1164,7 @@ async function withBusy(label, fn) {
   }
   finally {
     clearInterval(timer); setBusy(''); busy = false;
-    document.querySelectorAll('#ed button, #btnAiWalk, #btnEmpty').forEach(b => { b.disabled = false; });
+    document.querySelectorAll('#ed button, #btnAiWalk, #btnAll, #btnEmpty').forEach(b => { b.disabled = false; });
     if (cur) renderStops();
   }
 }
@@ -1114,13 +1204,61 @@ $('btnTranslate').onclick = async () => {
   });
 };
 
+/* ---------- a walk with all the exhibits, in the order they were uploaded ----------
+   For one visitor category and the languages the curator chooses; the AI writes its texts only from
+   About the pictures (no images are sent), a long walk in parts. */
+$('btnAll').onclick = async () => {
+  if (busy) return;
+  if (dirty && !(await pozyxUi.ask('This walk has changes that are not saved. Leave them?', { ok: 'Leave them' }))) return;
+  $('allTitle').value = T('All the exhibits');
+  $('allAuds').innerHTML = audRadios('allAud1', audiences.length ? audiences[0].id : '');
+  $('allLangsRow').hidden = languages.length < 2;
+  $('allLangs').innerHTML = langChecks(languages);
+  const nc = checkedCount(), withAbout = targets.filter(t => aboutOf(t)).length;
+  $('allNote').textContent = T(`${targets.length} exhibits.`) + ' ' + T(`${withAbout} of ${targets.length} have something in About the pictures, ${nc} checked by the curator.`)
+    + (withAbout < targets.length ? ' ' + T('For the others the AI knows only their name: fill in About the pictures first for better texts.') : '');
+  $('allDlg').returnValue = '';
+  $('allDlg').showModal();
+};
+$('allDlg').addEventListener('close', async () => {
+  if ($('allDlg').returnValue !== 'ok') return;
+  const auds = checked('allAuds');
+  if (audiences.length && !auds.length) { pozyxUi.toast(T('Choose at least one visitor category.'), 'err'); return; }
+  const langs = languages.length ? checked('allLangs') : [];
+  if (languages.length && !langs.length) { pozyxUi.toast(T('A walk needs at least one language.'), 'err'); return; }
+  const write = $('allWrite').checked;
+  if (write && !(await needKey())) return;
+  const aud = auds[0] || '', title = $('allTitle').value.trim() || T('All the exhibits');
+  const w = { id: newId(), title: {}, audience: aud, audiences: [aud], langs, published: false, intro: {}, outro: {},
+    prompt: 'A walk through all the exhibits of this space, one after the other, in this order.', all: true,
+    stops: targets.map(t => ({ target_id: t.id, here: {}, bridge: {}, hint: null })) };
+  const first = LANGS(w).includes(lang) ? lang : LANGS(w)[0];
+  w.title[first] = title;
+  if (dirty) { data = await loadWalks(db); setDirty(false); }
+  data.walks.unshift(w);
+  select(w); setDirty();
+  withBusy('Could not create the walk', async () => {
+    setBusy('Working out the way from picture to picture…');
+    await roomReady;
+    await drawRoute();
+    if (!write) { pozyxUi.toast(T('The walk is ready: write its texts, or press ✨ Write the narration again. Then Save.')); return; }
+    usedModels.clear();
+    let missing = [];
+    try { missing = await narrateAllAuds(w); }
+    finally { w.title[first] = title; noteModels(w, true); setDirty(); select(w); }   // the curator's title stays
+    narrationResult(missing, 'The walk is ready. Read it, change what you like, then Save.');
+  });
+});
+
 /* ---------- a new walk with Gemini ---------- */
 $('btnAiWalk').onclick = async () => {
   if (busy || !(await needKey())) return;
   if (dirty && !(await pozyxUi.ask('This walk has changes that are not saved. Leave them?', { ok: 'Leave them' }))) return;
-  $('aiAuds').innerHTML = audChecks(audiences.map(a => a.id));   // every category, untick those not wanted
+  $('aiAuds').innerHTML = audRadios('aiAud1', audiences.length ? audiences[0].id : '');
+  $('aiLangsRow').hidden = languages.length < 2;
+  $('aiLangs').innerHTML = langChecks(languages);
   $('aiNote').textContent = T(hasModel ? 'Gemini sees the pictures, what the AR editor says about them and where they hang, so the order is easy to walk. The directions to each next picture come from the 3D model of the space.'
-    : 'Gemini sees the pictures and what the AR editor says about them. Without a 3D model of the space the narration cannot say where the next picture is.') + ' ' + T(`Languages: ${LANGS().map(c => LANG_NAMES[c] || T('the page language')).join(', ')}`);
+    : 'Gemini sees the pictures and what the AR editor says about them. Without a 3D model of the space the narration cannot say where the next picture is.');
   const nc = checkedCount(), nt = targets.length;   // the curator's checked descriptions: what the walk can rely on
   $('aiNote').textContent = aiName($('aiNote').textContent) + ' · ' + T(`${nc} of ${nt} pictures have a description checked by the curator (AR editor → Tools → About the pictures).`)
     + (nc < nt ? ' ' + T('For the others the AI adds what it knows, and may be wrong.') : '');
@@ -1136,6 +1274,8 @@ $('aiDlg').addEventListener('close', () => {
   if (!prompt) { pozyxUi.toast(T('Write what the walk should be about.'), 'err'); return; }
   const auds = checked('aiAuds');
   if (audiences.length && !auds.length) { pozyxUi.toast(T('Choose at least one visitor category.'), 'err'); return; }
+  const langs = languages.length ? checked('aiLangs') : [];
+  if (languages.length && !langs.length) { pozyxUi.toast(T('A walk needs at least one language.'), 'err'); return; }
   const aud = auds[0] || '', max = Math.max(2, Math.min(30, +$('aiMax').value || 8));
   withBusy('Could not create the walk', async () => {
     setBusy('Getting ready…');
@@ -1143,7 +1283,7 @@ $('aiDlg').addEventListener('close', () => {
     usedModels.clear();
     const useSrc = !$('aiSrcRow').hidden && $('aiUseSrc').checked;
     const plan = await planWalk(prompt, aud, max, { use_sources: useSrc });
-    const w = { id: newId(), title: {}, audience: aud, audiences: auds.length ? auds : [aud], published: false, intro: {}, outro: {}, prompt, use_sources: useSrc, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
+    const w = { id: newId(), title: {}, audience: aud, audiences: [aud], langs, published: false, intro: {}, outro: {}, prompt, use_sources: useSrc, stops: plan.ids.map(id => ({ target_id: id, here: {}, bridge: {}, hint: null })) };
     if (dirty) { data = await loadWalks(db); setDirty(false); }
     data.walks.unshift(w);
     select(w);
@@ -1152,7 +1292,7 @@ $('aiDlg').addEventListener('close', () => {
     let missing = [];
     try { missing = await narrateAllAuds(w); }
     finally {
-      if (!pick(w.title, lang) && plan.title) w.title[LANGS()[0]] = plan.title;
+      if (!pick(w.title, lang) && plan.title) w.title[LANGS(w)[0]] = plan.title;
       noteModels(w, true); setDirty(); select(w);
     }
     narrationResult(missing, 'The walk is ready. Read it, change what you like, then Save.');
@@ -1183,7 +1323,7 @@ $('aiDlg').addEventListener('close', () => {
   targetById = new Map(targets.map(t => [t.id, t]));
   lang = languages.includes(I18N && I18N.lang) ? I18N.lang : languages[0] || '';
   $('page').hidden = false;
-  if (!targets.length) { $('noWalk').textContent = T('This twin has no AR images yet: upload them in the AR editor first.'); $('btnAiWalk').disabled = $('btnEmpty').disabled = true; }
+  if (!targets.length) { $('noWalk').textContent = T('This twin has no AR images yet: upload them in the AR editor first.'); $('btnAiWalk').disabled = $('btnAll').disabled = $('btnEmpty').disabled = true; }
   roomReady = openRoom();
   select(data.walks[0] || null);
   if (I18N) I18N.onChange(() => { renderList(); if (cur) { renderStops(); renderInfo(); } });

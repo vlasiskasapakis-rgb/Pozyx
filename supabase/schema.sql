@@ -313,6 +313,7 @@ alter table ar_targets add column if not exists shows   text;
 -- The curator's description and whether it is checked (supabase/description.sql)
 alter table ar_targets add column if not exists description text;
 alter table ar_targets add column if not exists about_ok    boolean not null default false;
+alter table ar_targets add column if not exists art_type    text;   -- what the exhibit is: painting, statue…
 
 -- Distance from the phone to the painting during each look (AR viewer, from MindAR and the painting's
 -- width): average, closest and farthest in meters, and the average viewing angle (0 = straight on).

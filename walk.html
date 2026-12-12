@@ -68,7 +68,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-16c"></script>
+<script src="i18n_dict.js?v=2026-12-17a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -175,6 +175,7 @@ let voice = (() => { try { return localStorage.getItem('walk.voice') !== '0'; } 
 const KEY = () => `walk.progress.${TWIN}.${walk.id}`;
 
 function walkLangs(w) {
+  if (Array.isArray(w.langs) && w.langs.length) return w.langs;   // the languages the curator chose for it
   const s = new Set();
   for (const o of walkTextObjects(w)) for (const [k, v] of Object.entries(o || {})) if (v) s.add(k);
   return [...s];
@@ -210,6 +211,11 @@ async function load() {
   if (lang && I18N && I18N.lang !== lang && LANG_NAMES[lang]) I18N.setLang(lang);
   renderWalks();
 }
+// Who a walk is for (its visitor categories' names), shown under it in the list
+function forWhom(w) {
+  return walkAudiences(w).map(id => { const a = audienceList.find(x => x.id === id); return a ? audLabel(a) : ''; }).filter(Boolean).join(', ');
+}
+const audLabel = (a) => I18N && I18N.pick ? I18N.pick(a.names, a.name) : a.name;   // the category's name in the visitor's language
 function renderWalks() {
   const list = walks.filter(w => { const l = walkLangs(w); return !lang || l.includes(lang) || l.includes(''); });
   if (!list.includes(walk)) walk = list[0] || null;
@@ -220,7 +226,7 @@ function renderWalks() {
     // the pictures' files come after the recognition file, so they do not slow it down
     const img = t0 ? esc(picUrl(w, t0)) : '';
     return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" ${mindUrl ? `src="${img}"` : `data-src="${img}"`}>` : ''}`
-      + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
+      + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${forWhom(w) ? `<span data-no-i18n>${esc(forWhom(w))}</span> · ` : ''}${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
   }).join('');
   $('btnStart').disabled = !walk;
   renderAud();

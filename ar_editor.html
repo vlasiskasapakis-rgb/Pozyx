@@ -207,7 +207,7 @@
   .about td { vertical-align: top; }
   .about input, .about textarea { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
   .about textarea { min-height: 64px; resize: vertical; }
-  .about .c-title { width: 20%; } .about .c-creator { width: 16%; } .about .c-year { width: 9%; } .about .c-desc { width: 50%; }
+  .about .c-title { width: 18%; } .about .c-creator { width: 14%; } .about .c-year { width: 8%; } .about .c-type { width: 11%; } .about .c-desc { width: 45%; }
   .about tr.busy { opacity: .55; }
   .about textarea[data-k=description] { min-height: 150px; }
   .about .ok-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; }
@@ -272,7 +272,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-16c"></script>
+<script src="i18n_dict.js?v=2026-12-17a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -422,11 +422,12 @@
     <button id="aboutClose">Close</button>
   </div>
   <div class="body">
-    <p class="hint">Once per picture, in one language: the title, the creator, the year and the curator's description, with everything about the work: what it shows and the interesting things to see in it (and where), its story and context, the technique and what it means. The texts read aloud and the walks are written from these fields, without looking at the picture. When you tick "Checked by the curator", the AI uses only these facts, with none of its own. Visitors do not see these fields. Leave a field empty when it is not known. Saved automatically.</p>
+    <p class="hint">Once per picture, in one language: the title, the creator, the year, the type (painting, statue…) and the curator's description, with everything about the work: what it shows and the interesting things to see in it (and where), its story and context, the technique and what it means. The texts read aloud and the walks are written from these fields, without looking at the picture. When you tick "Checked by the curator", the AI uses only these facts, with none of its own. Visitors do not see these fields. Leave a field empty when it is not known. Saved automatically.</p>
     <table class="sizes about">
-      <thead><tr><th></th><th class="c-title">Title</th><th class="c-creator">Creator</th><th class="c-year">Year</th><th class="c-desc">The curator's description</th></tr></thead>
+      <thead><tr><th></th><th class="c-title">Title</th><th class="c-creator">Creator</th><th class="c-year">Year</th><th class="c-type">Type</th><th class="c-desc">The curator's description</th></tr></thead>
       <tbody id="aboutRows"></tbody>
     </table>
+    <datalist id="typeList"></datalist>
   </div>
 </dialog>
 <dialog id="audDialog">
@@ -661,7 +662,7 @@ $('sizesFrom3d').onclick = sizesFrom3d;
    Title, creator, year and the curator's description of each picture, on its image row (supabase/artwork.sql).
    Once per picture, not per language or category; not shown to visitors. Gemini reads them when it
    writes texts and walks, so walks need not send the pictures again. */
-const ABOUT = ['title', 'creator', 'year', 'description'];   // (an older separate "what it shows" goes into the description)
+const ABOUT = ['title', 'creator', 'year', 'art_type', 'description'];   // (an older separate "what it shows" goes into the description)
 const ABOUT_LANG = () => ({ el: 'Greek', it: 'Italian', es: 'Spanish' })[(() => { try { return localStorage.getItem('pozyx.lang'); } catch (e) { return ''; } })()] || 'English';   // the curator's language
 const aboutTimers = new Map();
 let aboutStop = false, aboutRunning = false;
@@ -672,6 +673,7 @@ function aboutOf(t) {   // the line Gemini gets about a picture ('' when nothing
   if (v('title')) bits.push(`title: ${v('title')}`);
   if (v('creator')) bits.push(`creator: ${v('creator')}`);
   if (v('year')) bits.push(`year: ${v('year')}`);
+  if (v('art_type')) bits.push(`type of exhibit: ${v('art_type')}`);
   if (v('shows')) bits.push(`what it shows: ${v('shows')}`);
   if (v('description')) bits.push(`the curator's description: ${v('description')}`);
   return bits.join('; ');
@@ -685,15 +687,20 @@ function aboutCount() { return targets.filter(t => t.about_ok).length; }
 function aboutStateText() { return `${aboutCount()} of ${targets.length} checked by the curator`; }
 // The description as one text: an older "what it shows" first (it is saved into the description at the first edit)
 const descOf = (t) => [String(t.shows || '').trim(), String(t.description || '').trim()].filter(Boolean).join('\n\n');
+// Suggestions for the type, in the page's language (the curator can write any other)
+const TYPES = ['Painting', 'Drawing', 'Print', 'Photograph', 'Statue', 'Sculpture', 'Relief', 'Mosaic', 'Icon', 'Ceramic', 'Textile', 'Object', 'Document'];
 function renderAbout() {
+  const tr = (x) => window.pozyxI18n ? window.pozyxI18n.t(x) : x;
+  $('typeList').innerHTML = TYPES.map(x => `<option value="${esc(tr(x))}">`).join('');
   $('aboutRows').innerHTML = targets.map(t => `<tr data-id="${esc(t.id)}" class="${t.about_ok ? 'checked' : ''}">
       <td><img src="${esc(db.fileUrl(t.image_path))}" alt="" loading="lazy"><div class="nm" data-no-i18n>${esc(t.name)}</div></td>
       <td><input data-k="title" value="${esc(t.title || '')}" aria-label="Title" data-no-i18n></td>
       <td><input data-k="creator" value="${esc(t.creator || '')}" aria-label="Creator" data-no-i18n></td>
       <td><input data-k="year" value="${esc(t.year || '')}" placeholder="e.g. c. 1911" aria-label="Year" data-no-i18n></td>
+      <td><input data-k="art_type" value="${esc(t.art_type || '')}" list="typeList" placeholder="e.g. Painting" aria-label="Type" data-no-i18n></td>
       <td><textarea data-k="description" aria-label="The curator's description" placeholder="What it shows and the interesting things to see (and where), the work's story and context, technique, what it means…" data-no-i18n>${esc(descOf(t))}</textarea>
       <label class="ok-row"><input type="checkbox" data-k="about_ok"${t.about_ok ? ' checked' : ''}> Checked by the curator: the AI writes about this work only from these fields</label></td></tr>`).join('')
-    || '<tr><td colspan="5" class="hint">Upload images first.</td></tr>';
+    || '<tr><td colspan="6" class="hint">Upload images first.</td></tr>';
   $('aboutState').textContent = aboutStateText();
   aboutButtons();
 }
@@ -703,7 +710,7 @@ function aboutButtons() {
   for (const i of $('aboutRows').querySelectorAll('input, textarea')) i.readOnly = !canEdit();
 }
 function aboutMissing(e) {
-  return /title|creator|year|shows|description|about_ok|column/i.test(e.message || '')
+  return /title|creator|year|art_type|shows|description|about_ok|column/i.test(e.message || '')
     ? 'Could not save: the database does not have these fields yet. Run supabase/artwork.sql and supabase/description.sql (on the university server: deploy/update.sh).'
     : `Could not save: ${e.message}`;
 }
@@ -740,10 +747,11 @@ $('aboutRows').addEventListener('input', (e) => {
 // For tests: Gemini looks at the picture and searches Google: { title, creator, year, description }
 async function aboutAskGemini(t) {
   const system = `You help a museum describe the works in its space. Look at the picture and identify the work: search Google to confirm.
-Answer with JSON only, no other words: {"title": "", "creator": "", "year": "", "description": ""}
+Answer with JSON only, no other words: {"title": "", "creator": "", "year": "", "art_type": "", "description": ""}
 - title: the work's real title, in English (with the original title in brackets if different); if it is not a known work, a short descriptive title.
 - creator: the artist or maker; empty if not known for sure.
 - year: when it was made, as the sources give it (e.g. "1911", "c. 1911", "1911–1912"); empty if not known for sure.
+- art_type: what kind of exhibit it is, one or two words in ${ABOUT_LANG()} (e.g. painting, drawing, photograph, statue, sculpture, object).
 - description: a draft for the curator to check, 150 to 300 words, in ${ABOUT_LANG()}: what the work is; what can be seen in it and where (top left, in the middle…) and the details worth noticing (people, animals, symbols, colours, hidden or surprising things); its story and context, the technique, and what it means. Only what is really in the picture or certain about the work; say nothing rather than guess.
 Never guess a name or a date: leave it empty instead.`;
   const notes = lsGet('areditor.notes.' + t.id);
@@ -771,8 +779,9 @@ async function aboutAsk(t) {
   const text = passages.map(x => `[${x.src}${x.p ? `, p. ${x.p}` : ''}]\n${x.t}`).join('\n\n');
   const system = `You help a museum describe the works in its space, only from the museum's own sources. Below are passages from them (with the file and page), then the picture${img ? ' and its image' : "'s name"}.
 Find what the passages say about THIS work. If they do not talk about it, answer {"found": false}. Never use your own knowledge: only what the passages say.
-Answer with JSON only: {"found": true, "title": "", "creator": "", "year": "", "description": ""}
+Answer with JSON only: {"found": true, "title": "", "creator": "", "year": "", "art_type": "", "description": ""}
 - title, creator, year: as the passages give them; empty when they do not say.
+- art_type: what kind of exhibit it is, one or two words in ${ABOUT_LANG()} (e.g. painting, drawing, statue, sculpture, object); empty when not clear.
 - description: in ${ABOUT_LANG()}, 150 to 300 words, in your own words (do not copy long sentences): what the work is, what can be seen in it and the details worth noticing, its story and context, the technique and what it means, as far as the passages say. End with the sources used, e.g. (Book name, p. 42).`;
   const parts = [{ text: `Passages from the museum's sources:\n\n${text}\n\nThe picture: name in the museum's list "${t.name}"` + (aboutOf(t) ? `; what the curator already wrote: ${aboutOf(t)}` : '') + (notes ? `; the curator's notes: ${notes}` : '') }];
   if (img) parts.push({ inline_data: { mime_type: 'image/jpeg', data: img } });

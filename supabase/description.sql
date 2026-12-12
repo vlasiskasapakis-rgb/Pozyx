@@ -4,10 +4,12 @@
 -- Safe to run again.
 alter table ar_targets add column if not exists description text;
 alter table ar_targets add column if not exists about_ok    boolean not null default false;
+alter table ar_targets add column if not exists art_type    text;   -- what the exhibit is: painting, statue…
 do $$ begin
   if to_regclass('public.tw_targets') is not null then
     alter table tw_targets add column if not exists description text;
     alter table tw_targets add column if not exists about_ok    boolean not null default false;
+    alter table tw_targets add column if not exists art_type    text;
   end if;
 end $$;
 notify pgrst, 'reload schema';

@@ -7,7 +7,7 @@
 // the "ar" bucket (the owner writes it, anyone may read it), so no new database table is needed and
 // the AR editor and the visitor app are not touched.
 //
-// { version: 1, walks: [ { id, title: {lang: text}, audience, published, minutes,
+// { version: 1, walks: [ { id, title: {lang: text}, audience, langs: [the languages the curator chose; none: all the twin's], published, minutes,
 //     intro: {lang: text}, outro: {lang: text},
 //     stops: [ { target_id, here: {lang: text}, bridge: {lang: text}, hint: {m, side, wall, around} | null } ],
 //     prompt, updated_at_unix_ms } ] }
