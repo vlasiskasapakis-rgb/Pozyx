@@ -250,7 +250,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-16d';
+const V = '2026-12-16e';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1386,9 +1386,7 @@ $('allDlg').addEventListener('close', async () => {
   data.walks.unshift(w);
   select(w); setDirty();
   withBusy('Could not create the walk', async () => {
-    setBusy('Working out the way from picture to picture…');
-    await roomReady;
-    await drawRoute();
+    drawRoute();   // a free walk: only the exhibits' numbers in 3D, no way to work out (no need to wait)
     if (!write) { pozyxUi.toast(T('The walk is ready: write its texts, or press ✨ Write the narration again. Then Save.')); return; }
     usedModels.clear();
     let missing = [];
@@ -1435,8 +1433,8 @@ $('aiDlg').addEventListener('close', () => {
     if (dirty) { data = await loadWalks(db); setDirty(false); }
     data.walks.unshift(w);
     select(w);
-    setBusy('Working out the way from picture to picture…');
-    await drawRoute();
+    if (isFree(w)) drawRoute();
+    else { setBusy('Working out the way from picture to picture…'); await drawRoute(); }
     let missing = [];
     try { missing = await narrateAllAuds(w); }
     finally {

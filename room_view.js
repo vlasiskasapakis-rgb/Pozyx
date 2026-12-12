@@ -1198,7 +1198,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   async function showRoute(list, progress, opts = {}) {
     if (!opts.dryRun) { clearRoute(); routeSimple = !!opts.simple; }
     if (!model) return null;
-    if (!navGrid) await buildNav(p => progress && progress(`Reading the floor of the model… ${p}%`));
+    // a free walk (opts.noPath) needs no way between the exhibits, so no reading of the floor either
+    if (!navGrid && !opts.noPath) await buildNav(p => progress && progress(`Reading the floor of the model… ${p}%`));
     const stops = [], missing = [];
     for (const it of list) {
       const box = partBox(it.name);
@@ -1234,7 +1235,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
         if (free === null) cameraSpot = floorAt(c);   // only when nothing is in between (a wall, a case)
       }
       const spot = pos ? floorAt(P(pos.x, pos.y, 0)) : cameraSpot || est.spot;
-      const k = navNearest(spot);
+      const k = navGrid ? navNearest(spot) : null;
       const poster = est ? est.poster : spot.clone().setY(spot.y + 1.5);
       stops.push({ ...it, poster, k, frame, face: est ? est.face : null, flat: !!(est && est.flat), measured: !!pos, cameraPlaced: !!cameraSpot, rejected, at: pos || cameraSpot || k === null ? floorAt(new THREE.Vector3(spot.x, planFloorY, spot.z)) : navPoint(k) });
     }
