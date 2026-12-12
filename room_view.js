@@ -294,11 +294,27 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
       await new Promise(r => setTimeout(r, wait));
     }
   }
+  // A model's file never changes (a new upload gets a new name), so the browser keeps it: the 3D view,
+  // the walks and the AR editor open it again from this computer instead of downloading it each time.
+  // Only the last few models are kept.
+  const MODEL_CACHE = 'pozyx-models-v1', MODEL_CACHE_KEEP = 4;
+  async function cachedFetch(u, onWait) {
+    let cache = null;
+    try { cache = await caches.open(MODEL_CACHE); const hit = await cache.match(u); if (hit) return hit; } catch (e) { cache = null; }
+    const res = await fetchPatiently(u, onWait);
+    if (res.ok && cache) {
+      cache.put(u, res.clone()).then(async () => {
+        const keys = await cache.keys();
+        for (const k of keys.slice(0, Math.max(0, keys.length - MODEL_CACHE_KEEP))) await cache.delete(k);
+      }).catch(e => console.warn('model cache', e));
+    }
+    return res;
+  }
   async function fetchModelData(url, parts, onProgress, onWait) {
     const urls = parts && parts.length ? parts : [url];
     const blobs = [];
     for (let i = 0; i < urls.length; i++) {
-      const res = await fetchPatiently(urls[i], onWait);
+      const res = await cachedFetch(urls[i], onWait);
       if (!res.ok) throw new Error(`could not download the model (${res.status}${res.status === 429 ? ': the file server says too many requests; check Usage in Supabase, then try again in a few minutes' : res.status === 404 || res.status === 400 ? ': the file is missing' : ''})`);
       const total = +res.headers.get('content-length') || 0;
       const reader = res.body.getReader(), chunks = [];
@@ -351,7 +367,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
         if (opts.onTextures) opts.onTextures();
       });
     } else {
-      root = (packed ? await loader.parseAsync(await fetchModelData(url, opts.parts, progress, opts.onWait), '') : await loader.loadAsync(url, progress)).scene;
+      const binary = packed || /\.glb(\?|$)/i.test(url);   // one file: downloaded once, then from this computer
+      root = (binary ? await loader.parseAsync(await fetchModelData(url, opts.parts, progress, opts.onWait), '') : await loader.loadAsync(url, progress)).scene;
       setUpright(false);
     }
     planMeshes = [];
