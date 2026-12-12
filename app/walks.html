@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12c"></script>
+<script src="../i18n_dict.js?v=2026-12-12d"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -250,7 +250,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-16e';
+const V = '2026-12-16f';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -654,12 +654,26 @@ function missingRange(w, lg, a, b) {
   for (let i = a; i < b; i++) { if (!txt0(w.stops[i].here, lg)) n++; if (!isFree(w) && i < w.stops.length - 1 && !txt0(w.stops[i].bridge, lg)) n++; }
   return n;
 }
+// How many parts of a long walk go to the AI at once: a free walk's parts and the translations do not
+// depend on each other (an ordered walk is written part after part: each goes on from the one before).
+// A model on the curator's computer answers them together when Ollama allows it (OLLAMA_NUM_PARALLEL).
+const PARALLEL = 2;
+async function inParallel(items, fn) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, async () => { while (next < items.length) await fn(items[next++]); }));
+}
+const chunksOf = (n) => { const out = []; for (let a = 0; a < Math.max(n, 1); a += CHUNK) out.push([a, Math.min(n, a + CHUNK)]); return out; };
 async function writeNarration(w, lg, onlyMissing = false) {
-  const n = w.stops.length, label = $('busy').textContent;
-  for (let a = 0; a < Math.max(n, 1); a += CHUNK) {
-    const b = Math.min(n, a + CHUNK);
-    if (onlyMissing && !missingRange(w, lg, a, b)) continue;
-    if (n > CHUNK) setBusy(label.replace(/ · \d+–\d+ \/ \d+$/, '') + ` · ${a + 1}–${b} / ${n}`);
+  const n = w.stops.length, label = $('busy').textContent.replace(/ · \d+–\d+ \/ \d+$| · \d+ \/ \d+ .*$/, '');
+  const parts = chunksOf(n).filter(([a, b]) => !onlyMissing || missingRange(w, lg, a, b));
+  if (isFree(w)) {   // the parts at once
+    let done = 0;
+    if (n > CHUNK) setBusy(label + ` · 0 / ${n} ${T('exhibits')}`);
+    await inParallel(parts, async ([a, b]) => { await writeChunk(w, lg, onlyMissing, a, b); done += b - a; if (n > CHUNK) setBusy(label + ` · ${done} / ${n} ${T('exhibits')}`); });
+    return;
+  }
+  for (const [a, b] of parts) {
+    if (n > CHUNK) setBusy(label + ` · ${a + 1}–${b} / ${n}`);
     await writeChunk(w, lg, onlyMissing, a, b);
   }
 }
@@ -729,10 +743,9 @@ ${part}Answer with JSON only: {"intro": "", "stops": [{"here": ""}], "outro": ""
 }
 // 3. The other languages, translated from one (a long walk in parts)
 async function translateNarration(w, from, to, onlyMissing = false) {
-  const n = w.stops.length;
-  for (let a = 0; a < Math.max(n, 1); a += CHUNK) {
-    const b = Math.min(n, a + CHUNK);
-    if (onlyMissing && !missingRange(w, to, a, b)) continue;
+  const n = w.stops.length, label = $('busy').textContent.replace(/ · \d+ \/ \d+ .*$/, '');
+  let done = 0;
+  await inParallel(chunksOf(n).filter(([a, b]) => !onlyMissing || missingRange(w, to, a, b)), async ([a, b]) => {
     const src = { stops: w.stops.slice(a, b).map(s => isFree(w) ? { here: (s.here || {})[from] || '' } : { here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' }) };
     if (a === 0) { src.title = pick(w.title, from); src.intro = pick(w.intro, from); }
     if (b === n) src.outro = pick(w.outro, from);
@@ -742,7 +755,9 @@ async function translateNarration(w, from, to, onlyMissing = false) {
     if (a === 0) { w.title = set(w.title, ans.title); w.intro = set(w.intro, ans.intro); }
     if (b === n) w.outro = set(w.outro, ans.outro);
     for (let i = a; i < b; i++) { const s = w.stops[i], x = (ans.stops || [])[i - a] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, x.bridge); }
-  }
+    done += b - a;
+    if (n > CHUNK) setBusy(label + ` · ${done} / ${n} ${T('stops')}`);
+  });
 }
 // The texts still empty in one language for the category shown (the walk's title is shared)
 const txt = (o, lg) => String((o || {})[lg] || '').trim();
