@@ -54,13 +54,13 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12d"></script>
+<script src="../i18n_dict.js?v=2026-12-12e"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
 <main>
   <div class="top" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><a id="back" class="muted small" href="index.html">← Back to the twin</a><select data-lang-picker style="width:auto"></select></div>
-  <h1>Map the images</h1>
+  <h1 id="pageTitle">Map the images</h1>
   <p id="msg" class="msg"></p>
 
   <section id="intro" class="card" hidden>
@@ -862,10 +862,18 @@ function saveProgress() {
   try { localStorage.setItem(PROGRESS_KEY(), JSON.stringify({ v: 1, savedAt: Date.now(), map: m })); } catch (e) {}
   savedMap = { ...m, savedAt: Date.now(), from: 'phone' };
 }
+// a model's file never changes (a new upload gets a new name): kept in the browser, as the 3D views keep it
+async function cachedModel(u) {
+  let cache = null;
+  try { cache = await caches.open('pozyx-models-v1'); const hit = await cache.match(u); if (hit) return hit; } catch (e) { cache = null; }
+  const res = await fetch(u);
+  if (res.ok && cache) cache.put(u, res.clone()).catch(() => {});
+  return res;
+}
 async function mapOfGlb(room) {
   const parts = ((room.model_files || {})[':parts'] || []);
   const blobs = [];
-  for (const p of (parts.length ? parts : [room.model_path])) { const res = await fetch(db.fileUrl(p)); if (!res.ok) return null; blobs.push(await res.blob()); }
+  for (const p of (parts.length ? parts : [room.model_path])) { const res = await cachedModel(db.fileUrl(p)); if (!res.ok) return null; blobs.push(await res.blob()); }
   let blob = new Blob(blobs);
   if (/\.gz$/i.test(room.model_path)) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
   const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), '');
@@ -1279,15 +1287,30 @@ async function loadRecognition() {
     targets = await db.request('ar_targets?select=*&order=created_at_unix_ms.asc');
   } catch (e) { msg(`Could not load: ${e.message}`, 'err'); return; }
   if (!targets.length) { msg('This twin has no AR images yet: add them in the AR editor first.', 'err'); return; }
-  $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" loading="lazy" ${thumbAttrs(db, t)}>${i + 1}. ${esc(t.name)}</figure>`).join('');
-  $('intro').hidden = false;
+  // "Correct the positions" (#adjust): straight to the model, without the mapping's start screen
+  const ADJUST = location.hash === '#adjust';
+  if (ADJUST) {
+    $('pageTitle').textContent = tr('Correct the positions'); document.title = tr('Correct the positions');
+    msg('Loading the saved positions and the model…');
+  } else {
+    $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" loading="lazy" ${thumbAttrs(db, t)}>${i + 1}. ${esc(t.name)}</figure>`).join('');
+    $('intro').hidden = false;
+  }
   $('btnStart').disabled = false;
   // the recognition is only for mapping with the phone: not loaded to correct the positions on a computer
   (async () => {
     const ar = location.hash !== '#adjust' && navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
     if (ar) ensureRecognition(); else $('recInfo').textContent = '';
   })();
-  findSavedMap().then(() => { if (location.hash === '#adjust' && savedMap) startAdjust(); });
+  findSavedMap().then(() => {
+    if (!ADJUST) return;
+    if (savedMap) { startAdjust(); return; }
+    // nothing mapped yet: the mapping's start screen after all
+    $('pageTitle').textContent = tr('Map the images'); document.title = tr('Map the images');
+    $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" loading="lazy" ${thumbAttrs(db, t)}>${i + 1}. ${esc(t.name)}</figure>`).join('');
+    $('intro').hidden = false;
+    msg('No positions saved yet: map the images with the phone first.', 'err');
+  });
   // a small copy of each photograph (at most 512 px): for the marks in AR, the thumbnail and the model
 })();
 // The pictures' images (at most 512 px) for the model and the marks: only once they are needed (mapping
