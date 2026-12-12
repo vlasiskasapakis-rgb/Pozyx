@@ -51,7 +51,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-17a"></script>
+<script src="../i18n_dict.js?v=2026-12-17b"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -754,19 +754,28 @@ $('btnRename').onclick = async () => {
     $('setMsg').textContent = 'Saved.'; $('setMsg').className = 'msg ok'; pozyxUi.toast('Saved.');
   } catch (e) { $('setMsg').textContent = e.message; $('setMsg').className = 'msg err'; }
 };
+const T = (x) => window.pozyxI18n ? window.pozyxI18n.t(x) : x;
 $('btnDelete').onclick = async () => {
-  if ((await pozyxUi.askText(`To delete "${twin.name}" and everything in it, write its name:`, { ok: 'Delete', danger: true })) !== twin.name) return;
+  // the name as written, without spaces at the ends, capitals or accents mattering
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const typed = await pozyxUi.askText(`To delete "${twin.name}" and everything in it, write its name:`, { ok: 'Delete', danger: true });
+  if (typed == null) return;   // cancelled
+  if (norm(typed) !== norm(twin.name)) { pozyxUi.toast(T('The name does not match: nothing was deleted.'), 'err'); return; }
+  $('btnDelete').disabled = true;
   try {
-    // its files first (the rows that name them go with the twin)
-    const t = await db.request('ar_targets?select=image_path').catch(() => []);
-    const o = await db.request('ar_overlays?select=asset_path').catch(() => []);
-    const p = await db.request('ar_published?select=mind_path').catch(() => []);
-    const paths = [...t.map(x => x.image_path), ...o.map(x => x.asset_path), ...p.map(x => x.mind_path), ...roomFiles()].filter(Boolean);
-    if (!roomCfg) { try { const r = (await db.request('room_model?select=*'))[0]; if (r) paths.push(r.model_path, ...Object.values(r.model_files || {}).flat()); } catch (e) {} }
-    for (let i = 0; i < paths.length; i += 200) await db.removeFiles(paths.filter(Boolean).slice(i, i + 200));
-    await db.request(`twins?id=eq.${encodeURIComponent(twinId)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    // its files first (the rows that name them go with the twin); a file that cannot be removed does not stop it
+    try {
+      const t = await db.request('ar_targets?select=image_path').catch(() => []);
+      const o = await db.request('ar_overlays?select=asset_path').catch(() => []);
+      const p = await db.request('ar_published?select=mind_path').catch(() => []);
+      const paths = [...t.map(x => x.image_path), ...o.map(x => x.asset_path), ...p.map(x => x.mind_path), ...roomFiles()].filter(x => typeof x === 'string' && x);
+      if (!roomCfg) { try { const r = (await db.request('room_model?select=*'))[0]; if (r) paths.push(r.model_path, ...Object.values(r.model_files || {}).flat().filter(x => typeof x === 'string')); } catch (e) {} }
+      for (let i = 0; i < paths.length; i += 200) await db.removeFiles(paths.filter(Boolean).slice(i, i + 200)).catch(e => console.warn('files', e));
+    } catch (e) { console.warn('files', e); }
+    const gone = await db.request(`twins?id=eq.${encodeURIComponent(twinId)}&select=id`, { method: 'DELETE', prefer: 'return=representation' });
+    if (!Array.isArray(gone) || !gone.length) throw new Error(T('the database did not delete it: only the account that made this Digital Twin can delete it.'));
     location.href = 'index.html';
-  } catch (e) { pozyxUi.toast('Could not delete: ' + e.message, 'err'); }
+  } catch (e) { pozyxUi.toast(T('Could not delete:') + ' ' + e.message, 'err', 12000); $('btnDelete').disabled = false; }
 };
 
 /* ---------- start ---------- */

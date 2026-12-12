@@ -1,6 +1,8 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"The name does not match: nothing was deleted.":{"el": "Το όνομα δεν ταιριάζει: δεν σβήστηκε τίποτα.", "it": "Il nome non corrisponde: non è stato eliminato nulla.", "es": "El nombre no coincide: no se ha eliminado nada."},
+"the database did not delete it: only the account that made this Digital Twin can delete it.":{"el": "η βάση δεν το έσβησε: μόνο ο λογαριασμός που έφτιαξε αυτό το Ψηφιακό Δίδυμο μπορεί να το σβήσει.", "it": "il database non l'ha eliminato: solo l'account che ha creato questo Gemello Digitale può eliminarlo.", "es": "la base de datos no lo eliminó: solo la cuenta que creó este Gemelo Digital puede eliminarlo."},
 "+ Walk with all the exhibits…":{"el": "+ Περίπατος με όλα τα εκθέματα…", "it": "+ Percorso con tutte le opere…", "es": "+ Recorrido con todas las obras…"},
 "+ Walk with all the exhibits":{"el": "+ Περίπατος με όλα τα εκθέματα", "it": "+ Percorso con tutte le opere", "es": "+ Recorrido con todas las obras"},
 "Every exhibit of the AR editor, in the order they were uploaded: then write its texts from About the pictures":{"el": "Όλα τα εκθέματα του AR editor, με τη σειρά που ανέβηκαν· μετά γράφονται τα κείμενά του από τα «Για τους πίνακες»", "it": "Tutte le opere dell'editor AR, nell'ordine di caricamento; poi i testi si scrivono da «Sulle opere»", "es": "Todas las obras del editor AR, en el orden en que se subieron; luego los textos se escriben desde «Sobre las obras»"},
