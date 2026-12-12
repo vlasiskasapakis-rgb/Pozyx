@@ -116,6 +116,9 @@ export function hintShort(h) {
    them, so the phone downloads and starts faster. sig notes each picture's image file: when one is
    replaced in the AR editor the walk's file is out of date and the walk page uses the published one
    until the walk is saved again. */
+// A free walk: the visitor sees the exhibits in any order, each with its own text; no way from one to the next.
+// A walk of all the exhibits is free unless the curator turned it off.
+export function isFree(w) { return !!w && (w.free != null ? !!w.free : !!w.all); }
 export function walkTargetIds(w) { return [...new Set((w.stops || []).map(s => s.target_id))]; }
 export function mindSig(w, targetById) {
   // the order does not matter (the file lists its own pictures in target_ids): reordering keeps it

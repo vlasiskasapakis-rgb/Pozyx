@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-17d"></script>
+<script src="../i18n_dict.js?v=2026-12-12b"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -121,6 +121,7 @@
           <div class="f" style="flex:1; min-width:180px"><span>For</span><div id="wAuds" class="audchk"></div></div>
           <div class="f" style="flex:1; min-width:180px" id="wLangsRow"><span>Languages</span><div id="wLangs" class="audchk"></div></div>
           <label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wPub" style="width:auto"> On visitors' phones</label>
+          <label class="chk" style="display:flex;gap:6px;align-items:center" title="The visitor sees the exhibits in any order: each has its own text, with no way from one to the next"><input type="checkbox" id="wFree" style="width:auto"> Free walk (any order)</label>
           <label class="chk" style="display:flex;gap:6px;align-items:center" title="The texts, pictures, sounds, videos and 3D models placed on each picture in the AR editor appear on it during the walk too"><input type="checkbox" id="wAr" style="width:auto"> Show the pictures' AR content</label>
           <a class="btn small" id="wArEdit" href="#" title="Give this walk its own AR on its pictures, starting from the AR editor's; the AR editor's content does not change">✏️ This walk's AR…</a>
         </div>
@@ -247,7 +248,7 @@
 <script type="module">
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind } from '../mind_cache.js?v=2026-12-17a';
-import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10m';
+import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
 const V = '2026-12-16c';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
@@ -639,7 +640,7 @@ const CHUNK = 12;
 const txt0 = (o, lg) => String((o || {})[lg] || '').trim();
 function missingRange(w, lg, a, b) {
   let n = (a === 0 && !txt0(w.intro, lg) ? 1 : 0) + (b === w.stops.length && !txt0(w.outro, lg) ? 1 : 0);
-  for (let i = a; i < b; i++) { if (!txt0(w.stops[i].here, lg)) n++; if (i < w.stops.length - 1 && !txt0(w.stops[i].bridge, lg)) n++; }
+  for (let i = a; i < b; i++) { if (!txt0(w.stops[i].here, lg)) n++; if (!isFree(w) && i < w.stops.length - 1 && !txt0(w.stops[i].bridge, lg)) n++; }
   return n;
 }
 async function writeNarration(w, lg, onlyMissing = false) {
@@ -652,6 +653,7 @@ async function writeNarration(w, lg, onlyMissing = false) {
   }
 }
 async function writeChunk(w, lg, onlyMissing, a, b) {
+  if (isFree(w)) return writeFreeChunk(w, lg, onlyMissing, a, b);
   const aud = audName(w.audience) || 'all visitors', n = w.stops.length;
   const parts = [];
   if (a > 0) {   // what came before, so the story goes on
@@ -686,13 +688,41 @@ ${part}Answer with JSON only: {"title": "", "intro": "", "stops": [{"here": "", 
   if (b === n) w.outro = set(w.outro, ans.outro);
   for (let i = a; i < b; i++) { const s = w.stops[i], x = st[i - a] || {}; s.here = set(s.here, x.here); s.bridge = set(s.bridge, i < n - 1 ? x.bridge : ''); }
 }
+// A free walk: one text per exhibit, on its own (the visitor may come to it first or last), no way to the next
+async function writeFreeChunk(w, lg, onlyMissing, a, b) {
+  const aud = audName(w.audience) || 'all visitors', n = w.stops.length;
+  const parts = [];
+  for (let i = a; i < b; i++) {
+    const t = targetById.get(w.stops[i].target_id);
+    if (!t) continue;
+    parts.push({ text: `Exhibit ${i + 1}: "${t.name}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '') });
+  }
+  const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.slice(a, b).map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], n > CHUNK ? 6000 : 10000);
+  if (bg) parts.unshift({ text: `Background from the museum's sources:\n${bg}` });
+  parts.push({ text: `Write everything in ${langName(lg)}, for ${aud}.` });
+  const part = n > CHUNK ? `These are some of the ${n} exhibits: write exhibits ${a + 1} to ${b} only.${a > 0 ? ' Leave "intro" empty.' : ''}${b < n ? ' Leave "outro" empty.' : ''}\n` : '';
+  const system = `You write the texts of a free museum walk: the visitor walks around as they like and points their phone at any exhibit, in any order; the phone then tells them about that exhibit.
+Write in ${langName(lg)} only, for ${aud}: match their age (for children: simple words, short sentences, questions, things to find in the work).
+For each exhibit, "here": what the visitor hears in front of it: 3 to 6 sentences (at most 100 words) about the work and what to notice in it. Each text stands on its own: do not refer to other exhibits, to an order, to "the next" or "the previous" one, and give no directions.
+Also "intro" (1 to 2 sentences: welcome, walk around freely and point the camera at any exhibit) and "outro" (1 sentence that thanks the visitor).
+Call each work by its type when one is given (painting, statue…), not always "picture".
+Sources: "About the work" (title, creator, year, type, the curator's description) and what the museum says come from the curator: follow them and never contradict them. For a work marked CHECKED, use only those facts about it: add no names, dates, places, events or meanings from your own knowledge. For the other works, add what you know about the works, their creators and their time. Mention a detail to look at only if it is in the curator's description or certain for this work. Include a name, date or number only if you are sure. Plain text: no markdown, no emoji, no lists.
+${SRC_RULE}
+${part}Answer with JSON only: {"intro": "", "stops": [{"here": ""}], "outro": ""} with exactly ${b - a} stops in the same order.`;
+  const ans = await geminiJson(system, parts);
+  const st = Array.isArray(ans.stops) ? ans.stops : [];
+  const set = (o, v) => { o = o && typeof o === 'object' ? o : {}; if (v && !(onlyMissing && txt0(o, lg))) o[lg] = clean(v); return o; };
+  if (a === 0) w.intro = set(w.intro, ans.intro);
+  if (b === n) w.outro = set(w.outro, ans.outro);
+  for (let i = a; i < b; i++) { const s = w.stops[i]; s.here = set(s.here, (st[i - a] || {}).here); s.bridge = {}; }
+}
 // 3. The other languages, translated from one (a long walk in parts)
 async function translateNarration(w, from, to, onlyMissing = false) {
   const n = w.stops.length;
   for (let a = 0; a < Math.max(n, 1); a += CHUNK) {
     const b = Math.min(n, a + CHUNK);
     if (onlyMissing && !missingRange(w, to, a, b)) continue;
-    const src = { stops: w.stops.slice(a, b).map(s => ({ here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' })) };
+    const src = { stops: w.stops.slice(a, b).map(s => isFree(w) ? { here: (s.here || {})[from] || '' } : { here: (s.here || {})[from] || '', bridge: (s.bridge || {})[from] || '' }) };
     if (a === 0) { src.title = pick(w.title, from); src.intro = pick(w.intro, from); }
     if (b === n) src.outro = pick(w.outro, from);
     const system = `You translate the narration of a museum walk from ${langName(from)} into ${langName(to)}. Keep the meaning, the tone for ${audName(w.audience) || 'all visitors'}, the directions (meters, left/right) and the JSON structure exactly, with all ${b - a} stops and every field; translate only the texts. Answer with JSON only.`;
@@ -707,7 +737,7 @@ async function translateNarration(w, from, to, onlyMissing = false) {
 const txt = (o, lg) => String((o || {})[lg] || '').trim();
 function missingIn(w, lg) {
   let n = (txt(w.intro, lg) ? 0 : 1) + (txt(w.outro, lg) ? 0 : 1);
-  w.stops.forEach((s, i) => { if (!txt(s.here, lg)) n++; if (i < w.stops.length - 1 && !txt(s.bridge, lg)) n++; });
+  w.stops.forEach((s, i) => { if (!txt(s.here, lg)) n++; if (!isFree(w) && i < w.stops.length - 1 && !txt(s.bridge, lg)) n++; });
   return n;
 }
 // Every category and language with texts still empty: [{ aud, lang, n }]
@@ -856,6 +886,7 @@ function select(w) {
   renderAuds();
   $('wPub').checked = !!cur.published;
   $('wAr').checked = cur.ar !== false;
+  $('wFree').checked = isFree(cur);
   renderTexts();
   renderStops();
   renderInfo();
@@ -881,6 +912,10 @@ $('wIntro').oninput = () => { cur.intro = setText(cur.intro, $('wIntro').value);
 $('wOutro').oninput = () => { cur.outro = setText(cur.outro, $('wOutro').value); setDirty(); renderInfo(); };
 $('wPub').onchange = () => { cur.published = $('wPub').checked; setDirty(); renderList(); };
 $('wAr').onchange = () => { cur.ar = $('wAr').checked; setDirty(); };
+$('wFree').onchange = () => {
+  cur.free = $('wFree').checked; setDirty(); renderStops(); renderMissing(); renderInfo();
+  if (cur.stops.some(s => Object.values(s.here || {}).some(Boolean))) pozyxUi.toast(T(cur.free ? 'A free walk: ✨ Write the narration again for texts that stand on their own, without the way to the next.' : 'A walk in order: ✨ Write the narration again for the way from one to the next.'));
+};
 
 // The walk's own AR on a picture (mode 'walk:<id>', edited in the AR editor opened from here)
 const ownAr = (w, tid) => overlays.some(o => o.target_id === tid && o.mode === 'walk:' + w.id);
@@ -889,7 +924,7 @@ function renderStops() {
   const n = cur.stops.length;
   $('stops').innerHTML = cur.stops.map((s, i) => {
     const t = targetById.get(s.target_id);
-    const next = i < n - 1;
+    const next = i < n - 1 && !isFree(cur);
     return `<li class="stop" data-i="${i}">
       <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" src="${esc(thumbUrl(t))}">` : ''}
         <div class="nm"><b data-no-i18n>${esc(t ? t.name : T('(deleted image)'))}</b>
@@ -1332,7 +1367,7 @@ $('allDlg').addEventListener('close', async () => {
   if (write && !(await needKey())) return;
   const aud = auds[0] || '', title = $('allTitle').value.trim() || T('All the exhibits');
   const w = { id: newId(), title: {}, audience: aud, audiences: [aud], langs, published: false, intro: {}, outro: {},
-    prompt: 'A walk through all the exhibits of this space, one after the other, in this order.', all: true,
+    prompt: 'A free walk through all the exhibits of this space, in any order.', all: true, free: true,
     stops: targets.map(t => ({ target_id: t.id, here: {}, bridge: {}, hint: null })) };
   const first = LANGS(w).includes(lang) ? lang : LANGS(w)[0];
   w.title[first] = title;

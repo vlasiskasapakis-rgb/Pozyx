@@ -68,7 +68,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-17d"></script>
+<script src="i18n_dict.js?v=2026-12-12b"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -112,7 +112,7 @@ import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { centreIsOn, addLights, buildTargetGroup, mixersIn, mediaIn } from './ar_scene.js?v=2026-12-11a';
 import { subtitlePieces, speakPiece, readMs } from './narration.js?v=2026-12-10j';
-import { loadWalks, pick, hintShort, walkMindOk, walkAudiences, switchAudience, walkTextObjects } from './walks.js?v=2026-12-10m';
+import { loadWalks, pick, hintShort, walkMindOk, walkAudiences, switchAudience, walkTextObjects, isFree } from './walks.js?v=2026-12-12a';
 
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb;
@@ -326,7 +326,8 @@ function startRun() { run = newId(); arrivedAt = 0; logEvt('start', 0); }
 
 /* ---------- the steps of the walk ---------- */
 let spoken = '', note = '';
-function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now(), run, arrivedAt })); } catch (e) {} }
+let seenSet = new Set();   // free walk: the exhibits the visitor has been in front of
+function save() { try { localStorage.setItem(KEY(), JSON.stringify({ ...step, t: Date.now(), run, arrivedAt, seenIds: [...seenSet] })); } catch (e) {} }
 function go(i, at) {
   stopMedia();
   showAll = false;
@@ -335,12 +336,14 @@ function go(i, at) {
   if (at && i < n && !(was.at && was.i === i)) { arrivedAt = Date.now(); logEvt('arrive', i); }
   if (i >= n && was.i < n) logEvt('finish', n);
   step = { i, at };
+  if (at && i >= 0 && i < n) seenSet.add(walk.stops[i].target_id);
   note = '';
   save();
   render(true);
 }
 function stopTarget(i) { const s = walk.stops[i]; return s ? targetById.get(s.target_id) : null; }
 function render(say) {
+  if (isFree(walk)) return renderFree(say);
   const n = walk.stops.length, { i, at } = step;
   $('prog').innerHTML = walk.stops.map((s, k) => `<i class="${k < i || (k === i && at) ? 'done' : k === i ? 'now' : ''}"></i>`).join('');
   let title, body = '', acts = '', text = '';
@@ -378,16 +381,55 @@ function render(say) {
   $('sayAll').classList.toggle('on', showAll);
   if (say) { spoken = text; if (text) playSubs(text); else { stopSubs(); $('say').hidden = true; } }
 }
+// A free walk: no order. Looking around (i = -1), or in front of exhibit i, or the end (i = n)
+function renderFree(say) {
+  const n = walk.stops.length, { i, at } = step;
+  $('prog').innerHTML = walk.stops.map((s) => `<i class="${seenSet.has(s.target_id) ? 'done' : ''}"></i>`).join('');
+  const count = walk.stops.filter(s => seenSet.has(s.target_id)).length;
+  let title, body = '', acts = '', text = '';
+  if (i >= n) {
+    title = T('The end');
+    text = txt(walk.outro) || T('Thank you for the visit!');
+    body = full(text);
+    acts = `<button type="button" data-act="restart">↺ ${T('From the start')}</button><span class="spacer"></span><button type="button" data-act="close" class="go">${T('Finish')}</button>`;
+    $('stepNo').textContent = '';
+  } else if (!at || i < 0) {
+    title = T('Point the camera at any exhibit');
+    text = count ? '' : txt(walk.intro);
+    body = full(text) + `<p class="small">${T('Walk around freely: each exhibit of the walk opens its own story when the camera sees it.')}</p>`
+      + (note ? `<div class="note">${note}</div>` : '');
+    acts = `<span class="spacer"></span><button type="button" data-act="end">${T('Finish the walk')}</button>`;
+    $('stepNo').textContent = T(`Seen: ${count} of ${n}`);
+  } else {
+    const t = stopTarget(i);
+    title = t ? t.name : '';
+    text = txt(walk.stops[i].here);
+    const more = t && arItems(t).length ? `<div class="note">✨ ${T('The picture has more to see: keep the camera on it.')}${arItems(t).some(o => o.kind === 'audio' || o.kind === 'video') ? ' ' + T('Tap a sound or video on it to play it.') : ''}</div>` : '';
+    body = full(text) + more + (note ? `<div class="note">${note}</div>` : '');
+    acts = `<button type="button" data-act="look">← ${T('Another exhibit')}</button><span class="spacer"></span><button type="button" data-act="end">${T('Finish the walk')}</button>`;
+    $('stepNo').textContent = T(`Seen: ${count} of ${n}`);
+  }
+  $('stepTitle').textContent = title;
+  $('stepTitle').toggleAttribute('data-no-i18n', !!at && i >= 0 && i < n);
+  $('cardBody').innerHTML = body;
+  $('actions').innerHTML = acts;
+  $('card').classList.remove('min'); $('btnMin').textContent = '▾';
+  $('sayAll').hidden = !text;
+  $('sayAll').classList.toggle('on', showAll);
+  if (say) { spoken = text; if (text) playSubs(text); else { stopSubs(); $('say').hidden = true; } }
+}
 // The whole text in the card, only when ☰ asks for it (otherwise it runs as subtitles)
 function full(text) { return showAll && text ? `<p class="txt" data-no-i18n>${esc(text)}</p>` : ''; }
 $('actions').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const { i, at } = step, a = b.dataset.act;
-  if (a === 'next') go(i + 1, false);
+  if (a === 'look') go(-1, false);
+  else if (a === 'end') go(walk.stops.length, false);
+  else if (a === 'next') go(i + 1, false);
   else if (a === 'skip') { logEvt('skip', i); go(i + 1, false); }
   else if (a === 'back') { if (at) go(i, false); else go(Math.max(0, i - 1), true); }
-  else if (a === 'restart') { leaveStop(); step = { i: 0, at: false }; startRun(); go(0, false); }
+  else if (a === 'restart') { leaveStop(); const s0 = isFree(walk) ? -1 : 0; step = { i: s0, at: false }; seenSet = new Set(); startRun(); go(s0, false); }
   else if (a === 'close') { stopSubs(); leaveStop(); sendEvents(true); try { localStorage.removeItem(KEY()); } catch (err) {} location.reload(); }
 });
 $('cardBody').addEventListener('click', (e) => {
@@ -406,6 +448,14 @@ function onSeen(id) {
   if (id !== seen.id) { seen = { id, since: t }; return; }
   if (!id || t - seen.since < ARRIVE_MS) return;
   const n = walk.stops.length, { i, at } = step;
+  if (isFree(walk)) {   // any exhibit of the walk opens its own text
+    if (i >= n) return;
+    const k = walk.stops.findIndex(s => s.target_id === id);
+    if (k >= 0) { if (!(at && k === i)) { go(k, true); seen.since = Infinity; } return; }
+    const msg = `<span>${T('This picture is not part of the walk:')} <b data-no-i18n>${esc((targetById.get(id) || {}).name || '')}</b></span>`;
+    if (note !== msg) { note = msg; render(false); }
+    return;
+  }
   if (i >= n) return;
   const want = walk.stops[i].target_id;
   if (!at && id === want) { go(i, true); seen.since = Infinity; return; }
@@ -519,7 +569,8 @@ async function startAR() {
     if (saved && Date.now() - saved.t < 3 * 3600 * 1000 && saved.i <= walk.stops.length) {
       step = { i: saved.i, at: !!saved.at };
       run = saved.run || ''; arrivedAt = saved.arrivedAt || 0;   // the same visitor's walk goes on
-    }
+      seenSet = new Set(saved.seenIds || []);
+    } else if (isFree(walk)) step = { i: -1, at: false };
     if (!run) startRun();
     save();
     renderVoice();
