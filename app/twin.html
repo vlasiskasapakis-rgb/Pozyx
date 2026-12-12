@@ -51,7 +51,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-17b"></script>
+<script src="../i18n_dict.js?v=2026-12-17c"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -67,8 +67,8 @@
 
   <div id="page" hidden class="list" style="gap:14px">
     <div class="tabs" role="tablist">
-      <button role="tab" data-tab="ar" aria-selected="true">AR content</button>
-      <button role="tab" data-tab="app" aria-selected="false">Visitor app</button>
+      <button role="tab" data-tab="ar" aria-selected="true">Exhibits</button>
+      <button role="tab" data-tab="app" aria-selected="false" hidden>Visitor app</button>
       <button role="tab" data-tab="visitors" aria-selected="false">Visitor behaviour</button>
       <button role="tab" data-tab="space" aria-selected="false">3D space</button>
       <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
@@ -77,7 +77,7 @@
     </div>
 
     <section data-panel="ar" class="list">
-      <p class="muted small">The images visitors point their phone at, and what appears on them. Publish to send changes to the phones. <a id="editorOwn" target="_blank" rel="noopener">Open in its own tab</a></p>
+      <p class="muted small">The exhibits of the space: their images (the phone recognises them), what the curator knows about each one and its size. The walks are made from them. <a id="editorOwn" target="_blank" rel="noopener">Open in its own tab</a></p>
       <div id="steps" class="steps" hidden>
         <b>Getting started</b>
         <ol id="stepList"></ol>
@@ -216,23 +216,23 @@ async function renderSteps() {
   try { hidden = localStorage.getItem(stepsKey()) === '1'; } catch (e) {}
   if (hidden) { $('steps').hidden = true; return; }
   const count = (q) => db.request(q).then(r => r.length).catch(() => 0);
-  const [aud, lang, targets, items, pub, looks] = await Promise.all([
-    count('ar_audiences?select=id&limit=1'), count('ar_languages?select=code&limit=1'),
-    db.request('ar_targets?select=id&order=created_at_unix_ms.asc').catch(() => []), count('ar_overlays?select=id&limit=1'),
-    db.request('ar_published?select=target_ids').catch(() => []), count('looks?select=id&limit=1')]);
+  const [targets, pub, walks] = await Promise.all([
+    db.request('ar_targets?select=*&order=created_at_unix_ms.asc').catch(() => []),
+    db.request('ar_published?select=target_ids').catch(() => []),
+    fetch(db.fileUrl('walks/walks.json') + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => (d && d.walks) || []).catch(() => [])]);
   const ids = targets.map(t => t.id), p = pub[0];
   const published = !!(p && ids.length && p.target_ids.length === ids.length && p.target_ids.every((id, i) => id === ids[i]));
+  const all = (f) => ids.length > 0 && targets.every(f);
   const steps = [
-    [aud > 0, 'Visitor categories', 'Categories… in the editor'],
-    [lang > 0, 'Languages', 'Languages… in the editor'],
-    [ids.length > 0, 'AR images', 'Upload images'],
-    [items > 0, 'Content on the images', 'Add text, image, 3D model, audio or video'],
+    [ids.length > 0, 'Exhibit images', 'Upload the images of the exhibits'],
+    [all(t => t.title || t.description), 'Information', 'Title, creator, year, type and description of each exhibit'],
+    [all(t => t.width_m), 'Sizes', 'The real size of each exhibit (or from the 3D model)'],
     [published, 'Publish to phone', 'Publish to phone, after adding or changing images'],
-    [looks > 0, 'Share the visitor app', '<a href="#app" data-go="app">Visitor app</a>: the link or QR code for the phones'],
+    [walks.length > 0, 'Walks', 'Walks: make a walk for each visitor category'],
   ];
   const next = steps.findIndex(x => !x[0]);
   $('stepList').innerHTML = steps.map(([done, name, how], i) =>
-    `<li class="${done ? 'done' : i === next ? 'next' : ''}" title="${esc(how.replace(/<[^>]+>/g, ''))}"><i>${done ? '✓' : i + 1}</i>${i === 5 && !done ? `<a href="#app" data-go="app">${esc(name)}</a>` : esc(name)}</li>`).join('');
+    `<li class="${done ? 'done' : i === next ? 'next' : ''}" title="${esc(how.replace(/<[^>]+>/g, ''))}"><i>${done ? '✓' : i + 1}</i>${i === 4 && !done ? `<a href="walks.html?id=${encodeURIComponent(twinId)}">${esc(name)}</a>` : esc(name)}</li>`).join('');
   $('steps').hidden = next < 0;   // all done: nothing to show
   clearTimeout(stepsTimer);
   if (next >= 0 && tab === 'ar') stepsTimer = setTimeout(renderSteps, 6000);   // the editor works in its frame: look again now and then
@@ -796,7 +796,7 @@ $('btnDelete').onclick = async () => {
   $('page').hidden = false;
   renderApp();
   const start = location.hash.slice(1);
-  setTab(['ar', 'app', 'visitors', 'space', 'settings'].includes(start) ? start : 'ar');
+  setTab(['ar', 'visitors', 'space', 'settings'].includes(start) ? start : 'ar');   // the visitor app (AR viewer) is not offered: the walks are
 })();
 </script>
 </body>

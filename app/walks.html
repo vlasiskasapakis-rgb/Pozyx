@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-17b"></script>
+<script src="../i18n_dict.js?v=2026-12-17c"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -100,6 +100,7 @@
         <button id="btnAiWalk" class="primary">✨ New walk with Gemini…</button>
         <button id="btnAll" title="Every exhibit of the AR editor, in the order they were uploaded: then write its texts from About the pictures">+ Walk with all the exhibits…</button>
         <button id="btnEmpty">+ Empty walk</button>
+        <button id="btnCats" title="The visitor categories (e.g. Children, Adults) and the languages of the walks">👥 Visitor categories and languages…</button>
         <button id="btnAiKey" class="link" title="Which AI writes the walks: Google Gemini or a model of your own (e.g. Krikri on Ollama)">AI model…</button> <span id="aiWho" class="muted small" data-no-i18n></span>
       </div>
       <div id="walkList" class="list wlist"></div>
@@ -194,6 +195,21 @@
       <button type="button" id="mTest">Test the connection</button> <span id="mTestMsg" class="small"></span>
     </div>
     <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="catDlg" class="wd">
+  <form method="dialog">
+    <h2>Visitor categories and languages</h2>
+    <p class="muted small">Each walk is for one visitor category and in the languages you choose for it. On the phone, visitors see under each walk who it is for.</p>
+    <h3 style="margin:4px 0 0">Visitor categories</h3>
+    <div id="catRows" class="list" style="gap:8px"></div>
+    <div class="row"><input type="text" id="catNew" placeholder="New category, e.g. Children" aria-label="New category" style="flex:1"><button type="button" id="catAdd" class="primary">Add</button></div>
+    <h3 style="margin:8px 0 0">Languages</h3>
+    <div id="langRows2" class="row" style="gap:8px"></div>
+    <div class="row"><select id="langNew2" style="flex:1"></select><button type="button" id="langAdd2" class="primary">Add</button></div>
+    <p class="muted small" id="catMsg" data-no-i18n></p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Close</button></div>
   </form>
 </dialog>
 
@@ -746,11 +762,11 @@ $('walkList').addEventListener('click', async (e) => {
 
 /* ---------- visitor categories ---------- */
 const audChecks = (sel) => audiences.length ? audiences.map(a => `<label><input type="checkbox" value="${esc(a.id)}"${sel.includes(a.id) ? ' checked' : ''}> <span data-no-i18n>${esc(a.name)}</span></label>`).join('')
-  : `<span class="muted small">${T('There are no visitor categories yet (make them in the AR editor)')}</span>`;
+  : `<span class="muted small">${T('There are no visitor categories yet: 👥 Visitor categories and languages… on the left.')}</span>`;
 const checked = (box) => [...$(box).querySelectorAll('input:checked')].map(i => i.value);
 // One category per walk: a choice of one
 const audRadios = (name, sel) => audiences.length ? audiences.map(a => `<label><input type="radio" name="${name}" value="${esc(a.id)}"${a.id === sel ? ' checked' : ''}> <span data-no-i18n>${esc(a.name)}</span></label>`).join('')
-  : `<span class="muted small">${T('There are no visitor categories yet (make them in the AR editor)')}</span>`;
+  : `<span class="muted small">${T('There are no visitor categories yet: 👥 Visitor categories and languages… on the left.')}</span>`;
 // The space's languages, the chosen ones ticked
 const langChecks = (sel) => languages.map(c => `<label><input type="checkbox" value="${esc(c)}"${sel.includes(c) ? ' checked' : ''}> <span data-no-i18n>${esc(LANG_NAMES[c] || c)}</span></label>`).join('');
 function renderAuds() {
@@ -1192,7 +1208,7 @@ $('btnFillMissing').onclick = async () => {
   });
 };
 $('btnTranslate').onclick = async () => {
-  if (!cur || LANGS().length < 2 || !(await needKey())) { if (LANGS().length < 2) pozyxUi.toast(T('This space has one language: add more with Languages… in the AR editor.')); return; }
+  if (!cur || LANGS().length < 2 || !(await needKey())) { if (LANGS().length < 2) pozyxUi.toast(T('This walk has one language: tick more under Languages (add them with 👥 Visitor categories and languages…).')); return; }
   withBusy('Could not translate', async () => {
     for (const lg of LANGS().filter(l => l !== lang)) {
       setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`);
@@ -1203,6 +1219,93 @@ $('btnTranslate').onclick = async () => {
     pozyxUi.toast(T('Translated. Check the other languages, then Save.'));
   });
 };
+
+/* ---------- visitor categories and languages (ar_audiences, ar_languages) ----------
+   Kept here, where the walks use them: each walk is for one category, in the languages chosen for it. */
+const catMsg = (t, err) => { $('catMsg').textContent = t; $('catMsg').className = 'small ' + (err ? 'msg err' : 'muted'); };
+let allLangs = [];   // every row of ar_languages (also those switched off)
+function renderCats() {
+  const used = (id) => data.walks.filter(w => walkAudiences(w).includes(id)).length;
+  $('catRows').innerHTML = audiences.length ? audiences.map(a => `<div class="row" data-id="${esc(a.id)}" style="gap:6px; align-items:flex-end">
+      <label class="f" style="flex:2; min-width:140px">${esc(T('Name'))} <input type="text" data-k="name" value="${esc(a.name)}" data-no-i18n></label>
+      ${languages.map(c => `<label class="f" style="flex:1; min-width:90px"><span data-no-i18n>${esc(c.toUpperCase())}</span><input type="text" data-k="n_${c}" value="${esc((a.names || {})[c] || '')}" placeholder="${esc(T('Missing'))}" data-no-i18n></label>`).join('')}
+      <span class="muted small" style="padding-bottom:8px">${used(a.id)} ${T(used(a.id) === 1 ? 'walk' : 'walks')}</span>
+      <button type="button" class="danger" data-k="del">${T('Delete')}</button></div>`).join('')
+    : `<p class="muted small">${T('No categories yet.')}</p>`;
+  $('langRows2').innerHTML = languages.length ? languages.map(c => `<span class="chip" data-code="${esc(c)}" data-no-i18n>${esc(LANG_NAMES[c] || c)} <button type="button" class="link" data-k="del" aria-label="Delete" style="padding:0 4px">✕</button></span>`).join('')
+    : `<p class="muted small">${T('No languages yet: the texts are in one language.')}</p>`;
+  const left = Object.keys(LANG_NAMES).filter(c => !allLangs.some(l => l.code === c && l.enabled !== false));
+  $('langNew2').innerHTML = left.map(c => `<option value="${c}" data-no-i18n>${LANG_NAMES[c]}</option>`).join('');
+  $('langNew2').disabled = $('langAdd2').disabled = !left.length;
+}
+function catsChanged() {   // the rest of the page follows
+  renderList();
+  if (cur) { select(cur); }
+}
+$('btnCats').onclick = () => { catMsg(''); renderCats(); $('catDlg').showModal(); };
+$('catAdd').onclick = async () => {
+  const name = $('catNew').value.trim();
+  if (!name) { $('catNew').focus(); return; }
+  if (audiences.some(a => a.name.toLowerCase() === name.toLowerCase())) { catMsg(T('There is already a category with this name.'), true); return; }
+  const known = I18N && I18N.knownNames ? I18N.knownNames(name) : null;   // Children, Παιδιά… get their name in every language
+  const a = { id: 'a_' + newId(), name, enabled: true, names: known ? { ...known } : (lang ? { [lang]: name } : {}),
+    sort: audiences.length ? Math.max(...audiences.map(x => x.sort || 0)) + 1 : 0, created_at_unix_ms: Date.now() };
+  try { await db.upsert('ar_audiences', [a], 'id'); } catch (e) { catMsg(T('Could not save:') + ' ' + e.message, true); return; }
+  audiences.push(a); $('catNew').value = '';
+  renderCats(); catsChanged();
+};
+$('catNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('catAdd').click(); } });
+const catTimers = new Map();
+$('catRows').addEventListener('input', (e) => {
+  const el = e.target.closest('[data-k]'), row = e.target.closest('[data-id]');
+  if (!el || !row) return;
+  const a = audiences.find(x => x.id === row.dataset.id);
+  if (!a) return;
+  if (el.dataset.k === 'name') a.name = el.value.trim() || a.name;
+  else { a.names = { ...(a.names || {}) }; const c = el.dataset.k.slice(2); if (el.value.trim()) a.names[c] = el.value.trim(); else delete a.names[c]; }
+  clearTimeout(catTimers.get(a.id));
+  catTimers.set(a.id, setTimeout(async () => {
+    try { await db.upsert('ar_audiences', [a], 'id'); catMsg(T('Saved.')); renderList(); if (cur) renderAuds(); }
+    catch (err) { catMsg(T('Could not save:') + ' ' + err.message, true); }
+  }, 600));
+});
+$('catRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-k="del"]'), row = e.target.closest('[data-id]');
+  if (!b || !row) return;
+  const a = audiences.find(x => x.id === row.dataset.id);
+  const n = data.walks.filter(w => walkAudiences(w).includes(a.id)).length;
+  if (!(await pozyxUi.ask(T(`Delete the category ${a.name}?`) + (n ? ' ' + T(`${n} walks are for it: they will be for the first category left.`) : ''), { ok: 'Delete', danger: true }))) return;
+  try { await db.request('ar_audiences?id=eq.' + encodeURIComponent(a.id), { method: 'DELETE', prefer: 'return=minimal' }); }
+  catch (err) { catMsg(T('Could not delete:') + ' ' + err.message, true); return; }
+  audiences = audiences.filter(x => x !== a);
+  renderCats(); catsChanged();
+});
+$('langAdd2').onclick = async () => {
+  const code = $('langNew2').value;
+  if (!code) return;
+  let l = allLangs.find(x => x.code === code);
+  if (l) l.enabled = true;   // one switched off before: on again
+  else l = { id: 'l_' + newId(), code, enabled: true, sort: allLangs.length ? Math.max(...allLangs.map(x => x.sort || 0)) + 1 : 0, created_at_unix_ms: Date.now() };
+  try { await db.upsert('ar_languages', [l], 'id'); } catch (e) { catMsg(T('Could not save:') + ' ' + e.message, true); return; }
+  if (!allLangs.includes(l)) allLangs.push(l);
+  languages = allLangs.filter(x => x.enabled !== false).sort((x, y) => (x.sort || 0) - (y.sort || 0)).map(x => x.code);
+  if (!lang) lang = code;
+  renderCats(); catsChanged();
+  catMsg(T('Added. Tick it in a walk\'s languages, then ✨ Fill in the missing texts.'));
+};
+$('langRows2').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-k="del"]'), chip = e.target.closest('[data-code]');
+  if (!b || !chip) return;
+  const code = chip.dataset.code;
+  if (!(await pozyxUi.ask(T(`Delete ${LANG_NAMES[code] || code} from the languages of the space? The texts already written in it stay in the walks, but visitors no longer see it.`), { ok: 'Delete', danger: true }))) return;
+  const l = allLangs.find(x => x.code === code);
+  try { if (l) await db.request('ar_languages?id=eq.' + encodeURIComponent(l.id), { method: 'DELETE', prefer: 'return=minimal' }); }
+  catch (err) { catMsg(T('Could not delete:') + ' ' + err.message, true); return; }
+  allLangs = allLangs.filter(x => x !== l);
+  languages = languages.filter(c => c !== code);
+  if (lang === code) lang = languages[0] || '';
+  renderCats(); catsChanged();
+});
 
 /* ---------- a walk with all the exhibits, in the order they were uploaded ----------
    For one visitor category and the languages the curator chooses; the AI writes its texts only from
@@ -1317,13 +1420,14 @@ $('aiDlg').addEventListener('close', () => {
       db.request('ar_overlays?select=target_id,kind,text,audience,lang,mode').catch(() => []),
       db.request('ar_published?select=*').then(r => r[0] || null).catch(() => null)]);
     audiences = (await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])).filter(a => a.enabled !== false);
-    languages = (await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])).filter(l => l.enabled !== false).map(l => l.code);
+    allLangs = await db.request('ar_languages?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => []);
+    languages = allLangs.filter(l => l.enabled !== false).map(l => l.code);
     data = await loadWalks(db);
   } catch (e) { fail(`Could not load: ${e.message}`); return; }
   targetById = new Map(targets.map(t => [t.id, t]));
   lang = languages.includes(I18N && I18N.lang) ? I18N.lang : languages[0] || '';
   $('page').hidden = false;
-  if (!targets.length) { $('noWalk').textContent = T('This twin has no AR images yet: upload them in the AR editor first.'); $('btnAiWalk').disabled = $('btnAll').disabled = $('btnEmpty').disabled = true; }
+  if (!targets.length) { $('noWalk').textContent = T('This twin has no exhibits yet: upload their images in the Exhibits tab first.'); $('btnAiWalk').disabled = $('btnAll').disabled = $('btnEmpty').disabled = true; }
   roomReady = openRoom();
   select(data.walks[0] || null);
   if (I18N) I18N.onChange(() => { renderList(); if (cur) { renderStops(); renderInfo(); } });
