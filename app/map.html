@@ -54,7 +54,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12e"></script>
+<script src="../i18n_dict.js?v=2026-12-12f"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -130,7 +130,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-16a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { thumbAttrs, thumbFallback } from '../mind_cache.js?v=2026-12-18a';
+import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-10f';
 
@@ -1319,14 +1319,20 @@ let imagesAsked = false;
 function loadImages() {
   if (imagesAsked) return imagesReady;
   imagesAsked = true;
-  imagesReady = Promise.all(targets.map(t => loadImage(db.fileUrl(t.image_path)).then(img => {
+  // the small copy (a few KB) when there is one, else the full image; the model shows each as it comes
+  let got = 0, redraw = null;
+  const shown = () => { if (adjusting && lastMap && !redraw) redraw = setTimeout(() => { redraw = null; rebuild(); }, 400); };
+  imagesReady = Promise.all(targets.map(t => loadImage(db.fileUrl(thumbPath(t))).then(img => img || loadImage(db.fileUrl(t.image_path))).then(img => {
+    got++;
+    if (adjusting && got < targets.length) msg(tr('Loading the pictures…') + ` ${got} / ${targets.length}`);
     if (!img) return;
     const k = Math.min(1, 512 / Math.max(img.width, img.height)), c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     images.set(t.name, c);
     try { thumbs.set(t.name, c.toDataURL('image/jpeg', 0.8)); } catch (e) {}
-  })));
+    shown();
+  }))).then(() => { if (adjusting) msg(''); });
   return imagesReady;
 }
 // for testing without a phone: the camera picture and the recognition, with a made-up frame
