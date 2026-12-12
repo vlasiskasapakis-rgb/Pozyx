@@ -841,9 +841,11 @@ async function start(cont) {
 }
 $('btnStart').onclick = () => {
   if (savedMap && !confirm('Start a new mapping? The earlier one stays saved until the new one is saved over it.')) return;
+  ensureRecognition();
   start(false);
 };
-$('btnContinue').onclick = () => {
+$('btnContinue').onclick = async () => {
+  await ensureRecognition();
   const ok = savedMap && savedMap.paintings.some(p => { const t = targets.find(x => x.name === p.name); return t && recIndex(t) >= 0; });
   if (!ok) { msg(recog ? 'None of the pictures marked before can be recognised: Publish to phone in the AR editor, then try again.' : 'The recognition is still loading: try again in a moment.', 'err'); return; }
   start(true);
@@ -1243,7 +1245,10 @@ document.addEventListener('keydown', (e) => {
 addEventListener('beforeunload', (e) => { if (!$('editDirty').hidden) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- recognition (the twin's published images, as the visitor app has them) ---------- */
+let recLoad = null;
+const ensureRecognition = () => recLoad || (recLoad = loadRecognition());
 async function loadRecognition() {
+  $('recInfo').textContent = tr('Loading the recognition…');
   const say = (t, k) => { $('recInfo').textContent = t; $('recInfo').className = 'small ' + (k === 'err' ? 'msg err' : 'muted'); };
   try {
     published = (await db.request('ar_published?select=*'))[0] || null;
@@ -1274,7 +1279,11 @@ async function loadRecognition() {
   $('imgs').innerHTML = targets.map((t, i) => `<figure><img alt="" src="${esc(db.fileUrl(t.image_path))}">${i + 1}. ${esc(t.name)}</figure>`).join('');
   $('intro').hidden = false;
   $('btnStart').disabled = false;
-  loadRecognition();
+  // the recognition is only for mapping with the phone: not loaded to correct the positions on a computer
+  (async () => {
+    const ar = location.hash !== '#adjust' && navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+    if (ar) ensureRecognition(); else $('recInfo').textContent = '';
+  })();
   findSavedMap().then(() => { if (location.hash === '#adjust' && savedMap) startAdjust(); });
   // a small copy of each photograph (at most 512 px): for the marks in AR, the thumbnail and the model
   imagesReady = Promise.all(targets.map(t => loadImage(db.fileUrl(t.image_path)).then(img => {
@@ -1305,7 +1314,7 @@ window.__map_test = {
   // the page's own picture through a camera at matrix m (column-major): the colour in the middle
   paint(m, withReticle) { reticle.visible = !!withReticle; { const M = new THREE.Matrix4().fromArray(m), f = new THREE.Vector3(0, 0, -1).transformDirection(M), c = new THREE.Vector3().setFromMatrixPosition(M).addScaledVector(f, 1.5); reticle.matrix.makeTranslation(c.x, c.y - 0.4, c.z); } renderer.setSize(200, 200, false); camera.aspect = 1; camera.updateProjectionMatrix(); camera.matrixAutoUpdate = false; camera.matrix.fromArray(m); camera.matrixWorld.copy(camera.matrix); camera.matrixWorldInverse.copy(camera.matrix).invert();
     renderer.setClearColor(0x000000, 1); renderer.render(scene, camera); const gl = renderer.getContext(), px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; },
-  get ready() { return !!recog; },
+  get ready() { ensureRecognition(); return !!recog; },
 };
 window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, get preview() { return preview; }, get map() { return lastMap; }, glbBlob };   // for testing
 </script>
