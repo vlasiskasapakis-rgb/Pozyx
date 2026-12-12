@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12b"></script>
+<script src="../i18n_dict.js?v=2026-12-12c"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -249,7 +249,7 @@
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind } from '../mind_cache.js?v=2026-12-17a';
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-16c';
+const V = '2026-12-16d';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -313,20 +313,30 @@ async function openRoom() {
   } catch (e) { roomInfo(`Could not load the 3D model: ${e.message}`, true); }
 }
 // Where every stop of the order is and the walk between them; the hints are kept on the stops
-async function routeOf(ids, draw) {
+async function routeOf(ids, draw, noPath) {
   await roomReady;
   if (!room || !hasModel || ids.length < 1) return null;
   const items = ids.map((id, i) => ({ name: (targetById.get(id) || {}).name || id, label: String(i + 1) }));
-  try { return await room.showRoute(items, (m) => roomInfo(m), { geometry: true, dryRun: !draw, simple: true }); }
+  try { return await room.showRoute(items, (m) => roomInfo(m), { geometry: true, dryRun: !draw, simple: true, noPath: !!noPath }); }
   catch (e) { console.warn(e); return null; }
 }
 async function drawRoute() {
   if (!cur || !room || !hasModel) return;
   const ids = cur.stops.map(s => s.target_id);
   if (!ids.length) { room.showRoute([], null); roomInfo('No pictures in this walk yet.'); return; }
-  const res = await routeOf(ids, true);
+  const free = isFree(cur);
+  const res = await routeOf(ids, true, free);
   if (!res) return;
   const miss = new Set(res.missing).size;
+  if (free) {   // a free walk: the exhibits are numbered, no route and no "where the next one is"
+    roomInfo(T(`${res.stops.length} exhibits · free walk, in any order`) + (miss ? ` · ${miss} picture${miss === 1 ? '' : 's'} not in the 3D model` : ''));
+    if (room.highlightStop) room.highlightStop(litStop);
+    let changed = false;
+    cur.stops.forEach(s => { if (s.hint) { s.hint = null; changed = true; } });
+    if (cur.walk_m) { delete cur.walk_m; changed = true; }
+    if (changed) { renderStops(); renderInfo(); }
+    return;
+  }
   roomInfo(`${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, ≈ ${Math.round(res.total)} m of walking` + (miss ? ` · ${miss} picture${miss === 1 ? '' : 's'} not in the 3D model` : ''));
   if (room.highlightStop) room.highlightStop(litStop);
   // the hints follow the order now shown
@@ -913,7 +923,7 @@ $('wOutro').oninput = () => { cur.outro = setText(cur.outro, $('wOutro').value);
 $('wPub').onchange = () => { cur.published = $('wPub').checked; setDirty(); renderList(); };
 $('wAr').onchange = () => { cur.ar = $('wAr').checked; setDirty(); };
 $('wFree').onchange = () => {
-  cur.free = $('wFree').checked; setDirty(); renderStops(); renderMissing(); renderInfo();
+  cur.free = $('wFree').checked; setDirty(); renderStops(); renderMissing(); renderInfo(); drawRoute();
   if (cur.stops.some(s => Object.values(s.here || {}).some(Boolean))) pozyxUi.toast(T(cur.free ? 'A free walk: ✨ Write the narration again for texts that stand on their own, without the way to the next.' : 'A walk in order: ✨ Write the narration again for the way from one to the next.'));
 };
 

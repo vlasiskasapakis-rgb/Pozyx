@@ -1240,7 +1240,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     }
     // the walk, stop by stop
     const pts = [], legs = [];
-    for (let i = 0; i < stops.length; i++) {
+    // opts.noPath: only the numbered exhibits, no way between them (a free walk, any order)
+    for (let i = 0; i < (opts.noPath ? 0 : stops.length); i++) {
       if (progress) progress(`Working out the walk… ${i + 1} of ${stops.length}`);
       if (i === 0) { pts.push(stops[0].at); continue; }
       const a = stops[i - 1], z = stops[i];

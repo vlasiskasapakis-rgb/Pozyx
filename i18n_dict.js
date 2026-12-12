@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"{} exhibits · free walk, in any order":{"el": "{1} εκθέματα · ελεύθερος περίπατος, με όποια σειρά", "it": "{1} opere · percorso libero, in qualsiasi ordine", "es": "{1} obras · recorrido libre, en cualquier orden"},
 "Free walk (any order)":{"el": "Ελεύθερος περίπατος (με όποια σειρά)", "it": "Percorso libero (in qualsiasi ordine)", "es": "Recorrido libre (en cualquier orden)"},
 "The visitor sees the exhibits in any order: each has its own text, with no way from one to the next":{"el": "Ο επισκέπτης βλέπει τα εκθέματα με όποια σειρά θέλει: το καθένα έχει το δικό του κείμενο, χωρίς οδηγίες από το ένα στο άλλο", "it": "Il visitatore vede le opere in qualsiasi ordine: ognuna ha il suo testo, senza indicazioni dall'una all'altra", "es": "El visitante ve las obras en cualquier orden: cada una tiene su propio texto, sin indicaciones de una a otra"},
 "A free walk: ✨ Write the narration again for texts that stand on their own, without the way to the next.":{"el": "Ελεύθερος περίπατος: ✨ Γράψε ξανά την αφήγηση για κείμενα που στέκονται μόνα τους, χωρίς τη διαδρομή προς το επόμενο.", "it": "Percorso libero: ✨ Scrivi di nuovo la narrazione per testi autonomi, senza il percorso verso la successiva.", "es": "Recorrido libre: ✨ Escribe de nuevo la narración para textos independientes, sin el camino a la siguiente."},
