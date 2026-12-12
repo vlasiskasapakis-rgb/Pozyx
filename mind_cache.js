@@ -42,3 +42,52 @@ export async function buildMind(db, targets, loadImg, say = () => {}) {
   all.data = parts;
   return { bytes: all.exportData(), prepared: todo.length };
 }
+
+/* ---------- small pictures for the lists ----------
+   Each AR image also gets a small copy (thumbs/<image file>.jpg, 320 px on the long side, a few tens of
+   KB) for the lists of the AR editor and the Walks page, which otherwise load every full image. The name
+   comes from the image's file, like the recognition data. A list shows <img src=small data-full=full>:
+   while a small copy is missing (images uploaded before) the full one shows instead (thumbFallback). */
+export const thumbPath = (t) => 'thumbs/' + String(t.image_path || t.id).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
+const THUMB_SIDE = 320;
+
+// The small copy of an image (an <img> or a <canvas>), kept
+export async function saveThumb(db, t, src) {
+  const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
+  const s = Math.min(1, THUMB_SIDE / Math.max(w0, h0));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * s)); c.height = Math.max(1, Math.round(h0 * s));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.8));
+  await db.uploadFile(thumbPath(t), blob, 'image/jpeg');
+}
+
+// <img> attributes for a list: the small copy, the full image if it is missing
+const q = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const thumbAttrs = (db, t) => `src="${q(db.fileUrl(thumbPath(t)))}" data-full="${q(db.fileUrl(t.image_path))}"`;
+
+let fallbackOn = false;
+export function thumbFallback() {
+  if (fallbackOn) return; fallbackOn = true;
+  document.addEventListener('error', (e) => {
+    const i = e.target;
+    if (i && i.tagName === 'IMG' && i.dataset.full && i.getAttribute('src') !== i.dataset.full) i.src = i.dataset.full;
+  }, true);
+}
+
+// Makes the missing small copies (images uploaded before), a few at a time, in the background.
+// loadImg(t) gives the full image (cross-origin readable). Returns how many were made.
+export async function ensureThumbs(db, targets, loadImg) {
+  const todo = [];
+  await Promise.all(targets.map(async (t) => {
+    try { const r = await fetch(db.fileUrl(thumbPath(t)), { method: 'HEAD', cache: 'no-store' }); if (!r.ok) todo.push(t); }
+    catch (e) { todo.push(t); }
+  }));
+  let made = 0;
+  const next = async () => {
+    for (let t; (t = todo.shift());) {
+      try { await saveThumb(db, t, await loadImg(t)); made++; } catch (e) { console.warn('thumb', t.id, e); }
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  return made;
+}

@@ -768,7 +768,7 @@ $('btnDelete').onclick = async () => {
       const t = await db.request('ar_targets?select=id,image_path').catch(() => []);
       const o = await db.request('ar_overlays?select=asset_path').catch(() => []);
       const p = await db.request('ar_published?select=mind_path').catch(() => []);
-      const paths = [...t.map(x => x.image_path), ...t.map(x => 'mindcache/' + String(x.image_path || x.id).replace(/[^A-Za-z0-9._-]+/g, '_') + '.mind'), ...o.map(x => x.asset_path), ...p.map(x => x.mind_path), ...roomFiles()].filter(x => typeof x === 'string' && x);
+      const paths = [...t.map(x => x.image_path), ...t.map(x => 'mindcache/' + String(x.image_path || x.id).replace(/[^A-Za-z0-9._-]+/g, '_') + '.mind'), ...t.map(x => 'thumbs/' + String(x.image_path || x.id).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/\.[A-Za-z0-9]+$/, '') + '.jpg'), ...o.map(x => x.asset_path), ...p.map(x => x.mind_path), ...roomFiles()].filter(x => typeof x === 'string' && x);
       if (!roomCfg) { try { const r = (await db.request('room_model?select=*'))[0]; if (r) paths.push(r.model_path, ...Object.values(r.model_files || {}).flat().filter(x => typeof x === 'string')); } catch (e) {} }
       for (let i = 0; i < paths.length; i += 200) await db.removeFiles(paths.filter(Boolean).slice(i, i + 200)).catch(e => console.warn('files', e));
     } catch (e) { console.warn('files', e); }

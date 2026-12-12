@@ -247,7 +247,8 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
-import { buildMind } from '../mind_cache.js?v=2026-12-17a';
+import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
+thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
 const V = '2026-12-16d';
 const $ = (id) => document.getElementById(id);
@@ -272,7 +273,7 @@ const LANGS = (w = cur) => {
 };
 const langName = (c) => c ? LANG_EN[c] || c : LANG_EN[I18N ? I18N.lang : 'en'] || 'English';
 const audName = (id) => { const a = audiences.find(x => x.id === id); return a ? a.name : ''; };
-const thumbUrl = (t) => db.fileUrl(t.image_path);
+const fullUrl = (t) => db.fileUrl(t.image_path);
 
 function fail(m) { $('pageMsg').textContent = m; $('pageMsg').hidden = false; }
 // the visitor categories of the AR editor; none made yet: one empty choice
@@ -785,7 +786,7 @@ function renderList() {
   renderShareAll();
   $('walkList').innerHTML = data.walks.length ? data.walks.map(w => {
     const t0 = targetById.get((w.stops[0] || {}).target_id);
-    return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" src="${esc(thumbUrl(t0))}">` : '<span class="thumb">🚶</span>'}`
+    return `<div class="item${w === cur ? ' sel' : ''}" data-id="${esc(w.id)}">${t0 ? `<img class="thumb" alt="" ${thumbAttrs(db, t0)}>` : '<span class="thumb">🚶</span>'}`
       + `<div><b data-no-i18n>${esc(pick(w.title, lg) || T('Untitled walk'))}</b><span>${w.stops.length} ${T(w.stops.length === 1 ? 'stop' : 'stops')}${walkAudiences(w).filter(Boolean).length ? ' · <span data-no-i18n>' + esc(walkAudiences(w).map(audName).filter(Boolean).join(', ')) + '</span>' : ''}</span>`
       + `<span class="chip ${w.published ? 'ok' : ''}">${T(w.published ? 'On the phones' : 'Draft')}</span>`
       + (w.published && w.stops.length && !walkMindOk(w, targetById) ? `<span class="hint warn">${T('Pictures changed: Save again')}</span>` : '') + '</div></div>';
@@ -936,7 +937,7 @@ function renderStops() {
     const t = targetById.get(s.target_id);
     const next = i < n - 1 && !isFree(cur);
     return `<li class="stop" data-i="${i}">
-      <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" src="${esc(thumbUrl(t))}">` : ''}
+      <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" loading="lazy" ${thumbAttrs(db, t)}>` : ''}
         <div class="nm"><b data-no-i18n>${esc(t ? t.name : T('(deleted image)'))}</b>
           ${next && s.hint ? `<span class="hint" title="${esc(T('Where the next picture is, from the 3D model of the space'))}">→ ${esc(T(hintShort(s.hint)))}</span>` : ''}</div>
         <a class="btn small arbtn" href="${esc(arEditUrl(cur, s.target_id))}" title="${esc(T('The AR on this picture during this walk: copy the AR editor\'s and change it, without changing the AR editor\'s'))}">✏️ AR${ownAr(cur, s.target_id) ? ' ●' : ''}</a>
@@ -1155,9 +1156,9 @@ async function makeWalkMind(w) {
   if (!ids.length) { w.mind = null; if (old) db.removeFiles([old]).catch(() => {}); return; }
   setBusy('Loading the recognition tool…');
   // the pictures already prepared (AR editor: checked or published) are only joined (mind_cache.js)
-  const { bytes } = await buildMind(db, ids.map(id => targetById.get(id)), (t) => loadImg(thumbUrl(t)), (m) => setBusy(m));
+  const { bytes } = await buildMind(db, ids.map(id => targetById.get(id)), (t) => loadImg(fullUrl(t)), (m) => setBusy(m));
   setBusy('Loading images…');
-  const imgs = await Promise.all(ids.map(id => loadImg(thumbUrl(targetById.get(id)))));
+  const imgs = await Promise.all(ids.map(id => loadImg(fullUrl(targetById.get(id)))));
   setBusy('Making small pictures for the phones…');
   await makeThumbs(w, ids, imgs);
   setBusy('Uploading…');
@@ -1469,6 +1470,7 @@ $('aiDlg').addEventListener('close', () => {
     data = await loadWalks(db);
   } catch (e) { fail(`Could not load: ${e.message}`); return; }
   targetById = new Map(targets.map(t => [t.id, t]));
+  if (targets.length) ensureThumbs(db, targets, (t) => loadImg(fullUrl(t))).catch(e => console.warn('thumbs', e));
   lang = languages.includes(I18N && I18N.lang) ? I18N.lang : languages[0] || '';
   $('page').hidden = false;
   if (!targets.length) { $('noWalk').textContent = T('This twin has no exhibits yet: upload their images in the Exhibits tab first.'); $('btnAiWalk').disabled = $('btnAll').disabled = $('btnEmpty').disabled = true; }

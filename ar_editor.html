@@ -528,7 +528,8 @@ import { loadWalks, pick as pickText } from './walks.js?v=2026-12-12a';
 import { own, ownCfg, ownChat, chooseModel } from './ai_model.js?v=2026-12-15a';
 import { listSources, addSource, removeSource, searchSources } from './sources.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
-import { buildMind, saveCache, cachePath } from './mind_cache.js?v=2026-12-17a';
+import { buildMind, saveCache, cachePath, thumbPath, saveThumb, thumbAttrs, thumbFallback, ensureThumbs } from './mind_cache.js?v=2026-12-18a';
+thumbFallback();
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -612,7 +613,7 @@ function renderSizes() {
     const sz = sizes[t.id] || {}, w = sz.width_m ? +(sz.width_m * 100).toFixed(1) : '', h = sz.height_m ? +(sz.height_m * 100).toFixed(1) : '';
     const autoH = w ? (w * aspect(t)).toFixed(1) : '';
     return `<tr data-id="${esc(t.id)}" class="${w ? '' : 'missing'}">
-      <td><img src="${esc(db.fileUrl(t.image_path))}" alt="" loading="lazy"></td>
+      <td><img ${thumbAttrs(db, t)} alt="" loading="lazy"></td>
       <td><b>${esc(t.name)}</b></td>
       <td><input type="number" min="1" max="2000" step="0.1" data-k="w" value="${w}" placeholder="e.g. 60" aria-label="Width of ${esc(t.name)} in cm"></td>
       <td><input type="number" min="1" max="2000" step="0.1" data-k="h" value="${h}" placeholder="${autoH || 'auto'}" aria-label="Height of ${esc(t.name)} in cm"></td>
@@ -734,7 +735,7 @@ function fillTypes() {
 function renderAbout() {
   fillTypes();
   $('aboutRows').innerHTML = targets.map(t => `<tr data-id="${esc(t.id)}" class="${t.about_ok ? 'checked' : ''}">
-      <td><img src="${esc(db.fileUrl(t.image_path))}" alt="" loading="lazy"><div class="nm" data-no-i18n>${esc(t.name)}</div></td>
+      <td><img ${thumbAttrs(db, t)} alt="" loading="lazy"><div class="nm" data-no-i18n>${esc(t.name)}</div></td>
       <td><input data-k="title" value="${esc(t.title || '')}" aria-label="Title" data-no-i18n></td>
       <td><input data-k="creator" value="${esc(t.creator || '')}" aria-label="Creator" data-no-i18n></td>
       <td><input data-k="year" value="${esc(t.year || '')}" placeholder="e.g. c. 1911" aria-label="Year" data-no-i18n></td>
@@ -958,6 +959,8 @@ async function loadAll() {
     lastSaved.clear(); undoStack.length = 0;
     for (const o of ovs) lastSaved.set(o.id, snap(o));
     published = (await db.request('ar_published?select=*&id=eq.current'))[0] || null;
+    // small copies for the lists, for images uploaded before they were made (in the background)
+    if (TWIN && targets.length) ensureThumbs(db, targets, (t) => loadImg(fileUrl(t.image_path), true)).catch(e => console.warn('thumbs', e));
     visMode = 'generic';   // visitors always see the Generic content (publishing sets it back for twins left on AI assisted)
     $('visMode').value = visMode;
     try { audiences = await db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc'); audiencesReady = true; }
@@ -1050,7 +1053,7 @@ function renderTargetList() {
     const own = walkInfo && (overlaysBy.get(t.id) || []).some(o => modeOf(o) === mode);
 
     return `<button class="titem${selTarget && selTarget.id === t.id ? ' sel' : ''}" data-id="${esc(t.id)}">
-      <img src="${esc(fileUrl(t.image_path))}" alt="">
+      <img ${thumbAttrs(db, t)} alt="" loading="lazy">
       <span><span class="tname">${esc(t.name)}</span><br><span class="tmeta">${EXHIBITS ? exMeta(t) : `${aud && clang ? `<span data-no-i18n>${esc(audName(aud))} · ${clang.toUpperCase()}</span>: ` : ''}${g} item${g === 1 ? '' : 's'}`}</span><br>${walkInfo ? `<span class="tmeta">${own ? 'Own AR for this walk' : 'Shows the AR editor\'s content'}</span>` : qualityBadge(t)}</span></button>`;
   }).join('') : '<div class="empty">No images yet.</div>';
 }
@@ -1115,6 +1118,7 @@ async function saveTarget(c, name) {
   await db.uploadFile(path, blob, 'image/jpeg');
   const row = { id, name, image_path: path, width_px: c.width, height_px: c.height, created_at_unix_ms: Date.now() };
   await db.upsert('ar_targets', [row], 'id');
+  await saveThumb(db, row, c).catch(e => console.warn('thumb', e));   // the small copy for the lists
   targets.push(row);
   overlaysBy.set(id, []);
   return id;
@@ -1297,7 +1301,7 @@ async function deleteTarget() {
   if (!(await pozyxUi.ask(`Delete the image "${t.name}" and its ${ovs.length} item${ovs.length === 1 ? '' : 's'}?\n\nThis cannot be undone.`, { ok: 'Delete', danger: true }))) return;
   try {
     await db.remove('ar_targets', 'id', t.id);   // its overlays go with it
-    await db.removeFiles([t.image_path, cachePath(t), ...ovs.map(o => o.asset_path).filter(Boolean)]);
+    await db.removeFiles([t.image_path, cachePath(t), thumbPath(t), ...ovs.map(o => o.asset_path).filter(Boolean)]);
     targets = targets.filter(x => x !== t);
     overlaysBy.delete(t.id);
     selectTarget(targets[0] ? targets[0].id : null);
@@ -2597,7 +2601,7 @@ function renderCoverage() {
   $('covMode').textContent = '';
   if (!targets.length || !cols.length) { $('covTable').innerHTML = '<p class="hint">Add images, visitor categories and languages first.</p>'; return; }
   $('covTable').innerHTML = `<table class="cov"><thead><tr><th>Image</th>${cols.map(c => `<th data-no-i18n${c.off ? ' style="opacity:.5"' : ''}>${esc(c.name)}</th>`).join('')}</tr></thead><tbody>` +
-    targets.map(t => `<tr><td class="img"><img src="${esc(fileUrl(t.image_path))}" alt=""><span data-no-i18n>${esc(t.name)}</span></td>` +
+    targets.map(t => `<tr><td class="img"><img ${thumbAttrs(db, t)} alt="" loading="lazy"><span data-no-i18n>${esc(t.name)}</span></td>` +
       cols.map(c => { const n = itemsOf(t.id, mode, c.a, c.l).length;
         return `<td><button class="${n ? 'has' : 'none'}" data-t="${esc(t.id)}" data-a="${esc(c.a)}" data-l="${esc(c.l)}" title="${esc(t.name)} · ${esc(c.name)}">${n || '–'}</button></td>`; }).join('') + '</tr>').join('') + '</tbody></table>';
 }
