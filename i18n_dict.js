@@ -1,6 +1,11 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Loading the prepared images…":{"el": "Φόρτωση των έτοιμων εικόνων…", "it": "Caricamento delle immagini già preparate…", "es": "Cargando las imágenes ya preparadas…"},
+"Preparing a new image for recognition…":{"el": "Προετοιμασία μιας νέας εικόνας για αναγνώριση…", "it": "Preparazione di una nuova immagine per il riconoscimento…", "es": "Preparando una imagen nueva para el reconocimiento…"},
+"Preparing a new image for recognition… {}%":{"el": "Προετοιμασία μιας νέας εικόνας για αναγνώριση… {1}%", "it": "Preparazione di una nuova immagine per il riconoscimento… {1}%", "es": "Preparando una imagen nueva para el reconocimiento… {1}%"},
+"Preparing the new images ({} of {}) for recognition…":{"el": "Προετοιμασία των νέων εικόνων ({1} από {2}) για αναγνώριση…", "it": "Preparazione delle nuove immagini ({1} di {2}) per il riconoscimento…", "es": "Preparando las imágenes nuevas ({1} de {2}) para el reconocimiento…"},
+"Preparing the new images ({} of {}) for recognition… {}%":{"el": "Προετοιμασία των νέων εικόνων ({1} από {2}) για αναγνώριση… {3}%", "it": "Preparazione delle nuove immagini ({1} di {2}) per il riconoscimento… {3}%", "es": "Preparando las imágenes nuevas ({1} de {2}) para el reconocimiento… {3}%"},
 "Saved":{"el":"Αποθηκεύτηκε","it":"Salvato","es":"Guardado"},
 "👥 Visitor categories and languages…":{"el": "👥 Κατηγορίες επισκεπτών και γλώσσες…", "it": "👥 Categorie di visitatori e lingue…", "es": "👥 Categorías de visitantes e idiomas…"},
 "The visitor categories (e.g. Children, Adults) and the languages of the walks":{"el": "Οι κατηγορίες επισκεπτών (π.χ. Παιδιά, Ενήλικες) και οι γλώσσες των περιπάτων", "it": "Le categorie di visitatori (es. Bambini, Adulti) e le lingue dei percorsi", "es": "Las categorías de visitantes (p. ej. Niños, Adultos) y los idiomas de los recorridos"},

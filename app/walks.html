@@ -79,7 +79,7 @@
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
 </style>
-<script src="../i18n_dict.js?v=2026-12-17c"></script>
+<script src="../i18n_dict.js?v=2026-12-17d"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -246,6 +246,7 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
+import { buildMind } from '../mind_cache.js?v=2026-12-17a';
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk } from '../walks.js?v=2026-12-10m';
 const V = '2026-12-16c';
 const $ = (id) => document.getElementById(id);
@@ -771,12 +772,12 @@ const audRadios = (name, sel) => audiences.length ? audiences.map(a => `<label><
 const langChecks = (sel) => languages.map(c => `<label><input type="checkbox" value="${esc(c)}"${sel.includes(c) ? ' checked' : ''}> <span data-no-i18n>${esc(LANG_NAMES[c] || c)}</span></label>`).join('');
 function renderAuds() {
   const many = walkAudiences(cur).length > 1;   // an older walk with several categories
-  $('wAuds').innerHTML = many ? audChecks(cur.audiences) : audRadios('wAud1', cur.audience || '');
+  $('wAuds').innerHTML = many ? audChecks(walkAudiences(cur)) : audRadios('wAud1', cur.audience || '');
   $('wLangsRow').hidden = languages.length < 2;
   $('wLangs').innerHTML = langChecks(LANGS(cur));
-  $('wAud').innerHTML = cur.audiences.map(id => `<option value="${esc(id)}" data-no-i18n>${esc(audName(id) || id)}</option>`).join('');
+  $('wAud').innerHTML = walkAudiences(cur).map(id => `<option value="${esc(id)}" data-no-i18n>${esc(audName(id) || id)}</option>`).join('');
   $('wAud').value = cur.audience || '';
-  $('wAud').closest('.audrow').hidden = cur.audiences.length < 2;
+  $('wAud').closest('.audrow').hidden = !many;
 }
 $('wAuds').addEventListener('change', (e) => {
   if (e.target.type === 'radio') {   // the walk is for another category: the texts stay (written for the one before)
@@ -1108,12 +1109,10 @@ async function makeWalkMind(w) {
   const old = w.mind && w.mind.path;
   if (!ids.length) { w.mind = null; if (old) db.removeFiles([old]).catch(() => {}); return; }
   setBusy('Loading the recognition tool…');
-  const { Compiler } = await import(MINDAR);
+  // the pictures already prepared (AR editor: checked or published) are only joined (mind_cache.js)
+  const { bytes } = await buildMind(db, ids.map(id => targetById.get(id)), (t) => loadImg(thumbUrl(t)), (m) => setBusy(m));
   setBusy('Loading images…');
   const imgs = await Promise.all(ids.map(id => loadImg(thumbUrl(targetById.get(id)))));
-  const compiler = new Compiler();
-  await compiler.compileImageTargets(imgs, (p) => setBusy(`Preparing the ${imgs.length} pictures of the walk for recognition… ${Math.round(p)}%`));
-  const bytes = await compiler.exportData();
   setBusy('Making small pictures for the phones…');
   await makeThumbs(w, ids, imgs);
   setBusy('Uploading…');

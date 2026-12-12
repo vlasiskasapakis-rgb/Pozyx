@@ -288,7 +288,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-17c"></script>
+<script src="i18n_dict.js?v=2026-12-17d"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -528,6 +528,7 @@ import { loadWalks, pick as pickText } from './walks.js?v=2026-12-10m';
 import { own, ownCfg, ownChat, chooseModel } from './ai_model.js?v=2026-12-15a';
 import { listSources, addSource, removeSource, searchSources } from './sources.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-10f';
+import { buildMind, saveCache, cachePath } from './mind_cache.js?v=2026-12-17a';
 
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
@@ -1296,7 +1297,7 @@ async function deleteTarget() {
   if (!(await pozyxUi.ask(`Delete the image "${t.name}" and its ${ovs.length} item${ovs.length === 1 ? '' : 's'}?\n\nThis cannot be undone.`, { ok: 'Delete', danger: true }))) return;
   try {
     await db.remove('ar_targets', 'id', t.id);   // its overlays go with it
-    await db.removeFiles([t.image_path, ...ovs.map(o => o.asset_path).filter(Boolean)]);
+    await db.removeFiles([t.image_path, cachePath(t), ...ovs.map(o => o.asset_path).filter(Boolean)]);
     targets = targets.filter(x => x !== t);
     overlaysBy.delete(t.id);
     selectTarget(targets[0] ? targets[0].id : null);
@@ -1365,8 +1366,10 @@ async function checkQuality(t) {
     setStatus(`Checking how well "${t.name}" works as a marker…`);
     const { Compiler } = await import(MINDAR);
     const img = await loadImg(fileUrl(t.image_path), true);
-    const data = await new Compiler().compileImageTargets([img], () => {});
+    const comp = new Compiler();
+    const data = await comp.compileImageTargets([img], () => {});
     t.quality = scoreQuality(data[0], t);
+    saveCache(db, t, comp).catch(e => console.warn('mind cache', e));   // "Publish to phone" uses it instead of preparing the image again
     await db.upsert('ar_targets', [t], 'id');
     setStatus(`"${t.name}" as a marker: ${levelOf(t.quality.score)[2]} (${t.quality.score}/100).`);
   } catch (e) {
@@ -1445,12 +1448,8 @@ async function publish() {
   $('btnPublish').disabled = true;
   try {
     setStatus('Loading the recognition tool…');
-    const { Compiler } = await import(MINDAR);
-    setStatus('Loading images…');
-    const imgs = await Promise.all(targets.map(t => loadImg(fileUrl(t.image_path), true)));
-    const compiler = new Compiler();
-    await compiler.compileImageTargets(imgs, (p) => setStatus(`Preparing ${imgs.length} image${imgs.length === 1 ? '' : 's'} for recognition… ${Math.round(p)}%`));
-    const data = await compiler.exportData();
+    // the images already prepared (checked, or published before) are only joined: see mind_cache.js
+    const { bytes: data } = await buildMind(db, targets, (t) => loadImg(fileUrl(t.image_path), true), (m) => setStatus(m));
     setStatus('Uploading…');
     const path = `published/targets_${Date.now()}.mind`;
     await db.uploadFile(path, new Blob([data]), 'application/octet-stream');
