@@ -2167,7 +2167,7 @@ function renderModeHint() {
   $('modeHint').textContent = aud && clang
     ? `Items for ${audName(aud)} in ${LANG_NAMES[clang]}.`
     : 'First add a visitor category (Categories…) and a language (Languages…): every item belongs to one category and one language.';
-  $('modeOff').textContent = mode !== visMode ? `Visitors do not see these now: they are set to ${MODES[visMode]} (Visitors see, at the top).` : '';
+  $('modeOff').textContent = !WALK && mode !== visMode ? `Visitors do not see these now: they are set to ${MODES[visMode]} (Visitors see, at the top).` : '';
 }
 
 /* ---------- which content visitors see (Generic or AI assisted): the curator's choice ---------- */
