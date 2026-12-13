@@ -81,7 +81,7 @@
   textarea[readonly], input[readonly] { opacity: .8; background: var(--soft, rgba(127,127,127,.08)); cursor: default; }
   .lockrow { align-items: center; gap: 12px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-13a"></script>
+<script src="../i18n_dict.js?v=2026-12-13b"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -256,7 +256,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-19c';
+const V = '2026-12-19d';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1025,12 +1025,12 @@ $('stops').addEventListener('input', (e) => {
 $('stops').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
-  const i = +b.closest('[data-i]').dataset.i, st = cur.stops;
+  const i = +b.closest('[data-i]').dataset.i, st = cur.stops, before = nextOf(cur);
   if (b.dataset.act === 'up' && i > 0) [st[i - 1], st[i]] = [st[i], st[i - 1]];
   else if (b.dataset.act === 'down' && i < st.length - 1) [st[i + 1], st[i]] = [st[i], st[i + 1]];
   else if (b.dataset.act === 'del') st.splice(i, 1);
   else return;
-  orderChanged();
+  orderChanged(before);
 });
 // a stop chosen in the list lights up in the 3D view
 // (litStop: declared with the page state above)
@@ -1044,14 +1044,75 @@ $('stops').addEventListener('focusin', (e) => { const li = e.target.closest('li.
 $('addStop').onchange = () => {
   const id = $('addStop').value;
   if (!id) return;
+  const before = nextOf(cur);
   cur.stops.push({ target_id: id, here: {}, bridge: {}, hint: null });
-  orderChanged();
+  orderChanged(before);
 };
-function orderChanged() {
+// Which picture each picture leads to now (to see which ways changed)
+const nextOf = (w) => new Map(w.stops.map((s, i) => [s.target_id, (w.stops[i + 1] || {}).target_id || '']));
+// The ways (bridges) to write again, per walk: the pictures whose next picture changed
+const staleWays = new WeakMap();
+let waysTimer = 0;
+function orderChanged(before) {
   litStop = -1;
+  if (before && !isFree(cur) && cur.stops.length > 1) {
+    const set = staleWays.get(cur) || new Set();
+    cur.stops.forEach((s, i) => { if (i < cur.stops.length - 1 && before.get(s.target_id) !== cur.stops[i + 1].target_id) set.add(s.target_id); });
+    staleWays.set(cur, set);
+  }
+  const last = cur.stops[cur.stops.length - 1];
+  if (last && !isFree(cur)) clearWay(cur, last.target_id);   // the last picture leads nowhere
   setDirty();
   renderStops(); renderInfo(); renderList();
-  drawRoute().then(() => pozyxUi.toast(T('The order changed: the texts that lead to the next picture may need ✨ Write the narration again.')));
+  const w = cur;
+  drawRoute().then(() => {   // the directions (hints) first, then the words, a moment after the last change
+    clearTimeout(waysTimer);
+    if ((staleWays.get(w) || new Set()).size) waysTimer = setTimeout(() => rewriteWays(w), 1500);
+  });
+}
+// The bridge of one picture emptied, in every category
+function clearWay(w, id) {
+  const back = w.audience;
+  for (const a of walkAudiences(w)) { switchAudience(w, a); const s = w.stops.find(x => x.target_id === id); if (s) s.bridge = {}; }
+  switchAudience(w, back);
+}
+// Only the ways that changed, written again: one call per category, every language at once; the texts in front of the pictures stay
+async function rewriteWays(w) {
+  if (busy) { waysTimer = setTimeout(() => rewriteWays(w), 2000); return; }
+  if (w !== cur) return;
+  const ids = staleWays.get(w);
+  if (!ids || !ids.size) return;
+  await withBusy('Writing again the way between the pictures that changed…', async () => {
+    const back = w.audience;
+    try {
+      for (const a of walkAudiences(w)) {
+        switchAudience(w, a);
+        const n = w.stops.length, idx = w.stops.map((s, i) => i).filter(i => i < n - 1 && ids.has(w.stops[i].target_id));
+        if (!idx.length) continue;
+        const langs = LANGS(w).filter(lg => lg === srcLang(w) || w.stops.some(s => txt0(s.here, lg)));
+        const from = srcLang(w), aud = audName(a) || 'all visitors';
+        const parts = idx.map((i, k) => {
+          const s = w.stops[i], t = targetById.get(s.target_id) || {}, nx = w.stops[i + 1], tn = targetById.get(nx.target_id) || {};
+          return { text: `Way ${k + 1}: from stop ${i + 1}, the ${t.art_type || 'picture'} "${t.name || ''}"` + (txt0(s.here, from) ? ` (the visitor has just heard: "${txt0(s.here, from)}")` : '')
+            + `\nto stop ${i + 2}, the ${tn.art_type || 'picture'} "${tn.name || ''}"` + (aboutOf(tn) ? ` (about it: ${aboutOf(tn)})` : '') + (txt0(nx.here, from) ? ` (what they will hear there: "${txt0(nx.here, from)}")` : '')
+            + `\nThe next one is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` };
+        });
+        parts.push({ text: `The theme of the walk: ${w.prompt || pick(w.title, from) || 'the pictures of this space'}. For ${aud}.` });
+        const system = `You write the short links of a museum walk that a visitor follows on their phone, picture by picture. The order of the pictures changed, so some links are written again.
+For each way, a "bridge" of 1 to 3 sentences (at most 45 words) said after the first picture: a link in the story to the next picture, and where to go, using exactly the direction given (distance, left/right, same or opposite wall; never invent a direction; if none is given, describe what the next picture looks like so it can be recognised). Do not repeat what the visitor heard; add no facts about the works beyond the texts given.
+For ${aud}: match their age (for children: simple words, short sentences).
+Write each bridge in these languages: ${langs.map(langName).join(', ')}, with the same meaning in each.
+Answer with JSON only: {"ways": [{${langs.map(l => `"${l}": ""`).join(', ')}}]} with exactly ${idx.length} ways in the same order.`;
+        const ans = await geminiJson(system, parts);
+        const ways = Array.isArray(ans.ways) ? ans.ways : [];
+        idx.forEach((i, k) => { const x = ways[k] || {}, s = w.stops[i], b = {}; for (const lg of langs) if (x[lg]) b[lg] = clean(x[lg]); s.bridge = b; });
+      }
+    } finally { switchAudience(w, back); }
+    ids.clear();
+    setDirty();
+    if (w === cur) { renderStops(); renderInfo(); renderLock(); }
+    pozyxUi.toast(T('The way between the pictures that changed was written again: the texts in front of the pictures stayed as they were.'));
+  });
 }
 // minutes: walking at 0.8 m/s, reading at 2.5 words a second, and half a minute of looking at each picture
 function renderInfo() {

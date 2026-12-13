@@ -1,6 +1,8 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Writing again the way between the pictures that changed…":{"el": "Ξαναγράφω τη διαδρομή ανάμεσα στους πίνακες που άλλαξαν…", "it": "Riscrivo il percorso tra i quadri che sono cambiati…", "es": "Vuelvo a escribir el camino entre los cuadros que cambiaron…"},
+"The way between the pictures that changed was written again: the texts in front of the pictures stayed as they were.":{"el": "Η διαδρομή ανάμεσα στους πίνακες που άλλαξαν γράφτηκε ξανά· τα κείμενα μπροστά στους πίνακες έμειναν ίδια.", "it": "Il percorso tra i quadri cambiati è stato riscritto: i testi davanti ai quadri sono rimasti uguali.", "es": "Se volvió a escribir el camino entre los cuadros que cambiaron: los textos delante de los cuadros siguen iguales."},
 "First read and correct the texts in {}, then tick 🔒 \"Checked\".":{"el": "Πρώτα διαβάστε και διορθώστε τα κείμενα στα {1} και μετά τσεκάρετε το 🔒.", "it": "Prima leggete e correggete i testi in {1}, poi spuntate 🔒.", "es": "Primero lea y corrija los textos en {1} y luego marque 🔒."},
 "The texts already in {} are replaced by new translations.":{"el": "Τα κείμενα που υπάρχουν ήδη στα {1} αντικαθίστανται από νέες μεταφράσεις.", "it": "I testi già presenti in {1} vengono sostituiti da nuove traduzioni.", "es": "Los textos que ya hay en {1} se sustituyen por nuevas traducciones."},
 "🔒 The texts in {} are checked":{"el": "🔒 Τα κείμενα στα {1} είναι ελεγμένα", "it": "🔒 I testi in {1} sono controllati", "es": "🔒 Los textos en {1} están revisados"},
