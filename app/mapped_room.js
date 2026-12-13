@@ -145,6 +145,9 @@ export function buildMappedRoom(map, images = new Map()) {
   }
   root.userData.turnDeg = n.turnDeg;
   root.userData.frame = { turnDeg: n.turnDeg, mid: n.mid, floorY: n.floorY };
+  // the room corners and doorways, in the model's own coordinates: kept in the file, so a model
+  // uploaded again (without its map) still gets its walls
+  if (n.corners.length >= 3) root.userData.outline = { corners: n.corners.map(c => c.map(v => +v.toFixed(3))), doors: n.doors };
   return root;
 }
 
@@ -233,7 +236,8 @@ export function mappedWalls(map) {
 // A map read back from a model made here (a mapped GLB that was downloaded and uploaded again, so
 // its map file is gone): every object marked as an exhibit gives a picture (its name, middle, facing,
 // top and size), and the model's frame, when it is in the file, gives the phone's coordinates back.
-// The room corners and the 360° photos are not in the model, so they are not in the map.
+// The room corners and doorways come back too when the model has them (made after they were kept in
+// the file); the 360° photos are not in the model, so they are not in the map.
 export function mapFromModel(root) {
   root.updateMatrixWorld(true);
   let base = null;
@@ -261,5 +265,9 @@ export function mapFromModel(root) {
     paintings.push({ name: o.name, pos: modelToMap([c.x, c.y, c.z], frame), normal: modelDirToMap(N.toArray(), frame), up: modelDirToMap(U.toArray(), frame),
       w: +sz.x.toFixed(3), h: +sz.y.toFixed(3), fixedTurn: true });
   });
-  return { floorY: frame.floorY, paintings, corners: [], panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
+  const ol = base && base.userData.outline, okPt = (c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
+  const corners = ol && Array.isArray(ol.corners) && ol.corners.every(okPt) && ol.corners.length >= 3
+    ? ol.corners.map(([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; }) : [];
+  const doors = corners.length ? cleanDoors({ corners, doors: ol.doors }) : [];
+  return { floorY: frame.floorY, paintings, corners, doors, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
 }

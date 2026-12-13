@@ -66,7 +66,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   // the room model, inside a group that carries the alignment
   const modelGroup = new THREE.Group();
   scene.add(modelGroup);
-  let model = null;
+  let model = null, mappedMap = null;
   const floorGrid = new THREE.GridHelper(20, 20, 0xb4b2a9, 0xd3d1c7);   // shown while there is no model
   floorGrid.position.set(5, 0, -5);
   scene.add(floorGrid);
@@ -376,6 +376,12 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     clearRoute();
     navGrid = null;
     exhibitFrames = framesIn(root);
+    // a model made by mapping the images (app/map.html) keeps its pictures, room corners and doorways:
+    // read them before the parts are merged, so its walls can be drawn without the map file
+    mappedMap = null;
+    let mapped = false;
+    root.traverse((o) => { if (o.userData && o.userData.frame && o.userData.frame.mid) mapped = true; });
+    if (mapped) try { const { mapFromModel } = await import('./app/mapped_room.js?v=2026-12-19a'); mappedMap = mapFromModel(root); } catch (e) { mappedMap = null; }
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
@@ -1715,6 +1721,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     get hasModel() { return !!model; },
     get hasExhibits() { return exhibitFrames.size > 0; },
     get model() { return model; },
+    get mappedMap() { return mappedMap; },
     get stats() { return stats; },
     suggestPlan, setPlan, showPlan, movePlanAnchor, pickPlanCentre, findRooms, selectRoom,
     showRoute, clearRoute, playRoute, setLookPhones, setRouteLabels, highlightStop,

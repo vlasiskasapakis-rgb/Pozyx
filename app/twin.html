@@ -479,6 +479,17 @@ async function loadRoomConfig() {
 /* ---------- 360° photos of the rooms (taken while mapping the images: app/map.html) ---------- */
 let panoView = null, panoList = [], viewMode = '3d';
 const wallsOn = () => { try { return localStorage.getItem('pozyx.walls.' + twinId) !== 'off'; } catch (e) { return true; } };
+// a model made by mapping, uploaded again without its map file: the walls from what the model keeps
+async function wallsFromModel() {
+  try {
+    const map = room && room.mappedMap;   // read by room_view.js when the model was loaded
+    if (!map || !map.paintings.length) return;
+    const { mappedWalls } = await import('./mapped_room.js?v=' + V);
+    room.setDecor(mappedWalls(map));
+    $('wallBar').hidden = false;
+    room.setDecorVisible($('showWalls').checked = wallsOn());
+  } catch (e) {}
+}
 async function loadPanos() {
   panoList = [];
   $('wallBar').hidden = true;
@@ -495,12 +506,13 @@ async function loadPanos() {
         $('wallBar').hidden = false;
         room.setDecorVisible($('showWalls').checked = wallsOn());
       }
+      else await wallsFromModel();
       if (frame && list.length) {
         const { mapToModel } = await import('./mapped_room.js?v=' + V);
         panoList = list.filter(p => p.path && p.center).map(p => ({ id: p.id, name: p.name, url: db.fileUrl(p.path), center: mapToModel(p.center, frame), turnDeg: frame.turnDeg }));
       }
     } catch (e) {}
-  }
+  } else await wallsFromModel();
   $('viewBar').hidden = !panoList.length;
   if (!panoList.length) { setView('3d'); return; }
   if (!panoView) {
