@@ -3,7 +3,8 @@
 // the AR image (no walls are drawn); the floor spans the images (or the marked room corners).
 // The routes of visits (room_view.js) then work as with a full 3D model.
 //
-// map = { floorY, paintings: [{ name, pos: [x, y, z], normal: [x, z], w, h }], corners: [[x, z], ...] }
+// map = { floorY, paintings: [{ name, pos: [x, y, z], normal: [x, z], w, h }], corners: [[x, z], ...], doors: [i, ...] }
+// doors: the pieces of the room outline that are doorways (from corner i to corner i + 1, the last to the first).
 // in the phone's own coordinates (meters, y up). normal: the direction the picture faces.
 import * as THREE from 'three';
 
@@ -30,6 +31,11 @@ export function frameOf(p) {
 // map.lock = { turnDeg, mid }: keep that turn and middle (set while positions are corrected by hand in
 // app/map.html, so moving one picture does not move the others). A picture with fixedTurn keeps its
 // exact facing (turned by hand) instead of being squared with the room.
+// the doorways that are pieces of the outline (a number from 0 to corners - 1, each once)
+export function cleanDoors(map) {
+  const k = (map.corners || []).length;
+  return [...new Set((map.doors || []).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < k))].sort((a, b) => a - b);
+}
 export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
@@ -58,6 +64,7 @@ export function normalizeMap(map) {
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
     corners: (map.corners || []).map(place),
+    doors: cleanDoors(map),
   };
 }
 
@@ -175,10 +182,11 @@ export function mappedWalls(map) {
   const segs = [];   // { n: [x, z] facing into the room, d: offset, a, b: from and to along the wall }
   const along = (s) => [s.n[1], -s.n[0]];   // the wall's direction: up × facing
   if (n.corners.length >= 3) {
+    const door = new Set(n.doors);
     const cx = n.corners.reduce((s, c) => s + c[0], 0) / n.corners.length, cz = n.corners.reduce((s, c) => s + c[1], 0) / n.corners.length;
     n.corners.forEach(([ax, az], i) => {
       const [bx, bz] = n.corners[(i + 1) % n.corners.length], len = Math.hypot(bx - ax, bz - az);
-      if (len < 0.05) return;
+      if (len < 0.05 || door.has(i)) return;   // a doorway: no wall there
       let nn = [-(bz - az) / len, (bx - ax) / len];
       if (nn[0] * (cx - ax) + nn[1] * (cz - az) < 0) nn = nn.map(v => -v);   // into the room
       const s = { n: nn, d: nn[0] * ax + nn[1] * az }, t = along(s);
