@@ -78,8 +78,10 @@
   table.st td.nm { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; min-width: 32px; margin-top: 3px; }
   .bar i { display: block; height: 100%; background: var(--accent); }
+  textarea[readonly], input[readonly] { opacity: .8; background: var(--soft, rgba(127,127,127,.08)); cursor: default; }
+  .lockrow { align-items: center; gap: 12px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-12f"></script>
+<script src="../i18n_dict.js?v=2026-12-13a"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -133,6 +135,10 @@
         <ol id="stops" class="stops"></ol>
         <div class="row"><select id="addStop" style="flex:1; min-width:200px"></select></div>
         <label class="f">Ending <span class="muted small">(after the last picture)</span><textarea id="wOutro" rows="2" data-no-i18n></textarea></label>
+        <div class="row lockrow">
+          <label class="chk" style="display:flex;gap:6px;align-items:center" title="Locks the texts of this language so they are not changed by mistake; then they can be translated into the walk's other languages"><input type="checkbox" id="wLock" style="width:auto"> <span id="wLockTxt" data-no-i18n></span></label>
+          <span id="wTrInfo" class="muted small" data-no-i18n></span>
+        </div>
         <div class="row">
           <button id="btnRewrite" class="ai" title="Gemini writes the narration again for the pictures in this order, in every language">✨ Write the narration again</button>
           <button id="btnFillMissing" class="ai" hidden title="Gemini writes only the texts that are still empty, for every category and language">✨ Fill in the missing texts</button>
@@ -250,7 +256,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-19a';
+const V = '2026-12-19c';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -272,6 +278,13 @@ const LANGS = (w = cur) => {
   return mine.length ? mine : all;
 };
 const langName = (c) => c ? LANG_EN[c] || c : LANG_EN[I18N ? I18N.lang : 'en'] || 'English';
+// The narration is written in one language, the curator's (the page's language, when it is one of the
+// walk's; else the walk's first), and checked there; once the curator ticks 🔒 its texts are locked and
+// it can be translated into the walk's other languages
+const uiLang = () => (I18N && I18N.lang) || 'en';
+const srcLang = (w = cur) => { const ls = LANGS(w); return w && ls.includes(w.src) ? w.src : ls.includes(uiLang()) ? uiLang() : ls[0]; };
+const isLocked = (w = cur) => !!(w && w.locked);
+const readOnlyHere = () => isLocked() && lang === srcLang();
 const audName = (id) => { const a = audiences.find(x => x.id === id); return a ? a.name : ''; };
 const fullUrl = (t) => db.fileUrl(t.image_path);
 
@@ -772,7 +785,7 @@ function missingReport(w) {
   const back = w.audience, out = [];
   for (const a of walkAudiences(w)) {
     switchAudience(w, a);
-    for (const lg of LANGS(w)) { const n = missingIn(w, lg); if (n) out.push({ aud: a, lang: lg, n }); }
+    for (const lg of [srcLang(w)]) { const n = missingIn(w, lg); if (n) out.push({ aud: a, lang: lg, n }); }   // the others: 🌐 Translate
   }
   switchAudience(w, back);
   return out;
@@ -780,20 +793,33 @@ function missingReport(w) {
 // One category: write in the first language, then translate; each step is checked and tried again
 // (up to 3 times, only for the texts still empty) so no field is left empty without a word
 async function narrateAll(w, who = '', onlyMissing = false) {
-  const langs = LANGS(w), first = langs.includes(lang) ? lang : langs[0], tag = who ? ` (${who})` : '';
+  const langs = LANGS(w), first = langs.includes(uiLang()) ? uiLang() : (langs.includes(w.src) ? w.src : langs[0]), tag = who ? ` (${who})` : '';
+  w.src = first; w.locked = false;   // written again: to be checked again before it is translated
   let err = null;
   for (let attempt = 0; attempt < 3 && missingIn(w, first) + (onlyMissing || attempt ? 0 : 1); attempt++) {
     setBusy(`Gemini is writing the narration in ${LANG_NAMES[first] || T('the page language')}…` + tag + (attempt ? ` · ${T('again, for the texts still empty')}` : ''));
     try { await writeNarration(w, first, onlyMissing || attempt > 0); } catch (e) { err = e; if (/key is not valid/.test(e.message)) throw e; break; }   // already tried again inside: no more now
   }
-  if (missingIn(w, first) === w.stops.length * 2 + 1) throw err || new Error('Gemini wrote nothing');   // nothing to translate from
-  for (const lg of langs.filter(l => l !== first)) {
-    for (let attempt = 0; attempt < 3 && missingIn(w, lg) + (onlyMissing || attempt ? 0 : 1); attempt++) {
-      setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + tag + (attempt ? ` · ${T('again, for the texts still empty')}` : ''));
-      try { await translateNarration(w, first, lg, onlyMissing || attempt > 0); } catch (e) { err = e; if (/key is not valid/.test(e.message)) throw e; break; }
-    }
-  }
+  if (missingIn(w, first) === w.stops.length * 2 + 1) throw err || new Error('Gemini wrote nothing');
+  // the other languages: translated only once the curator has checked these texts (🔒, then 🌐)
 }
+// Every category's narration translated from the checked language into the walk's other languages
+async function translateAll(w) {
+  const from = srcLang(w), back = w.audience, many = walkAudiences(w).length > 1;
+  try {
+    for (const a of walkAudiences(w)) {
+      switchAudience(w, a);
+      const tag = many ? ` (${audName(a)})` : '';
+      for (const lg of LANGS(w).filter(l => l !== from)) {
+        setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + tag);
+        await translateNarration(w, from, lg);
+        for (let k = 0; k < 2 && missingIn(w, lg) > missingIn(w, from); k++) { setBusy(`Translating into ${LANG_NAMES[lg] || lg}…` + tag + ` · ${T('again, for the texts still empty')}`); await translateNarration(w, from, lg, true); }
+      }
+    }
+  } finally { switchAudience(w, back); }
+}
+// The walk's languages not translated yet (some text still empty there), for the category shown
+const untranslated = (w = cur) => w && w.stops.length ? LANGS(w).filter(l => l !== srcLang(w) && missingIn(w, l) > missingIn(w, srcLang(w))) : [];
 
 /* ---------- the list of walks ---------- */
 function renderList() {
@@ -891,7 +917,26 @@ function renderMissing() {
   const n = cur ? missingReport(cur).reduce((t, m) => t + m.n, 0) : 0;
   $('btnFillMissing').hidden = !n;
   $('btnFillMissing').textContent = T(`✨ Fill in the missing texts (${n})`);
+  renderLock();
 }
+// 🔒 the texts of the language written in are checked; then 🌐 translates them
+function renderLock() {
+  if (!cur) return;
+  const src = srcLang(), others = LANGS().filter(l => l !== src), names = (ls) => ls.map(l => LANG_NAMES[l] || l).join(', ');
+  $('wLock').checked = isLocked();
+  $('wLockTxt').textContent = T(`🔒 The texts in ${LANG_NAMES[src] || T('the page language')} are checked`);
+  const left = untranslated();
+  $('wTrInfo').textContent = !others.length ? ''
+    : !isLocked() ? T(`Then 🌐 translates them into ${names(others)}.`)
+    : left.length ? T(`Not translated yet: ${names(left)}.`) : T(`Translated into ${names(others)}.`);
+  $('btnTranslate').disabled = !isLocked() || !others.length;
+  $('btnTranslate').hidden = !others.length;
+}
+$('wLock').onchange = () => {
+  cur.locked = $('wLock').checked;
+  if (cur.locked) cur.src = srcLang();
+  setDirty(); renderTexts(); renderStops(); renderLock();
+};
 
 /* ---------- one walk ---------- */
 function select(w) {
@@ -928,6 +973,7 @@ function renderLangTabs() {
 }
 $('langTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (!b) return; lang = b.dataset.lang; renderLangTabs(); renderTexts(); renderStops(); renderList(); });
 function renderTexts() {
+  for (const id of ['wTitle', 'wIntro', 'wOutro']) $(id).readOnly = readOnlyHere();   // checked and locked
   $('wTitle').value = (cur.title || {})[lang] || '';
   $('wIntro').value = (cur.intro || {})[lang] || '';
   $('wOutro').value = (cur.outro || {})[lang] || '';
@@ -959,8 +1005,8 @@ function renderStops() {
         <button type="button" data-act="up" title="Earlier" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button type="button" data-act="down" title="Later" ${i === n - 1 ? 'disabled' : ''}>↓</button>
         <button type="button" data-act="del" title="Take out of the walk" class="danger">✕</button></div>
-      <label class="f">${T('Here: in front of the picture')}<textarea data-k="here" rows="3" data-no-i18n>${esc((s.here || {})[lang] || '')}</textarea></label>
-      ${next ? `<label class="f bridge">${T('To the next picture')}<textarea data-k="bridge" rows="2" data-no-i18n>${esc((s.bridge || {})[lang] || '')}</textarea></label>` : ''}
+      <label class="f">${T('Here: in front of the picture')}<textarea data-k="here" rows="3" data-no-i18n${readOnlyHere() ? ' readonly' : ''}>${esc((s.here || {})[lang] || '')}</textarea></label>
+      ${next ? `<label class="f bridge">${T('To the next picture')}<textarea data-k="bridge" rows="2" data-no-i18n${readOnlyHere() ? ' readonly' : ''}>${esc((s.bridge || {})[lang] || '')}</textarea></label>` : ''}
     </li>`;
   }).join('');
   if (litStop >= 0) { const li = $('stops').querySelector(`li[data-i="${litStop}"]`); if (li) li.classList.add('lit'); }
@@ -974,7 +1020,7 @@ $('stops').addEventListener('input', (e) => {
   if (!ta) return;
   const s = cur.stops[+ta.closest('[data-i]').dataset.i];
   s[ta.dataset.k] = setText(s[ta.dataset.k], ta.value);
-  setDirty(); renderInfo();
+  setDirty(); renderInfo(); renderLock();
 });
 $('stops').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]');
@@ -1241,14 +1287,15 @@ async function withBusy(label, fn) {
   finally {
     clearInterval(timer); setBusy(''); busy = false;
     document.querySelectorAll('#ed button, #btnAiWalk, #btnAll, #btnEmpty').forEach(b => { b.disabled = false; });
-    if (cur) renderStops();
+    if (cur) { renderStops(); renderLock(); }
   }
 }
 $('btnRewrite').onclick = async () => {
   if (!cur || cur.stops.length < 1 || !(await needKey())) return;
   const many = walkAudiences(cur).length > 1;
-  if (!(await pozyxUi.ask(many ? 'Gemini writes the whole narration of this walk again, for every category and in every language. The texts now written are replaced.'
-    : 'Gemini writes the whole narration of this walk again, in every language. The texts now written are replaced.', { ok: '✨ Write again' }))) return;
+  const src = LANG_NAMES[LANGS().includes(uiLang()) ? uiLang() : srcLang()] || T('the page language');
+  if (!(await pozyxUi.ask(T(many ? `Gemini writes the whole narration of this walk again, for every category, in ${src}. The texts now written are replaced; check them, tick 🔒 and then 🌐 translate them.`
+    : `Gemini writes the whole narration of this walk again, in ${src}. The texts now written are replaced; check them, tick 🔒 and then 🌐 translate them.`), { ok: '✨ Write again' }))) return;
   withBusy('Could not write', async () => {
     await drawRoute();
     usedModels.clear();
@@ -1269,13 +1316,12 @@ $('btnFillMissing').onclick = async () => {
 };
 $('btnTranslate').onclick = async () => {
   if (!cur || LANGS().length < 2 || !(await needKey())) { if (LANGS().length < 2) pozyxUi.toast(T('This walk has one language: tick more under Languages (add them with 👥 Visitor categories and languages…).')); return; }
+  if (!isLocked()) { pozyxUi.toast(T(`First read and correct the texts in ${LANG_NAMES[srcLang()] || srcLang()}, then tick 🔒 "Checked".`), 'err'); return; }
+  const others = LANGS().filter(l => l !== srcLang()), done = others.filter(l => !untranslated().includes(l));
+  if (done.length && !(await pozyxUi.ask(T(`The texts already in ${done.map(l => LANG_NAMES[l] || l).join(', ')} are replaced by new translations.`), { ok: '🌐 Translate' }))) return;
   withBusy('Could not translate', async () => {
-    for (const lg of LANGS().filter(l => l !== lang)) {
-      setBusy(`Translating into ${LANG_NAMES[lg] || lg}…`);
-      await translateNarration(cur, lang, lg);
-      for (let a = 0; a < 2 && missingIn(cur, lg) > missingIn(cur, lang); a++) { setBusy(`Translating into ${LANG_NAMES[lg] || lg}… · ${T('again, for the texts still empty')}`); await translateNarration(cur, lang, lg, true); }
-    }
-    setDirty(); renderList(); renderMissing();
+    try { await translateAll(cur); }
+    finally { setDirty(); renderTexts(); renderStops(); renderList(); renderMissing(); }
     pozyxUi.toast(T('Translated. Check the other languages, then Save.'));
   });
 };
