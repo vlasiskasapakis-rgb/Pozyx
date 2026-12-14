@@ -666,7 +666,7 @@ async function sizesFrom3d() {
   document.body.appendChild(box);
   let room = null;
   try {
-    const { createRoomView } = await import('./room_view.js?v=2026-12-22b');
+    const { createRoomView } = await import('./room_view.js?v=2026-12-22c');
     room = createRoomView(box, () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null }), 'balanced');
     room.setAlign({ ox: cfg.offset_x || 0, oy: cfg.offset_y || 0, oz: cfg.offset_z || 0, rot: cfg.rotation_deg || 0, scale: cfg.scale || 1 });
     const files = {};

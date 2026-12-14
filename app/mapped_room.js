@@ -51,14 +51,21 @@ export function cleanGaps(map) {
 // placed exactly. A wall with pictures on it (facing into the room, near it) is moved to them; the
 // corners are then where the walls' lines cross. cs: [[x, z], ...], ps: pictures with pos and normal.
 const FIT_NEAR_M = 0.8, FIT_DEG = 25;
+// which way round the outline goes: + one way, − the other (its area, with a sign). The inside of each wall
+// is on the same side all the way round, also in rooms with corners pointing in (an L, a Z), where the
+// middle of the room can be outside some walls
+export function turnSign(cs) {
+  let a = 0;
+  for (let i = 0; i < cs.length; i++) { const p = cs[i], q = cs[(i + 1) % cs.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a >= 0 ? 1 : -1;
+}
 export function fitCornersToPictures(cs, ps) {
   const L = cs.length;
   if (L < 3) return cs;
-  const cx = cs.reduce((s, c) => s + c[0], 0) / L, cz = cs.reduce((s, c) => s + c[1], 0) / L;
+  const sg = turnSign(cs);
   const lines = cs.map((A, i) => {
     const B = cs[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
-    let nn = [-u[1], u[0]];
-    if (nn[0] * (cx - A[0]) + nn[1] * (cz - A[1]) < 0) nn = [-nn[0], -nn[1]];   // into the room
+    const nn = [-u[1] * sg, u[0] * sg];   // into the room
     return { A, u, nn, d: nn[0] * A[0] + nn[1] * A[1], len, offs: [] };
   });
   for (const p of ps) {
@@ -241,12 +248,11 @@ export function mappedWalls(map) {
   const along = (s) => [s.n[1], -s.n[0]];   // the wall's direction: up × facing
   if (n.corners.length >= 3) {
     const door = new Set(n.doors);
-    const cx = n.corners.reduce((s, c) => s + c[0], 0) / n.corners.length, cz = n.corners.reduce((s, c) => s + c[1], 0) / n.corners.length;
+    const sg = turnSign(n.corners);
     n.corners.forEach(([ax, az], i) => {
       const [bx, bz] = n.corners[(i + 1) % n.corners.length], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.05 || door.has(i)) return;   // a doorway: no wall there
-      let nn = [-(bz - az) / len, (bx - ax) / len];
-      if (nn[0] * (cx - ax) + nn[1] * (cz - az) < 0) nn = nn.map(v => -v);   // into the room
+      const nn = [-(bz - az) / len * sg, (bx - ax) / len * sg];   // into the room
       const s = { n: nn, d: nn[0] * ax + nn[1] * az }, t = along(s);
       const ta = t[0] * ax + t[1] * az, tb = t[0] * bx + t[1] * bz, dir = tb >= ta ? 1 : -1;
       // the doors added in this wall: the stretches with no wall below the door's height
