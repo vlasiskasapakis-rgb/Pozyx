@@ -28,6 +28,8 @@
   #overlay .panel { pointer-events: auto; position: absolute; left: 10px; right: 10px; background: rgba(15, 18, 22, 0.78); border-radius: 14px; padding: 12px; }
   #overlay .topp { top: max(10px, env(safe-area-inset-top)); display: flex; gap: 10px; align-items: center; }
   #overlay .topp img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; background: #333; }
+  #overlay .planp { top: calc(max(10px, env(safe-area-inset-top)) + 96px); left: auto; right: 10px; width: 150px; height: 150px; padding: 6px; box-sizing: content-box; }
+  #overlay .planp canvas { width: 150px; height: 150px; display: block; }
   #overlay .bot { bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
   #overlay .bot .row { justify-content: center; }
   #overlay button { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.3); font-size: 15px; padding: 11px 16px; }
@@ -111,6 +113,7 @@
 
 <div id="overlay" hidden>
   <div class="panel topp"><img id="ovImg" alt=""><div><b id="ovTitle"></b><div id="ovText" style="font-size:14px; opacity:0.85"></div></div></div>
+  <div class="panel planp" id="planBox" hidden aria-label="Plan of the room seen from above"><canvas id="plan" width="300" height="300"></canvas></div>
   <div id="aim"></div>
   <div id="panoArrow" hidden>▲</div>
   <div class="panel bot">
@@ -255,13 +258,96 @@ function drawMarks() {
       l.rotation.y = -Math.atan2(z - pz, x - px);
       marksGroup.add(l);
     }
+    // its number, above the post
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(i + 1), depthTest: false, transparent: true }));
+    s.position.set(x, (floorY || 0) + 0.5, z);
+    s.scale.set(0.24, 0.24, 1);
+    s.renderOrder = 10;
+    marksGroup.add(s);
   });
+  if (corners.length >= 3) {
+    // the outline closes by itself: from the last corner back to the first (paler), and the floor inside it
+    const [ax, az] = corners[corners.length - 1], [bx, bz] = corners[0], len = Math.hypot(bx - ax, bz - az), isDoor = doors.includes(corners.length - 1);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(len, isDoor ? 0.06 : 0.02, isDoor ? 0.06 : 0.02), new THREE.MeshBasicMaterial({ color: isDoor ? 0xf0a030 : 0x3987e5, transparent: true, opacity: 0.45 }));
+    l.position.set((ax + bx) / 2, (floorY || 0) + 0.01, (az + bz) / 2);
+    l.rotation.y = -Math.atan2(bz - az, bx - ax);
+    marksGroup.add(l);
+    const g = new THREE.ShapeGeometry(new THREE.Shape(corners.map(([x, z]) => new THREE.Vector2(x, -z))));
+    g.rotateX(-Math.PI / 2);
+    const f = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3987e5, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+    f.position.y = (floorY || 0) + 0.005;
+    marksGroup.add(f);
+  }
+  drawPlan();
+}
+// the corners' numbers (kept, like the pictures' textures)
+const numTex = new Map();
+function numberTexture(k) {
+  if (numTex.has(k)) return numTex.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#3987e5'; x.beginPath(); x.arc(64, 64, 58, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 8; x.strokeStyle = '#fff'; x.stroke();
+  x.fillStyle = '#fff'; x.font = 'bold 64px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(k), 64, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  numTex.set(k, t);
+  return t;
+}
+// the plan seen from above, while marking the corners: the outline (closed from the last corner to the
+// first with a dashed line), the doors, the pictures and where the phone is
+function drawPlan() {
+  const box = $('planBox');
+  if (!box || box.hidden) return;
+  const cv = $('plan'), x = cv.getContext('2d'), W = cv.width, H = cv.height;
+  x.clearRect(0, 0, W, H);
+  const pics = marks.filter(m => m && m.pos).map(m => [m.pos[0], m.pos[2]]);
+  const me = lastHit && lastHit.cam ? (() => { const p = mapPoint(lastHit.cam); return [p[0], p[2]]; })() : null;
+  const aim = lastHit ? (() => { const p = mapPoint(lastHit.p); return [p[0], p[2]]; })() : null;
+  const pts = [...corners, ...pics, ...(me ? [me] : []), ...(aim ? [aim] : [])];
+  if (!pts.length) return;
+  const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const pad = 28, k = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad) / Math.max(z1 - z0, 1));
+  const P = ([px, pz]) => [W / 2 + (px - (x0 + x1) / 2) * k, H / 2 + (pz - (z0 + z1) / 2) * k];
+  const L = corners.length;
+  if (L >= 3) {
+    x.fillStyle = 'rgba(57, 135, 229, 0.25)'; x.beginPath();
+    corners.forEach((c, i) => { const [a, b] = P(c); i ? x.lineTo(a, b) : x.moveTo(a, b); });
+    x.closePath(); x.fill();
+  }
+  for (let i = 0; i + 1 < L || (L >= 3 && i < L); i++) {
+    const closing = i === L - 1, door = doors.includes(i);
+    const [a, b] = P(corners[i]), [c, d] = P(corners[(i + 1) % L]);
+    x.setLineDash(closing ? [10, 8] : []);
+    x.lineWidth = door ? 9 : 5; x.strokeStyle = door ? '#f0a030' : closing ? 'rgba(120, 175, 245, 0.9)' : '#3987e5';
+    x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+  }
+  x.setLineDash([]);
+  if (L && aim) {   // the next piece: from the last corner to where the circle is
+    const [a, b] = P(corners[L - 1]), [c, d] = P(aim);
+    x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = doors.includes(L - 1) ? '#f0a030' : 'rgba(255, 255, 255, 0.7)';
+    x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]);
+  }
+  x.fillStyle = '#f2c46d';
+  for (const p of pics) { const [a, b] = P(p); x.fillRect(a - 5, b - 5, 10, 10); }
+  x.font = 'bold 20px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  corners.forEach((c, i) => {
+    const [a, b] = P(c);
+    x.fillStyle = '#3987e5'; x.beginPath(); x.arc(a, b, 14, 0, Math.PI * 2); x.fill();
+    x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
+    x.fillStyle = '#fff'; x.fillText(String(i + 1), a, b + 1);
+  });
+  if (aim) { const [a, b] = P(aim); x.lineWidth = 3; x.strokeStyle = '#fff'; x.beginPath(); x.arc(a, b, 8, 0, Math.PI * 2); x.stroke(); }
+  if (me) { const [a, b] = P(me); x.fillStyle = '#fff'; x.beginPath(); x.arc(a, b, 7, 0, Math.PI * 2); x.fill(); x.lineWidth = 2; x.strokeStyle = '#3987e5'; x.stroke(); }
 }
 
 function renderStep() {
   const n = targets.length;
   const inPano = !!panoMode;
   $('panoRow').hidden = !inPano;
+  const planWas = $('planBox').hidden;
+  $('planBox').hidden = !cornerMode || inPano;
+  if (planWas && !$('planBox').hidden) drawPlan();
   for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
   $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
   if (inPano) {
@@ -303,7 +389,7 @@ function renderStep() {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = `Room corners: ${corners.length} marked` + (doors.length ? `, ${doors.length} door${doors.length === 1 ? '' : 's'}` : '');
     $('ovText').textContent = doors.includes(corners.length - 1) ? 'Door: now aim at the other side of the doorway on the floor and tap Mark.'
-      : 'Aim at each corner of the room on the floor, going round, and tap Mark. At a doorway: mark one side, tap Door, mark the other side. Finish when done.';
+      : 'Aim at each corner of the room on the floor, going round, and tap Mark. At a doorway: mark one side, tap Door, mark the other side. The last corner joins the first one by itself (dashed line). Finish when done.';
   } else if (typeof step === 'number') {
     const t = targets[step];
     $('ovImg').hidden = false;
@@ -740,6 +826,7 @@ function onFrame(time, frame) {
     // page on every camera frame slows the AR view down)
     if (time - uiAt > 250) {
       uiAt = time;
+      if (cornerMode) drawPlan();
       const wantPic = isPicStep();   // pictures are recognised: no surface needed
       const hint = panoMode ? (panoMode.lost ? 'The phone lost its place: point it at something with detail and move slowly.' : panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot (follow the arrow).')
         : !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
