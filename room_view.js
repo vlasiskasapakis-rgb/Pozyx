@@ -59,7 +59,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--grid').trim() || '#ebe9e2');
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 2.0));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a80, 2.0);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(4, 10, 6);
   scene.add(sun);
@@ -242,6 +243,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (needsRender) { updateDynamic(state); placePlanLabels(); placeRouteLabels(); }
     if (model && updateGlow(routePlay ? routePlay.look : state.lookImage, dt)) needsRender = true;
     if (needsRender) {
+      placeRoomLights();
       renderer.render(scene, camera);
       if (miniOn) drawMiniPlan();
       needsRender = false;
@@ -1715,6 +1717,49 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     return { ox: r.ox, oy: r.oy, oz: r.oz, rot: r.rot, scale: -(+a.scale || 1) };
   }
 
+  /* ---------- room lights (setRoomLight): lamps under the ceiling, the walls and pictures shaded ---------- */
+  // Lamps spread over the model's floor, a little below its top (or 2.8 m up); in a space made by mapping
+  // (small, simple) the first lamp casts shadows too, so the pictures and walls stand out
+  let roomLightOn = true, lightSig = '';
+  const lamps = new THREE.Group();
+  scene.add(lamps);
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  function placeRoomLights() {
+    const sig = `${roomLightOn}|${model ? model.uuid : ''}|${decor.children.length}|${modelGroup.matrixWorld.elements.map(e => e.toFixed(3)).join(',')}`;
+    if (sig === lightSig) return;
+    lightSig = sig;
+    for (const l of [...lamps.children]) { lamps.remove(l); if (l.shadow && l.shadow.map) l.shadow.map.dispose(); }
+    const on = roomLightOn && !!model;
+    hemi.intensity = on ? 1.1 : 2.0; sun.intensity = on ? 0.6 : 1.4;
+    renderer.shadowMap.enabled = false;
+    if (!on) return;
+    const box = modelBox();
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3()), y = box.min.y + Math.min(Math.max(size.y * 0.85, 2.2), 2.8);
+    // one lamp per about 25 m² of floor, up to 3 × 3
+    const nx = Math.max(1, Math.min(3, Math.round(size.x / 5))), nz = Math.max(1, Math.min(3, Math.round(size.z / 5)));
+    const shadows = !!mappedMap;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const l = new THREE.PointLight(0xfff2dc, 7 / Math.sqrt(nx * nz), 0, 1.2);
+      l.position.set(box.min.x + size.x * (i + 0.5) / nx, y, box.min.z + size.z * (j + 0.5) / nz);
+      if (shadows && i === 0 && j === 0) {
+        l.position.set(box.min.x + size.x / 2, y, box.min.z + size.z / 2);
+        l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
+      }
+      lamps.add(l);
+    }
+    if (shadows) {
+      renderer.shadowMap.enabled = true;
+      const set = (o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } };
+      model.traverse(set); decor.traverse(set);
+      // the materials learn about the shadows
+      const mats = new Set();
+      [model, decor].forEach(g => g.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m && mats.add(m)); }));
+      for (const m of mats) m.needsUpdate = true;
+    }
+  }
+  function setRoomLight(on) { roomLightOn = !!on; lightSig = ''; needsRender = true; }
+
   /* ---------- the plan from above (setMiniPlan) ---------- */
   let miniOn = false, miniGeo = null, miniSig = '', miniView = null;
   const PLAN_PX = 200, PLAN_DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -1827,7 +1872,8 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
 
   return {
     _camera: camera, _controls: controls,   // for testing
-    setMiniPlan,
+    setMiniPlan, setRoomLight,
+    get lamps() { return lamps.children.length; },   // for testing
     get miniPlan() { return miniOn && !planCv.hidden ? { walls: miniGeo.walls.length, floor: miniGeo.floor.length, pics: miniGeo.pics.length } : null; },   // for testing
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
