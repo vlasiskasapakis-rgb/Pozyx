@@ -5,6 +5,8 @@
 //
 // map = { floorY, paintings: [{ name, pos: [x, y, z], normal: [x, z], w, h }], corners: [[x, z], ...], doors: [i, ...] }
 // doors: the pieces of the room outline that are doorways (from corner i to corner i + 1, the last to the first).
+// gaps: doors added afterwards in a wall: { wall: i (the piece from corner i to i + 1), at: its middle, in
+// meters from corner i, w: its width in meters }.
 // in the phone's own coordinates (meters, y up). normal: the direction the picture faces.
 import * as THREE from 'three';
 
@@ -36,6 +38,14 @@ export function cleanDoors(map) {
   const k = (map.corners || []).length;
   return [...new Set((map.doors || []).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < k))].sort((a, b) => a - b);
 }
+export const DOOR_H = 2.1;   // a door's height: the wall goes on above it
+export function cleanGaps(map) {
+  const cs = map.corners || [], k = cs.length;
+  if (k < 3) return [];
+  return (map.gaps || []).map(g => ({ wall: Number(g && g.wall), at: Number(g && g.at), w: Number(g && g.w) }))
+    .filter(g => Number.isInteger(g.wall) && g.wall >= 0 && g.wall < k && Number.isFinite(g.at) && g.w >= 0.2 && g.w <= 10)
+    .map(g => { const [ax, az] = cs[g.wall], [bx, bz] = cs[(g.wall + 1) % k], len = Math.hypot(bx - ax, bz - az); return { ...g, at: Math.max(0, Math.min(len, g.at)) }; });
+}
 export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
@@ -65,6 +75,7 @@ export function normalizeMap(map) {
     }),
     corners: (map.corners || []).map(place),
     doors: cleanDoors(map),
+    gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
   };
 }
 
@@ -147,7 +158,7 @@ export function buildMappedRoom(map, images = new Map()) {
   root.userData.frame = { turnDeg: n.turnDeg, mid: n.mid, floorY: n.floorY };
   // the room corners and doorways, in the model's own coordinates: kept in the file, so a model
   // uploaded again (without its map) still gets its walls
-  if (n.corners.length >= 3) root.userData.outline = { corners: n.corners.map(c => c.map(v => +v.toFixed(3))), doors: n.doors };
+  if (n.corners.length >= 3) root.userData.outline = { corners: n.corners.map(c => c.map(v => +v.toFixed(3))), doors: n.doors, gaps: n.gaps };
   return root;
 }
 
@@ -193,8 +204,10 @@ export function mappedWalls(map) {
       let nn = [-(bz - az) / len, (bx - ax) / len];
       if (nn[0] * (cx - ax) + nn[1] * (cz - az) < 0) nn = nn.map(v => -v);   // into the room
       const s = { n: nn, d: nn[0] * ax + nn[1] * az }, t = along(s);
-      const ta = t[0] * ax + t[1] * az, tb = t[0] * bx + t[1] * bz;
-      segs.push({ ...s, a: Math.min(ta, tb), b: Math.max(ta, tb) });
+      const ta = t[0] * ax + t[1] * az, tb = t[0] * bx + t[1] * bz, dir = tb >= ta ? 1 : -1;
+      // the doors added in this wall: the stretches with no wall below the door's height
+      const cuts = n.gaps.filter(g => g.wall === i).map(g => { const c = ta + dir * g.at; return [c - g.w / 2, c + g.w / 2]; });
+      segs.push({ ...s, a: Math.min(ta, tb), b: Math.max(ta, tb), idx: i, cuts });
     });
   } else {
     const onWall = n.paintings.filter(p => Math.abs(p.normal[1]) < 0.35);
@@ -222,13 +235,26 @@ export function mappedWalls(map) {
   segs.forEach((s, i) => {
     const len = s.b - s.a;
     if (len < 0.05) return;
-    const t = along(s), mid = (s.a + s.b) / 2, back = 0.004;   // a little behind the pictures' backs
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, H), wallMat);
-    m.position.set(s.n[0] * (s.d - back) + t[0] * mid, H / 2, s.n[1] * (s.d - back) + t[1] * mid);
-    m.rotation.y = Math.atan2(s.n[0], s.n[1]);
-    m.name = `Wall ${i + 1}`;
-    m.userData.wall = true;
-    out.add(m);
+    const t = along(s), back = 0.004;   // a little behind the pictures' backs
+    const piece = (lo, hi, y0, y1) => {
+      if (hi - lo < 0.02 || y1 - y0 < 0.02) return;
+      const mid = (lo + hi) / 2, m = new THREE.Mesh(new THREE.PlaneGeometry(hi - lo, y1 - y0), wallMat);
+      m.position.set(s.n[0] * (s.d - back) + t[0] * mid, (y0 + y1) / 2, s.n[1] * (s.d - back) + t[1] * mid);
+      m.rotation.y = Math.atan2(s.n[0], s.n[1]);
+      m.name = `Wall ${i + 1}`;
+      m.userData.wall = true;
+      if (s.idx != null) m.userData.wallIndex = s.idx;   // the piece of the outline (corner idx to idx + 1)
+      out.add(m);
+    };
+    // the wall, with the doors cut out of it (and the wall above each door)
+    const cuts = (s.cuts || []).map(([lo, hi]) => [Math.max(s.a, lo), Math.min(s.b, hi)]).filter(([lo, hi]) => hi > lo).sort((p, q) => p[0] - q[0]);
+    let from = s.a;
+    for (const [lo, hi] of cuts) {
+      piece(from, lo, 0, H);
+      piece(Math.max(from, lo), hi, Math.min(DOOR_H, H), H);
+      from = Math.max(from, hi);
+    }
+    piece(from, s.b, 0, H);
   });
   return out;
 }
@@ -269,5 +295,6 @@ export function mapFromModel(root) {
   const corners = ol && Array.isArray(ol.corners) && ol.corners.every(okPt) && ol.corners.length >= 3
     ? ol.corners.map(([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; }) : [];
   const doors = corners.length ? cleanDoors({ corners, doors: ol.doors }) : [];
-  return { floorY: frame.floorY, paintings, corners, doors, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
+  const gaps = corners.length ? cleanGaps({ corners, gaps: ol.gaps }) : [];
+  return { floorY: frame.floorY, paintings, corners, doors, gaps, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
 }

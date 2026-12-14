@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-19a"></script>
+<script src="../i18n_dict.js?v=2026-12-20a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -70,7 +70,7 @@
     <ol class="steps">
       <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
       <li>Then, in the order of the AR editor, point the camera at <b>each picture</b> and tap <b>Mark</b>: it is recognised (as in the visitor app) and placed with its exact angle, on a wall, a table or tilted. Walk freely between them; Skip any that is not here.</li>
-      <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round. At a doorway, mark one side of it, tap <b>Door</b>, then mark the other side: no wall is drawn between them.</li>
+      <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round. Doors are added afterwards on the computer, in the model.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
     <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. Type each picture's real size at Mark (or later under "Sizes"); it is also saved to the AR editor's "Painting sizes". Without a size a picture is drawn 60 cm wide. No walls are drawn.</p>
@@ -104,6 +104,14 @@
         <div class="row"><button id="adjAllH" title="Every picture on a wall gets its middle at this picture's height">All pictures on walls at this height</button><button id="adjUndo" disabled>↶ Undo</button></div>
       </div>
     </div>
+    <div class="card" id="doorCard" hidden>
+      <b>Doors</b>
+      <p class="muted small">Click a wall in the model where there is a door (with Walls ticked), then Add a door here. The room corners are numbered. Width and place can be changed below.</p>
+      <div id="doorSel" hidden><div class="row"><span id="doorWall" class="small"></span><button id="doorAdd">＋ Add a door here</button>
+        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="doorWhole" style="width:auto"> The whole wall is an opening</label></div></div>
+      <div id="doorList" class="list"></div>
+      <div class="row"><button id="doorUndo" disabled>↶ Undo</button></div>
+    </div>
     <details class="card"><summary><b>Sizes</b> <span class="muted small">(real width and height in cm; changes update the model and the AR editor)</span></summary>
       <table class="sizes" id="sizes"></table></details>
     <div class="row"><button id="btnSave" class="primary">Save as this twin's 3D model</button><button id="btnGlb">Download GLB</button><button id="btnAgain">Map again</button></div>
@@ -120,7 +128,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
-    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnDoor" hidden title="The piece from the last point marked to the next one is a doorway">Door</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
     <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoHere" title="Put the dots around where you stand again">Dots here</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
@@ -131,7 +139,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildMappedRoom, frameOf, modelToMap, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-19a';
+import { buildMappedRoom, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-20a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
@@ -147,7 +155,7 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 /* ---------- what is measured ---------- */
 // step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
 // earlier mapping it starts with 'anchor': a picture marked before is recognised again.
-let step = 'floor', floorY = null, marks = [], corners = [], doors = [], lastHit = null, cornerMode = false, anchorIdx = -1;
+let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], lastHit = null, cornerMode = false, anchorIdx = -1;
 // Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
 // this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
 // which way is down). It is worked out from the anchor picture.
@@ -386,10 +394,6 @@ function renderStep() {
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnOther').hidden = step !== 'anchor' || marks.filter(m => m && m.pos).length < 2;
   $('btnCorners').hidden = cornerMode || floorY === null || step === 'anchor';
-  const doorOpen = doors.includes(corners.length - 1);
-  $('btnDoor').hidden = !cornerMode || !corners.length;
-  $('btnDoor').classList.toggle('primary', doorOpen);
-  $('btnDoor').textContent = doorOpen ? 'Door ✓' : 'Door';
   const pic = isPicStep(), byRec = pic && canRecognise(curTarget());
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
@@ -412,8 +416,7 @@ function renderStep() {
   } else if (cornerMode) {
     $('ovImg').hidden = true;
     $('ovTitle').textContent = `Room corners: ${corners.length} marked` + (doors.length ? `, ${doors.length} door${doors.length === 1 ? '' : 's'}` : '');
-    $('ovText').textContent = doors.includes(corners.length - 1) ? 'Door: now aim at the other side of the doorway on the floor and tap Mark.'
-      : 'Aim at each corner of the room on the floor, going round, and tap Mark. At a doorway: mark one side, tap Door, mark the other side. The last corner joins the first one by itself (dashed line). Finish when done.';
+    $('ovText').textContent = 'Aim at each corner of the room on the floor, going round, and tap Mark. The last corner joins the first one by itself (dashed line). Doors are added afterwards, on the computer. Finish when done.';
   } else if (typeof step === 'number') {
     const t = targets[step];
     $('ovImg').hidden = false;
@@ -813,7 +816,7 @@ function onTrackingReset(t) {
     renderStep();
     flash('The phone lost its place: point at a picture marked before to join again, then carry on (a new 360° can be taken after).');
   } else {
-    floorY = null; corners = []; doors = []; step = 'floor'; setToMap(new THREE.Matrix4());
+    floorY = null; corners = []; doors = []; gaps = []; step = 'floor'; setToMap(new THREE.Matrix4());
     drawMarks(); renderStep();
     flash('The phone lost its place: mark the floor again, then the pictures.');
   }
@@ -909,12 +912,7 @@ $('btnOther').onclick = () => {
 };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
 // the piece from the last point marked to the next one is a doorway (tap again to take it back)
-$('btnDoor').onclick = () => {
-  const i = corners.length - 1;
-  if (i < 0) return;
-  doors = doors.includes(i) ? doors.filter(x => x !== i) : [...doors, i];
-  saveProgress(); drawMarks(); renderStep();
-};
+
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
 
 async function start(cont) {
@@ -931,13 +929,13 @@ async function start(cont) {
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
-    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice();
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g }));
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
     anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
     step = anchorIdx >= 0 ? 'anchor' : 'floor';
-  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; anchorIdx = -1; panos = []; }
+  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; anchorIdx = -1; panos = []; }
   pendingPanos = []; panoMode = null; panoWanted = false;
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
@@ -1040,6 +1038,7 @@ let model = null, preview = null;
 function currentMap(all) {
   return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [],
     doors: all || corners.length >= 3 ? doors.filter(i => i < corners.length) : [],
+    gaps: all || corners.length >= 3 ? gaps.filter(g => g.wall < corners.length) : [],
     panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
 let viewSet = false;
@@ -1067,6 +1066,8 @@ function showModel(map) {
   // the walls (not saved in the model): in the model's frame, shown or hidden
   const f = model.userData.frame, walls = mappedWalls({ ...map, lock: { turnDeg: f.turnDeg, mid: f.mid } });
   walls.visible = $('showWalls').checked;
+  if (lastMap === map) decorateWalls(walls);
+  preview.walls = walls;
   preview.holder.add(walls);
   const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
   if (!viewSet) { viewSet = true; preview.ctl.target.copy(c); preview.cam.position.set(c.x + s * 0.4, c.y + s * 0.7, c.z + s * 0.6); }
@@ -1197,12 +1198,103 @@ const ray = new THREE.Raycaster();
 const picMeshes = () => { const out = []; if (model) model.traverse(o => { if (o.isMesh && o.userData.exhibit) out.push(o); }); return out; };
 const meshOf = (name) => picMeshes().find(m => m.name === name);
 const paintingOf = (name) => lastMap.paintings.find(p => p.name === name);
+function pushUndo() {
+  editUndo.push(JSON.stringify({ p: lastMap.paintings, g: lastMap.gaps || [], d: lastMap.doors || [] }));
+  if (editUndo.length > 100) editUndo.shift();
+}
+/* ---------- doors: added in the walls afterwards, on this computer ---------- */
+let selWall = null;   // { i: the wall from corner i to i + 1, at: meters from corner i where it was clicked }
+const DOOR_W = 0.9;
+function wallLen(i) { const cs = lastMap.corners, [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length]; return Math.hypot(bx - ax, bz - az); }
+function doorChange(fn) { if (model) lockFrame(); pushUndo(); fn(); editDirty(true); rebuild(); }
+const m2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
+function renderDoors() {
+  const L = lastMap && lastMap.corners ? lastMap.corners.length : 0;
+  $('doorCard').hidden = L < 3;
+  if (L < 3) return;
+  if (selWall && selWall.i >= L) selWall = null;
+  $('doorSel').hidden = !selWall;
+  if (selWall) {
+    const i = selWall.i;
+    $('doorWall').textContent = `Wall ${i + 1}–${(i + 1) % L + 1}: ${m2(wallLen(i))} m long, clicked ${m2(selWall.at)} m from corner ${i + 1}.`;
+    $('doorWhole').checked = (lastMap.doors || []).includes(i);
+  }
+  const gs = lastMap.gaps || [];
+  $('doorList').innerHTML = gs.length ? gs.map((g, k) => `<div class="row small" style="align-items:center">
+      <span>${esc(tr(`Door ${k + 1}: wall ${g.wall + 1}–${(g.wall + 1) % L + 1}`))}</span>
+      <label>${esc(tr('width'))} <input data-gw="${k}" inputmode="decimal" value="${cm(g.w)}" style="width:5em"> cm</label>
+      <label>${esc(tr(`its middle from corner ${g.wall + 1}`))} <input data-ga="${k}" inputmode="decimal" value="${cm(g.at)}" style="width:6em"> cm</label>
+      <button data-gdel="${k}">${esc(tr('Delete'))}</button></div>`).join('')
+    : `<p class="muted small">${esc(tr('No doors added yet.'))}</p>`;
+}
+$('doorUndo').onclick = () => undoEdit();
+$('doorAdd').onclick = () => {
+  if (!selWall) return;
+  const { i, at } = selWall, len = wallLen(i), w = Math.min(DOOR_W, len);
+  doorChange(() => { lastMap.gaps = [...(lastMap.gaps || []), { wall: i, at: +Math.max(w / 2, Math.min(len - w / 2, at)).toFixed(3), w }]; });
+};
+$('doorWhole').onchange = (e) => {
+  if (!selWall) return;
+  const i = selWall.i, on = e.target.checked;
+  doorChange(() => { const d = (lastMap.doors || []).filter(x => x !== i); lastMap.doors = on ? [...d, i].sort((a, b) => a - b) : d; });
+};
+$('doorList').addEventListener('change', (e) => {
+  const k = e.target.dataset.gw ?? e.target.dataset.ga;
+  if (k == null) return;
+  const g = lastMap.gaps[+k], v = parseFloat(String(e.target.value).replace(',', '.')) / 100, len = wallLen(g.wall);
+  if (!Number.isFinite(v) || v < 0) { renderDoors(); return; }
+  doorChange(() => {
+    if (e.target.dataset.gw != null) g.w = +Math.max(0.2, Math.min(len, v)).toFixed(3);
+    else g.at = +Math.max(0, Math.min(len, v)).toFixed(3);
+  });
+});
+$('doorList').addEventListener('click', (e) => {
+  const k = e.target.dataset.gdel;
+  if (k == null) return;
+  doorChange(() => { lastMap.gaps.splice(+k, 1); });
+});
+// the wall under the pointer (walls face into the room: hit from both sides here)
+function pickWall(e) {
+  const w = preview && preview.walls;
+  if (!w || !w.visible || !lastMap || (lastMap.corners || []).length < 3) return null;
+  const r = preview.r.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), preview.cam);
+  const meshes = []; w.traverse((o) => { if (o.isMesh && o.userData.wallIndex != null) meshes.push(o); });
+  const sides = meshes.map(m => m.material.side);
+  meshes.forEach(m => { m.material.side = THREE.DoubleSide; });
+  const hit = ray.intersectObjects(meshes, false)[0];
+  meshes.forEach((m, k) => { m.material.side = sides[k]; });
+  if (!hit) return null;
+  const i = hit.object.userData.wallIndex, cs = lastMap.corners, [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length];
+  const p = modelToMap(hit.point.toArray(), model.userData.frame), len = Math.hypot(bx - ax, bz - az) || 1;
+  const at = ((p[0] - ax) * (bx - ax) + (p[2] - az) * (bz - az)) / len;
+  return { i, at: Math.max(0, Math.min(len, at)) };
+}
+// in the model view: the corners' numbers, the chosen wall in blue and where it was clicked
+function decorateWalls(walls) {
+  const f = model.userData.frame, cs = lastMap.corners || [];
+  if (cs.length < 3) return;
+  cs.forEach(([x, z], i) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(i + 1), depthTest: false, transparent: true }));
+    s.position.fromArray(mapToModel([x, f.floorY + 3.3, z], f));
+    s.scale.set(0.45, 0.45, 1);
+    s.renderOrder = 10;
+    walls.add(s);
+  });
+  if (!selWall) return;
+  walls.traverse((o) => { if (o.isMesh && o.userData.wallIndex === selWall.i) { o.material = o.material.clone(); o.material.color.set(0x9cc4f0); } });
+  const [ax, az] = cs[selWall.i], [bx, bz] = cs[(selWall.i + 1) % cs.length], len = Math.hypot(bx - ax, bz - az) || 1;
+  const px = ax + (bx - ax) / len * selWall.at, pz = az + (bz - az) / len * selWall.at;
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.1), new THREE.MeshBasicMaterial({ color: 0xf0a030 }));
+  pin.position.fromArray(mapToModel([px, f.floorY + 1.05, pz], f));
+  walls.add(pin);
+}
 function editDirty(on) { $('editDirty').hidden = !on; }
 function startAdjust() {
   const m = JSON.parse(JSON.stringify(savedMap));
-  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
+  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], gaps: m.gaps || [], panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
   panos = lastMap.panos.map(p => ({ ...p })); pendingPanos = [];
-  adjusting = true; viewSet = false; selName = null; editUndo = [];
+  adjusting = true; viewSet = false; selName = null; selWall = null; editUndo = [];
   renderSizes(lastMap); showModel(lastMap); renderPanos(); renderEdit();
   msg('');
   loadImages().then(() => { if (lastMap) rebuild(); });   // the pictures' images, once they have come
@@ -1226,8 +1318,7 @@ function change(fn) {
   const mesh = selName && meshOf(selName);
   if (!mesh) return;
   lockFrame();
-  editUndo.push(JSON.stringify(lastMap.paintings));
-  if (editUndo.length > 100) editUndo.shift();
+  pushUndo();
   fn(mesh);
   editDirty(true);
   rebuild();
@@ -1260,7 +1351,9 @@ function heightSel(cmv, all) {
 }
 function undoEdit() {
   if (!editUndo.length) return;
-  lastMap.paintings = JSON.parse(editUndo.pop());
+  const u = JSON.parse(editUndo.pop());
+  if (Array.isArray(u)) lastMap.paintings = u;
+  else { lastMap.paintings = u.p; lastMap.gaps = u.g; lastMap.doors = u.d; }
   editDirty(true); rebuild();
 }
 function showSel() {
@@ -1276,7 +1369,8 @@ function renderEdit() {
   const names = lastMap ? lastMap.paintings.map(p => p.name) : [];
   $('editPick').innerHTML = `<option value="">${esc(tr('Choose…'))}</option>` + names.map(n => `<option value="${esc(n)}"${n === selName ? ' selected' : ''} data-no-i18n>${esc(n)}</option>`).join('');
   $('editSel').hidden = !mesh;
-  $('adjUndo').disabled = !editUndo.length;
+  $('adjUndo').disabled = $('doorUndo').disabled = !editUndo.length;
+  renderDoors();
   if (!mesh) return;
   $('editName').textContent = selName;
   if (document.activeElement !== $('adjH')) $('adjH').value = cm(mesh.position.y);
@@ -1328,6 +1422,15 @@ function hookPreview() {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  // a click (not a turn of the view) on a wall, off the pictures: that wall is chosen for a door
+  let downAt = null;
+  el.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+  el.addEventListener('click', (e) => {
+    if (!lastMap || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || pickAt(e)) return;
+    const w = pickWall(e);
+    if (!w) return;
+    selWall = w; rebuild();
+  });
   // wheel: fly toward the point under the pointer (not toward the room's middle), with a minimum step,
   // so it never slows to a stop. The turning point moves along, so turning still works close up.
   preview.ctl.enableZoom = false;

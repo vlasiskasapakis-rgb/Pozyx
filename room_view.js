@@ -381,7 +381,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     mappedMap = null;
     let mapped = false;
     root.traverse((o) => { if (o.userData && o.userData.frame && o.userData.frame.mid) mapped = true; });
-    if (mapped) try { const { mapFromModel } = await import('./app/mapped_room.js?v=2026-12-19a'); mappedMap = mapFromModel(root); } catch (e) { mappedMap = null; }
+    if (mapped) try { const { mapFromModel } = await import('./app/mapped_room.js?v=2026-12-20a'); mappedMap = mapFromModel(root); } catch (e) { mappedMap = null; }
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
