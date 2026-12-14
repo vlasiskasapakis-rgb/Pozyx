@@ -4,6 +4,7 @@
 // square, and each corner is where two walls' lines cross. Points are [x, z] in meters.
 const THIN_M = 0.05, TOL_M = 0.15, MIN_WALL_M = 0.35, STRAIGHT_DEG = 20, SQUARE_DEG = 12, END_M = 0.2;
 
+// a point may carry a third value: 1 when it was on the wall itself (not the floor before it)
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export function thin(raw, step = THIN_M) {
@@ -78,6 +79,9 @@ export function traceToCorners(raw) {
       if (dist(p, a) > END_M && dist(p, b) > END_M) along.push(p);
       if (i === i1) break;
     }
+    // points on the wall itself are exact; those on the floor stop a little short of it
+    const onWall = along.filter(p => p[2]);
+    if (onWall.length >= 5) along.splice(0, along.length, ...onWall);
     lines.push(along.length >= 3 ? { ...fitLine(along), len: dist(a, b) } : { ...fitLine([a, b]), len: dist(a, b) });
   }
   // square with the room: the main direction, from the walls weighted by their length
@@ -95,7 +99,7 @@ export function traceToCorners(raw) {
   // each corner: where the wall before it and the wall after it cross (or the bend itself)
   let corners = vs.map((v, k) => {
     const p = cross(lines[(k - 1 + m) % m], lines[k]);
-    return p && dist(p, pts[v]) < 1.5 ? p : pts[v];
+    return p && dist(p, pts[v]) < 1.5 ? p : pts[v].slice(0, 2);
   });
   // corner 1: the one nearest to where the walk started
   let first = 0;

@@ -46,6 +46,50 @@ export function cleanGaps(map) {
     .filter(g => Number.isInteger(g.wall) && g.wall >= 0 && g.wall < k && Number.isFinite(g.at) && g.w >= 0.2 && g.w <= 10)
     .map(g => { const [ax, az] = cs[g.wall], [bx, bz] = cs[(g.wall + 1) % k], len = Math.hypot(bx - ax, bz - az); return { ...g, at: Math.max(0, Math.min(len, g.at)) }; });
 }
+// The room's corners moved so each wall lies where its pictures hang: corners on the floor are found a
+// little in front of the walls (the phone sees the floor stop short of a wall), while the pictures are
+// placed exactly. A wall with pictures on it (facing into the room, near it) is moved to them; the
+// corners are then where the walls' lines cross. cs: [[x, z], ...], ps: pictures with pos and normal.
+const FIT_NEAR_M = 0.8, FIT_DEG = 25;
+export function fitCornersToPictures(cs, ps) {
+  const L = cs.length;
+  if (L < 3) return cs;
+  const cx = cs.reduce((s, c) => s + c[0], 0) / L, cz = cs.reduce((s, c) => s + c[1], 0) / L;
+  const lines = cs.map((A, i) => {
+    const B = cs[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+    let nn = [-u[1], u[0]];
+    if (nn[0] * (cx - A[0]) + nn[1] * (cz - A[1]) < 0) nn = [-nn[0], -nn[1]];   // into the room
+    return { A, u, nn, d: nn[0] * A[0] + nn[1] * A[1], len, offs: [] };
+  });
+  for (const p of ps) {
+    const f = [p.normal[0], p.normal.length === 2 ? p.normal[1] : p.normal[2]], fy = p.normal.length === 2 ? 0 : p.normal[1], fl = Math.hypot(...f);
+    if (Math.abs(fy) > 0.35 || fl < 1e-6) continue;   // not on a wall
+    const fx = f[0] / fl, fz = f[1] / fl, P = [p.pos[0], p.pos[2]];
+    let best = null;
+    for (const l of lines) {
+      if (fx * l.nn[0] + fz * l.nn[1] < Math.cos(FIT_DEG * Math.PI / 180)) continue;   // not facing into the room from this wall
+      const s = (P[0] - l.A[0]) * l.u[0] + (P[1] - l.A[1]) * l.u[1], off = l.nn[0] * P[0] + l.nn[1] * P[1] - l.d;
+      if (s < -0.3 || s > l.len + 0.3 || Math.abs(off) > FIT_NEAR_M) continue;
+      if (!best || Math.abs(off) < Math.abs(best.off)) best = { l, off };
+    }
+    if (best) best.l.offs.push(best.off);
+  }
+  if (!lines.some(l => l.offs.length)) return cs;
+  const mid = (v) => { const o = v.slice().sort((a, b) => a - b); return o[Math.floor(o.length / 2)]; };
+  // the walls without pictures move as much as the others did on the whole (the same shortfall)
+  const all = mid(lines.filter(l => l.offs.length).map(l => mid(l.offs)));
+  for (const l of lines) l.d += l.offs.length ? mid(l.offs) : Math.min(0, all);   // (only outward: the floor stops short, never beyond)
+  return cs.map((c, i) => {
+    const a = lines[(i - 1 + L) % L], b = lines[i];
+    const det = a.nn[0] * b.nn[1] - a.nn[1] * b.nn[0];
+    if (Math.abs(det) < 0.2) {   // nearly straight on: move the corner as far as its walls moved
+      const move = (l) => l.d - (l.nn[0] * c[0] + l.nn[1] * c[1]);
+      const ma = move(a), mb = move(b);
+      return [c[0] + a.nn[0] * ma / 2 + b.nn[0] * mb / 2, c[1] + a.nn[1] * ma / 2 + b.nn[1] * mb / 2];
+    }
+    return [(a.d * b.nn[1] - b.d * a.nn[1]) / det, (a.nn[0] * b.d - b.nn[0] * a.d) / det];
+  });
+}
 export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
@@ -73,7 +117,7 @@ export function normalizeMap(map) {
       n = rot3(n, fix); u = rot3(u, fix);
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
-    corners: (map.corners || []).map(place),
+    corners: fitCornersToPictures((map.corners || []).map(place), ps.map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
   };

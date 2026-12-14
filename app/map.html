@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-20b"></script>
+<script src="../i18n_dict.js?v=2026-12-21a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -139,8 +139,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { traceToCorners } from './room_trace.js?v=2026-12-20b';
-import { buildMappedRoom, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-20a';
+import { traceToCorners } from './room_trace.js?v=2026-12-21a';
+import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-21a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
@@ -980,7 +980,7 @@ function cornerTexts() {
   if (trace) {
     let m = 0; for (let i = 1; i < trace.length; i++) m += Math.hypot(trace[i][0] - trace[i - 1][0], trace[i][1] - trace[i - 1][1]);
     title = `Recording the walls: ${m.toFixed(1)} m`;
-    text = 'Walk slowly round the room keeping the circle on the line where the wall meets the floor. Past furniture, aim at the wall beside it. Back where you started, tap Stop.';
+    text = 'Walk slowly round the room keeping the circle on the wall just above the floor (or where the wall meets the floor). Past furniture, aim at the wall beside it. Back where you started, tap Stop.';
   } else if (closed) {
     title = `Room closed: ${L} corners` + (g ? `, ${g} door${g === 1 ? '' : 's'}` : '');
     text = doorStart ? 'Now the other side of the door, on the floor next to the wall: tap Mark.'
@@ -1006,7 +1006,7 @@ function recordTrace() {
   const y = mapPoint(lastHit.p)[1], ny = Math.abs(lastHit.n[1]);
   if (!(ny < 0.4 || Math.abs(y - (floorY || 0)) < 0.25)) return;   // not the floor or a wall (a table top, a seat)
   const q = aimMap(), last = trace[trace.length - 1];
-  if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= 0.05) trace.push(q);
+  if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= 0.05) trace.push([q[0], q[1], ny < 0.4 ? 1 : 0]);
 }
 let traceLine = null;
 function drawTrace() {
@@ -1347,7 +1347,13 @@ function pushUndo() {
 /* ---------- doors: added in the walls afterwards, on this computer ---------- */
 let selWall = null;   // { i: the wall from corner i to i + 1, at: meters from corner i where it was clicked }
 const DOOR_W = 0.9;
-function wallLen(i) { const cs = lastMap.corners, [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length]; return Math.hypot(bx - ax, bz - az); }
+// the corners as the walls are drawn (moved onto the pictures), in the map's coordinates
+function wallCorners() {
+  const f = model && model.userData.frame;
+  if (!f) return lastMap.corners;
+  return normalizeMap({ ...lastMap, lock: { turnDeg: f.turnDeg, mid: f.mid } }).corners.map(([x, z]) => { const p = modelToMap([x, 0, z], f); return [p[0], p[2]]; });
+}
+function wallLen(i) { const cs = wallCorners(), [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length]; return Math.hypot(bx - ax, bz - az); }
 function doorChange(fn) { if (model) lockFrame(); pushUndo(); fn(); editDirty(true); rebuild(); }
 const m2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
 function renderDoors() {
@@ -1407,14 +1413,14 @@ function pickWall(e) {
   const hit = ray.intersectObjects(meshes, false)[0];
   meshes.forEach((m, k) => { m.material.side = sides[k]; });
   if (!hit) return null;
-  const i = hit.object.userData.wallIndex, cs = lastMap.corners, [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length];
+  const i = hit.object.userData.wallIndex, cs = wallCorners(), [ax, az] = cs[i], [bx, bz] = cs[(i + 1) % cs.length];
   const p = modelToMap(hit.point.toArray(), model.userData.frame), len = Math.hypot(bx - ax, bz - az) || 1;
   const at = ((p[0] - ax) * (bx - ax) + (p[2] - az) * (bz - az)) / len;
   return { i, at: Math.max(0, Math.min(len, at)) };
 }
 // in the model view: the corners' numbers, the chosen wall in blue and where it was clicked
 function decorateWalls(walls) {
-  const f = model.userData.frame, cs = lastMap.corners || [];
+  const f = model.userData.frame, cs = (lastMap.corners || []).length >= 3 ? wallCorners() : [];
   if (cs.length < 3) return;
   cs.forEach(([x, z], i) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(i + 1), depthTest: false, transparent: true }));
