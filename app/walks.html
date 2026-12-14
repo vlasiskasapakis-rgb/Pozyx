@@ -322,9 +322,25 @@ async function openRoom() {
       isFbx ? { type: 'fbx', files, parts, zUp: cfg.z_up } : { parts });
     room.resetView();
     hasModel = !!room.hasModel;
+    if (hasModel) await addWalls(cfg);
     roomInfo(hasModel ? 'The number on each picture is its place in the walk. Click a stop in the list to light it.' : 'The 3D model could not be loaded.');
     if (cur) drawRoute();
   } catch (e) { roomInfo(`Could not load the 3D model: ${e.message}`, true); }
+}
+// the walls of a mapped space (as on the twin's 3D space page): from the map saved with the model, or
+// from what the model itself keeps; drawn only, the routes do not look at them
+async function addWalls(cfg) {
+  try {
+    const { mappedWalls } = await import('./mapped_room.js?v=' + V);
+    const mp = (cfg.model_files || {})[':map'];
+    let map = null;
+    if (mp) {
+      const j = await (await fetch(db.fileUrl(mp) + '?t=' + (cfg.updated_at_unix_ms || Date.now()))).json();
+      if (j.map && j.map.paintings && j.map.paintings.length) map = j.frame ? { ...j.map, lock: { turnDeg: j.frame.turnDeg, mid: j.frame.mid } } : j.map;
+    }
+    if (!map && room.mappedMap && room.mappedMap.paintings.length) map = room.mappedMap;
+    if (map) room.setDecor(mappedWalls(map));
+  } catch (e) { console.warn(e); }
 }
 // Where every stop of the order is and the walk between them; the hints are kept on the stops
 async function routeOf(ids, draw, noPath) {
