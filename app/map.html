@@ -265,7 +265,7 @@ function drawMarks() {
     s.renderOrder = 10;
     marksGroup.add(s);
   });
-  if (corners.length >= 3) {
+  if (corners.length >= 3 && !crossesItself(corners)) {
     // the outline closes by itself: from the last corner back to the first (paler), and the floor inside it
     const [ax, az] = corners[corners.length - 1], [bx, bz] = corners[0], len = Math.hypot(bx - ax, bz - az), isDoor = doors.includes(corners.length - 1);
     const l = new THREE.Mesh(new THREE.BoxGeometry(len, isDoor ? 0.06 : 0.02, isDoor ? 0.06 : 0.02), new THREE.MeshBasicMaterial({ color: isDoor ? 0xf0a030 : 0x3987e5, transparent: true, opacity: 0.45 }));
@@ -279,6 +279,17 @@ function drawMarks() {
     marksGroup.add(f);
   }
   drawPlan();
+}
+// does the closed outline cross itself (corners not yet all marked going round)? Then its floor and
+// closing line are not drawn in the camera view, which would cut across the room
+function crossesItself(cs) {
+  const n = cs.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;   // neighbours share a corner
+    const a = cs[i], b = cs[(i + 1) % n], c = cs[j], d = cs[(j + 1) % n];
+    if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+  }
+  return false;
 }
 // the corners' numbers (kept, like the pictures' textures)
 const numTex = new Map();
@@ -295,6 +306,12 @@ function numberTexture(k) {
 }
 // the plan seen from above, while marking the corners: the outline (closed from the last corner to the
 // first with a dashed line), the doors, the pictures and where the phone is
+// under the panel at the top, which is taller or shorter with its text
+function placePlan() {
+  const t = document.querySelector('#overlay .topp');
+  if (t) $('planBox').style.top = Math.round(t.getBoundingClientRect().bottom + 8) + 'px';
+}
+addEventListener('resize', () => { if (!$('planBox').hidden) placePlan(); });
 function drawPlan() {
   const box = $('planBox');
   if (!box || box.hidden) return;
@@ -307,10 +324,11 @@ function drawPlan() {
   if (!pts.length) return;
   const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-  const pad = 28, k = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad) / Math.max(z1 - z0, 1));
+  const pad = 24, k = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad) / Math.max(z1 - z0, 1));
   const P = ([px, pz]) => [W / 2 + (px - (x0 + x1) / 2) * k, H / 2 + (pz - (z0 + z1) / 2) * k];
   const L = corners.length;
-  if (L >= 3) {
+  const crossing = L >= 3 && crossesItself(corners);
+  if (L >= 3 && !crossing) {
     x.fillStyle = 'rgba(57, 135, 229, 0.25)'; x.beginPath();
     corners.forEach((c, i) => { const [a, b] = P(c); i ? x.lineTo(a, b) : x.moveTo(a, b); });
     x.closePath(); x.fill();
@@ -319,7 +337,7 @@ function drawPlan() {
     const closing = i === L - 1, door = doors.includes(i);
     const [a, b] = P(corners[i]), [c, d] = P(corners[(i + 1) % L]);
     x.setLineDash(closing ? [10, 8] : []);
-    x.lineWidth = door ? 9 : 5; x.strokeStyle = door ? '#f0a030' : closing ? 'rgba(120, 175, 245, 0.9)' : '#3987e5';
+    x.lineWidth = door ? 9 : closing ? 3 : 5; x.strokeStyle = door ? '#f0a030' : closing ? (crossing ? 'rgba(255, 255, 255, 0.35)' : 'rgba(120, 175, 245, 0.9)') : '#3987e5';
     x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
   }
   x.setLineDash([]);
@@ -330,12 +348,17 @@ function drawPlan() {
   }
   x.fillStyle = '#f2c46d';
   for (const p of pics) { const [a, b] = P(p); x.fillRect(a - 5, b - 5, 10, 10); }
-  x.font = 'bold 20px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  // the corners: a dot each, and its number beside it, outside the room (so close corners stay readable)
+  const cx = L ? corners.reduce((s, c) => s + c[0], 0) / L : 0, cz = L ? corners.reduce((s, c) => s + c[1], 0) / L : 0;
+  x.font = 'bold 17px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
   corners.forEach((c, i) => {
-    const [a, b] = P(c);
-    x.fillStyle = '#3987e5'; x.beginPath(); x.arc(a, b, 14, 0, Math.PI * 2); x.fill();
-    x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
-    x.fillStyle = '#fff'; x.fillText(String(i + 1), a, b + 1);
+    const [a, b] = P(c), [ma, mb] = P([cx, cz]);
+    let dx = a - ma, dy = b - mb; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    x.fillStyle = '#3987e5'; x.beginPath(); x.arc(a, b, 6, 0, Math.PI * 2); x.fill();
+    x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke();
+    const la = Math.min(W - 9, Math.max(9, a + dx * 15)), lb = Math.min(H - 9, Math.max(9, b + dy * 15));
+    x.lineWidth = 4; x.strokeStyle = 'rgba(0, 0, 0, 0.7)'; x.strokeText(String(i + 1), la, lb);
+    x.fillStyle = '#fff'; x.fillText(String(i + 1), la, lb);
   });
   if (aim) { const [a, b] = P(aim); x.lineWidth = 3; x.strokeStyle = '#fff'; x.beginPath(); x.arc(a, b, 8, 0, Math.PI * 2); x.stroke(); }
   if (me) { const [a, b] = P(me); x.fillStyle = '#fff'; x.beginPath(); x.arc(a, b, 7, 0, Math.PI * 2); x.fill(); x.lineWidth = 2; x.strokeStyle = '#3987e5'; x.stroke(); }
@@ -347,6 +370,7 @@ function renderStep() {
   $('panoRow').hidden = !inPano;
   const planWas = $('planBox').hidden;
   $('planBox').hidden = !cornerMode || inPano;
+  if (!$('planBox').hidden) requestAnimationFrame(placePlan);
   if (planWas && !$('planBox').hidden) drawPlan();
   for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
   $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
