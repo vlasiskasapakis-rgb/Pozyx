@@ -18,7 +18,7 @@
   #result .plan { width: min(100%, 520px); aspect-ratio: 1; background: #22262b; border-radius: 12px; }
   .stat { font-variant-numeric: tabular-nums; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-21b"></script>
+<script src="../i18n_dict.js?v=2026-12-22a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -39,6 +39,7 @@
   <section class="card" id="result" hidden>
     <b>The scan</b>
     <p id="resInfo" class="small stat"></p>
+    <p id="resWalls" class="small"></p>
     <div class="plan"><canvas id="resPlan" width="1040" height="1040"></canvas></div>
     <div class="row"><button id="btnDownload" class="primary">⬇ Download the points</button><button id="btnAgain">Scan again</button></div>
   </section>
@@ -50,65 +51,26 @@
   <div class="panel bot"><button id="btnReset">Clear</button><button id="btnDone" class="primary">Done</button></div>
 </div>
 
-<script>
+<script type="module">
+import { createDepthScan, extractRoom, CELL } from './depth_scan.js?v=2026-12-22a';
 const $ = (id) => document.getElementById(id);
 const tr = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t);
 const msg = (t, cls) => { $('msg').textContent = t ? tr(t) : ''; $('msg').className = 'msg' + (cls ? ' ' + cls : ''); };
 const twinId = new URLSearchParams(location.search).get('id');
 if (twinId) $('back').href = 'map.html?id=' + encodeURIComponent(twinId);
 
-// the points: 5 cm cubes, each with how often it was seen; the walls are the cubes 30 cm to 2 m above the floor
-const CELL = 0.05, LOW = 0.3, HIGH = 2.0, GRID_X = 32, GRID_Y = 24, MAX_M = 5;
-let vox = new Map(), path = [], floorY = null, frames = 0, depthFrames = 0, samples = 0, startedAt = 0;
-const key = (i, j, k) => i + ',' + j + ',' + k;
-
-// 4×4 matrices (column-major, as WebXR gives them)
-function mul(m, v) { return [0, 1, 2, 3].map(r => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r] * v[3]); }
-function invert(m) {
-  const a = m, b = new Array(16);
-  const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3], a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
-  const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11], a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
-  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
-  const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12, b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
-  const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
-  let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
-  if (!det) return null;
-  det = 1 / det;
-  b[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det; b[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
-  b[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det; b[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
-  b[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det; b[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
-  b[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det; b[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
-  b[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det; b[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
-  b[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det; b[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
-  b[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det; b[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
-  b[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det; b[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
-  return b;
-}
-
-// one frame's depth: a grid of points over the picture, each turned into a point in the room
-function addDepth(view, depth) {
-  const inv = invert(view.projectionMatrix), cam = view.transform.matrix;
-  if (!inv) return;
-  for (let gy = 0; gy < GRID_Y; gy++) for (let gx = 0; gx < GRID_X; gx++) {
-    const u = (gx + 0.5 + (Math.random() - 0.5) * 0.8) / GRID_X, v = (gy + 0.5 + (Math.random() - 0.5) * 0.8) / GRID_Y;
-    let d;
-    try { d = depth.getDepthInMeters(u, v); } catch (e) { continue; }
-    if (!(d > 0.3 && d < MAX_M)) continue;
-    const p = mul(inv, [u * 2 - 1, 1 - v * 2, -1, 1]), dx = p[0] / p[3], dy = p[1] / p[3], dz = p[2] / p[3];
-    if (dz >= 0) continue;
-    const k = d / -dz, w = mul(cam, [dx * k, dy * k, dz * k, 1]);
-    const id = key(Math.floor(w[0] / CELL), Math.floor(w[1] / CELL), Math.floor(w[2] / CELL));
-    vox.set(id, (vox.get(id) || 0) + 1);
-    samples++;
-  }
-}
+// the points: 5 cm cubes, each with how often it was seen (depth_scan.js); only up to 3 m away, where the
+// depth is exact enough; every frame's depths are kept as well, for checking the measuring afterwards
+const LOW = 0.3, HIGH = 2.0;
+let scan = createDepthScan({ maxM: 3, keepRaw: true }), floorY = null, frames = 0, depthFrames = 0, startedAt = 0, room = null;
+const vox = () => scan.vox, path = () => scan.path;
 
 // the plan from above: how many wall points fell in each 5 cm square (more = brighter)
 function columns() {
   const cols = new Map();
   if (floorY === null) return cols;
   const lo = Math.floor((floorY + LOW) / CELL), hi = Math.floor((floorY + HIGH) / CELL);
-  for (const [id, n] of vox) {
+  for (const [id, n] of vox()) {
     const [i, j, k] = id.split(',').map(Number);
     if (j < lo || j > hi || n < 2) continue;
     const c = i + ',' + k;
@@ -120,7 +82,7 @@ function drawPlan(cv, withPath) {
   const x = cv.getContext('2d'), W = cv.width, H = cv.height;
   x.fillStyle = '#22262b'; x.fillRect(0, 0, W, H);
   const cols = columns(), pts = [...cols.keys()].map(c => c.split(',').map(Number));
-  const all = [...pts.map(([i, k]) => [i * CELL, k * CELL]), ...path];
+  const all = [...pts.map(([i, k]) => [i * CELL, k * CELL]), ...path()];
   if (!all.length) return { cells: 0 };
   const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -133,11 +95,19 @@ function drawPlan(cv, withPath) {
     x.fillStyle = `rgba(${Math.round(80 + 175 * t)}, ${Math.round(150 + 80 * t)}, 255, ${0.25 + 0.75 * t})`;
     x.fillRect(a, b, s, s);
   }
-  if (withPath && path.length > 1) {
+  const pa = path();
+  if (withPath && pa.length > 1) {
     x.strokeStyle = 'rgba(242, 196, 109, 0.9)'; x.lineWidth = Math.max(2, W / 220); x.beginPath();
-    path.forEach(([px, pz], i) => { const [a, b] = P(px, pz); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.stroke();
-    const [a, b] = P(...path[path.length - 1]);
+    pa.forEach(([px, pz], i) => { const [a, b] = P(px, pz); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.stroke();
+    const [a, b] = P(...pa[pa.length - 1]);
     x.fillStyle = '#fff'; x.beginPath(); x.arc(a, b, Math.max(4, W / 80), 0, Math.PI * 2); x.fill();
+  }
+  // the walls worked out at the end: green, with numbered corners
+  if (room && room.corners.length >= 3) {
+    x.strokeStyle = '#3ddc84'; x.lineWidth = Math.max(3, W / 150); x.beginPath();
+    room.corners.forEach(([px, pz], i) => { const [a, b] = P(px, pz); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.closePath(); x.stroke();
+    x.font = `bold ${Math.max(13, W / 26)}px system-ui`;
+    room.corners.forEach(([px, pz], i) => { const [a, b] = P(px, pz); x.fillStyle = '#3ddc84'; x.beginPath(); x.arc(a, b, Math.max(4, W / 90), 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.fillText(String(i + 1), a + 6, b - 6); });
   }
   // a 1 m scale bar
   x.fillStyle = '#fff'; x.fillRect(10, H - 14, k, 4);
@@ -155,7 +125,7 @@ async function start() {
       depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
     });
   } catch (e) { msg(`This phone cannot measure depth from a web page (${e.message}). The usual way, marking the corners, still works.`, 'err'); return; }
-  vox = new Map(); path = []; floorY = null; frames = depthFrames = samples = 0; startedAt = performance.now();
+  scan.clear(); room = null; floorY = null; frames = depthFrames = 0; startedAt = performance.now();
   const canvas = document.createElement('canvas');
   gl = canvas.getContext('webgl', { xrCompatible: true });
   await gl.makeXRCompatible();
@@ -176,7 +146,7 @@ function onFrame(time, frame) {
   if (!pose) return;
   frames++;
   const t = pose.transform.position;
-  if (!path.length || Math.hypot(t.x - path[path.length - 1][0], t.z - path[path.length - 1][1]) > 0.1) path.push([t.x, t.z]);
+  scan.addPose(t.x, t.z);
   // the floor: the first surface found below that faces up
   if (floorY === null && hitSource) {
     const hits = frame.getHitTestResults(hitSource);
@@ -189,21 +159,21 @@ function onFrame(time, frame) {
     for (const view of pose.views) {
       let depth = null;
       try { depth = frame.getDepthInformation(view); } catch (e) { depth = null; }
-      if (depth) { depthFrames++; addDepth(view, depth); }
+      if (depth) { depthFrames++; scan.addView(view, depth); }
     }
   }
   if (time - uiAt > 400) {
     uiAt = time;
-    if (floorY === null && !hitSource && vox.size > 2000) floorY = estimateFloor(t.y);
+    if (floorY === null && !hitSource && vox().size > 2000) floorY = estimateFloor(t.y);
     const r = drawPlan($('plan'), true);
     $('ovTitle').textContent = floorY === null ? tr('Looking for the floor… point the phone at it for a moment.') : tr('Walk slowly round the room, looking at the walls.');
-    $('ovText').textContent = tr(`${Math.round((performance.now() - startedAt) / 1000)} s · ${samples.toLocaleString()} points · ${r.cells.toLocaleString()} squares of wall`) + (depthFrames ? '' : ' · ' + tr('no depth yet'));
+    $('ovText').textContent = tr(`${Math.round((performance.now() - startedAt) / 1000)} s · ${scan.samples.toLocaleString()} points · ${r.cells.toLocaleString()} squares of wall`) + (depthFrames ? '' : ' · ' + tr('no depth yet'));
   }
 }
 // without hit-test: the floor is the lowest level with many points
 function estimateFloor(eyeY) {
   const byY = new Map();
-  for (const [id, n] of vox) { const j = +id.split(',')[1]; byY.set(j, (byY.get(j) || 0) + n); }
+  for (const [id, n] of vox()) { const j = +id.split(',')[1]; byY.set(j, (byY.get(j) || 0) + n); }
   let best = null;
   for (const [j, n] of byY) if (j * CELL < eyeY - 0.8 && (!best || n > best.n)) best = { j, n };
   return best ? (best.j + 0.5) * CELL : null;
@@ -211,18 +181,21 @@ function estimateFloor(eyeY) {
 function ended() {
   session = null; hitSource = null;
   $('overlay').hidden = true;
+  room = floorY === null ? null : extractRoom(scan.voxels(), floorY, scan.path);
   const r = drawPlan($('resPlan'), true);
-  $('resInfo').textContent = tr(`${Math.round((performance.now() - startedAt) / 1000)} s, ${samples.toLocaleString()} points, ${r.cells.toLocaleString()} squares of wall`) + (r.w ? ` · ${r.w.toFixed(1)} × ${r.d.toFixed(1)} m` : '') + (floorY === null ? ' · ' + tr('the floor was not found') : '');
+  $('resWalls').textContent = !room ? tr('The walls could not be worked out from these points.')
+    : tr(`Walls worked out: ${room.corners.length} corners, about ${room.size[0].toFixed(1)} × ${room.size[1].toFixed(1)} m (green).`);
+  $('resInfo').textContent = tr(`${Math.round((performance.now() - startedAt) / 1000)} s, ${scan.samples.toLocaleString()} points, ${r.cells.toLocaleString()} squares of wall`) + (r.w ? ` · ${r.w.toFixed(1)} × ${r.d.toFixed(1)} m` : '') + (floorY === null ? ' · ' + tr('the floor was not found') : '');
   $('result').hidden = false;
   if (!depthFrames) msg('No depth came from this phone, so no points were measured: it probably has no ARCore Depth.', 'err');
 }
 $('btnStart').onclick = start;
 $('btnAgain').onclick = start;
 $('btnDone').onclick = () => { if (session) session.end(); };
-$('btnReset').onclick = () => { vox = new Map(); path = []; samples = 0; };
+$('btnReset').onclick = () => { scan.clear(); room = null; };
 $('btnDownload').onclick = () => {
-  const data = { format: 'pozyx-depth-scan', version: 1, cell: CELL, floorY, path: path.map(p => p.map(v => +v.toFixed(3))),
-    voxels: [...vox].map(([id, n]) => [...id.split(',').map(Number), n]), at: new Date().toISOString() };
+  const data = { format: 'pozyx-depth-scan', version: 2, cell: CELL, maxM: 3, floorY, path: scan.path, voxels: scan.voxels(),
+    corners: room ? room.corners : null, raw: scan.rawData(), at: new Date().toISOString() };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `room-scan-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
@@ -230,8 +203,8 @@ $('btnDownload').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 // for testing without a phone
-window.__scan = { addPoint(x, y, z, n = 3) { const id = key(Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL)); vox.set(id, (vox.get(id) || 0) + n); samples += n; },
-  set floorY(v) { floorY = v; }, set path(p) { path = p; }, show() { startedAt = performance.now(); depthFrames = 1; ended(); } };
+window.__scan = { addPoint(x, y, z, n = 3) { const id = [Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL)].join(','); vox().set(id, (vox().get(id) || 0) + n); },
+  set floorY(v) { floorY = v; }, set path(p) { scan.path.length = 0; scan.path.push(...p); }, get room() { return room; }, show() { startedAt = performance.now(); depthFrames = 1; ended(); } };
 </script>
 </body>
 </html>

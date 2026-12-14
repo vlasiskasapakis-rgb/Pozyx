@@ -50,7 +50,9 @@ function cross(l1, l2) {
 
 // returns { corners: [[x, z], ...] (corner 1 nearest to where the walk started), gap: how far the end
 // of the walk is from its start, in meters } or null when there is too little to go on
-export function traceToCorners(raw) {
+// opts (for outlines that are less exact, e.g. from the depth camera): tol, minWall, straightDeg
+export function traceToCorners(raw, opts = {}) {
+  const squareDeg = opts.squareDeg || SQUARE_DEG, tol = opts.tol || TOL_M, minWall = opts.minWall || MIN_WALL_M, straight = opts.straightDeg || STRAIGHT_DEG;
   const pts = thin(raw || []);
   if (pts.length < 12) return null;
   const n = pts.length, loop = [...pts, pts[0]];
@@ -58,22 +60,22 @@ export function traceToCorners(raw) {
   let far = 1;
   for (let i = 1; i < n; i++) if (dist(pts[0], pts[i]) > dist(pts[0], pts[far])) far = i;
   const keep = new Set([0, far]);
-  simplify(loop, 0, far, TOL_M, keep);
-  simplify(loop, far, n, TOL_M, keep);
+  simplify(loop, 0, far, tol, keep);
+  simplify(loop, far, n, tol, keep);
   let vs = [...keep].filter(i => i < n).sort((a, b) => a - b);
   // drop bends that are nearly straight, and walls too short to be walls
   for (let changed = true; changed && vs.length > 3;) {
     changed = false;
     for (let k = 0; k < vs.length && vs.length > 3; k++) {
       const a = pts[vs[(k - 1 + vs.length) % vs.length]], b = pts[vs[k]], c = pts[vs[(k + 1) % vs.length]];
-      if (turnDeg(a, b, c) < STRAIGHT_DEG || dist(a, b) < MIN_WALL_M) { vs.splice(k, 1); changed = true; break; }
+      if (turnDeg(a, b, c) < straight || dist(a, b) < minWall) { vs.splice(k, 1); changed = true; break; }
     }
   }
   if (vs.length < 3) return null;
   // a line for each wall, from the points along it (not those right at its ends)
-  const m = vs.length, lines = [];
-  for (let k = 0; k < m; k++) {
-    const i0 = vs[k], i1 = vs[(k + 1) % m], a = pts[i0], b = pts[i1], along = [];
+  const lines = [];
+  for (let k = 0; k < vs.length; k++) {
+    const i0 = vs[k], i1 = vs[(k + 1) % vs.length], a = pts[i0], b = pts[i1], along = [];
     for (let i = i0; ; i = (i + 1) % n) {
       const p = pts[i];
       if (dist(p, a) > END_M && dist(p, b) > END_M) along.push(p);
@@ -90,12 +92,35 @@ export function traceToCorners(raw) {
   const off = (a, m0) => { const q = m0 + Math.round((a - m0) / (Math.PI / 2)) * (Math.PI / 2); return a - q; };
   const longest = lines.reduce((x, l) => (l.len > x.len ? l : x), lines[0]), m0 = ang(longest);
   let s = 0, w = 0;
-  for (const l of lines) { const o = off(ang(l), m0); if (Math.abs(o) < SQUARE_DEG * Math.PI / 180) { s += o * l.len; w += l.len; } }
-  const main = m0 + (w ? s / w : 0);
+  for (const l of lines) { const o = off(ang(l), m0); if (Math.abs(o) < squareDeg * Math.PI / 180) { s += o * l.len; w += l.len; } }
+  const main = opts.mainRad != null ? opts.mainRad : m0 + (w ? s / w : 0);   // or given (the depth scan finds it)
   for (const l of lines) {
     const a = Math.atan2(l.d[1], l.d[0]), q = main + Math.round((a - main) / (Math.PI / 2)) * (Math.PI / 2);
-    if (Math.abs(a - q) < SQUARE_DEG * Math.PI / 180) l.d = [Math.cos(q), Math.sin(q)];
+    if (Math.abs(a - q) < squareDeg * Math.PI / 180) l.d = [Math.cos(q), Math.sin(q)];
   }
+  // two walls in a row that now run the same way are one wall (the longer one's line is kept)
+  for (let k = 0; vs.length > 3 && k < vs.length;) {
+    const m1 = vs.length, a = lines[(k - 1 + m1) % m1], b = lines[k];
+    if (Math.abs(a.d[0] * b.d[1] - a.d[1] * b.d[0]) < 0.05 && a.d[0] * b.d[0] + a.d[1] * b.d[1] > 0) {
+      const keepL = a.len >= b.len ? a : b;
+      lines[(k - 1 + m1) % m1] = { ...keepL, len: a.len + b.len };
+      lines.splice(k, 1); vs.splice(k, 1);
+    } else k++;
+  }
+  // a short wall between two that run the same way is a small step (a pillar, a niche, noise): away with
+  // it, the two become one (only when asked: opts.notchM, the longest such step)
+  for (let k = 0; opts.notchM && vs.length > 4 && k < vs.length;) {
+    const m1 = vs.length, a = lines[(k - 1 + m1) % m1], b = lines[k], c = lines[(k + 1) % m1];
+    if (b.len < opts.notchM && Math.abs(a.d[0] * c.d[1] - a.d[1] * c.d[0]) < 0.05 && a.d[0] * c.d[0] + a.d[1] * c.d[1] > 0) {
+      const keepL = a.len >= c.len ? a : c;
+      lines[(k - 1 + m1) % m1] = { ...keepL, len: a.len + b.len + c.len };
+      const kc = (k + 1) % m1;   // b and c go (c's start, b's start)
+      const drop = [k, kc].sort((x, y) => y - x);
+      for (const q of drop) { lines.splice(q, 1); vs.splice(q, 1); }
+      k = 0;
+    } else k++;
+  }
+  const m = vs.length;
   // each corner: where the wall before it and the wall after it cross (or the bend itself)
   let corners = vs.map((v, k) => {
     const p = cross(lines[(k - 1 + m) % m], lines[k]);

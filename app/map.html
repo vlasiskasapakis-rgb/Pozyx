@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-21b"></script>
+<script src="../i18n_dict.js?v=2026-12-22a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -129,7 +129,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
-    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnTrace" hidden>● Record the walls</button><button id="btnClose" hidden>Close at corner 1</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnDepth" hidden>◉ Scan the walls</button><button id="btnTrace" hidden>● Record the walls</button><button id="btnClose" hidden>Close at corner 1</button><button id="btnToPics" hidden>Pictures →</button><button id="btnFinish">Finish</button></div>
     <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoHere" title="Put the dots around where you stand again">Dots here</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
@@ -140,7 +140,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { traceToCorners } from './room_trace.js?v=2026-12-21a';
+import { traceToCorners } from './room_trace.js?v=2026-12-22a';
+import { createDepthScan, extractRoom, wallColumns } from './depth_scan.js?v=2026-12-22a';
 import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-21a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
@@ -158,6 +159,8 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 // step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
 // earlier mapping it starts with 'anchor': a picture marked before is recognised again.
 let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], closed = false, doorStart = null, trace = null, lastHit = null, cornerMode = false, anchorIdx = -1;
+// the walls scanned with the depth camera (wallsFrom 'depth': exact, so pictures sit on them)
+let depthScan = null, depthCols = null, depthTick = 0, depthSeen = 0, depthAt = 0, depthOK = false, wallsFrom = null;
 // Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
 // this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
 // which way is down). It is worked out from the anchor picture.
@@ -349,7 +352,9 @@ function drawPlan() {
   const pics = marks.filter(m => m && m.pos).map(m => [m.pos[0], m.pos[2]]);
   const me = lastHit && lastHit.cam ? (() => { const p = mapPoint(lastHit.cam); return [p[0], p[2]]; })() : null;
   const aim = lastHit ? (() => { const p = mapPoint(lastHit.p); return [p[0], p[2]]; })() : null;
-  const pts = [...corners, ...pics, ...(trace || []), ...(me ? [me] : []), ...(aim ? [aim] : [])];
+  const cols = depthScan && depthCols ? depthCols : [];
+  const pts = [...corners, ...pics, ...(trace || []), ...(me ? [me] : []), ...(aim ? [aim] : []), ...(depthScan ? depthScan.path : [])];
+  if (cols.length) { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const q of cols) { a = Math.min(a, q[0]); b = Math.max(b, q[0]); c = Math.min(c, q[1]); d = Math.max(d, q[1]); } pts.push([a, c], [b, d]); }
   if (!pts.length) return;
   const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -357,6 +362,16 @@ function drawPlan() {
   const P = ([px, pz]) => [W / 2 + (px - (x0 + x1) / 2) * k, H / 2 + (pz - (z0 + z1) / 2) * k];
   const L = corners.length;
   const crossing = L >= 3 && crossesItself(corners);
+  if (cols.length) {   // the wall points scanned so far (brighter = seen more)
+    let mx = 1; for (const q of cols) mx = Math.max(mx, q[2]);
+    const sz = Math.max(1.5, 0.05 * k);
+    for (const [px, pz, nn] of cols) { const t = Math.min(1, Math.sqrt(nn / mx) * 1.6), [a, b] = P([px, pz]); x.fillStyle = `rgba(${Math.round(80 + 175 * t)}, ${Math.round(150 + 80 * t)}, 255, ${0.25 + 0.75 * t})`; x.fillRect(a, b, sz, sz); }
+  }
+  if (depthScan && depthScan.path.length > 1) {
+    x.lineWidth = 2; x.strokeStyle = '#f2c46d'; x.beginPath();
+    depthScan.path.forEach((q, i) => { const [a, b] = P(q); i ? x.lineTo(a, b) : x.moveTo(a, b); });
+    x.stroke();
+  }
   if (trace && trace.length > 1) {   // the walls being recorded
     x.lineWidth = 3; x.strokeStyle = '#f2c46d'; x.beginPath();
     trace.forEach((q, i) => { const [a, b] = P(q); i ? x.lineTo(a, b) : x.moveTo(a, b); });
@@ -421,7 +436,7 @@ function renderStep() {
   $('planBox').hidden = !cornerMode || inPano;
   if (!$('planBox').hidden) requestAnimationFrame(placePlan);
   if (planWas && !$('planBox').hidden) drawPlan();
-  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnTrace', 'btnClose', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
+  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnDepth', 'btnTrace', 'btnToPics', 'btnClose', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
   $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
   if (inPano) {
     const done = panoMode.targets.filter(t => t.done).length;
@@ -435,11 +450,15 @@ function renderStep() {
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnOther').hidden = step !== 'anchor' || marks.filter(m => m && m.pos).length < 2;
   $('btnCorners').hidden = cornerMode || floorY === null || step === 'anchor';
-  $('btnTrace').hidden = !cornerMode || closed;
+  $('btnTrace').hidden = !cornerMode || closed || !!depthScan;
+  $('btnDepth').hidden = !cornerMode || closed || !!trace || !depthOK;
+  $('btnDepth').textContent = depthScan ? '■ Stop: make the walls' : '◉ Scan the walls';
+  $('btnDepth').classList.toggle('primary', !!depthScan);
+  $('btnToPics').hidden = !cornerMode || !closed || !!depthScan || !!trace || !targets.length;
   $('btnTrace').textContent = trace ? '■ Stop: make the plan' : '● Record the walls';
   $('btnTrace').classList.toggle('primary', !!trace);
-  $('btnClose').hidden = !cornerMode || closed || !!trace || corners.length < 3;
-  $('btnMark').style.display = trace ? 'none' : '';
+  $('btnClose').hidden = !cornerMode || closed || !!trace || !!depthScan || corners.length < 3;
+  $('btnMark').style.display = trace || depthScan ? 'none' : '';
   const pic = isPicStep(), byRec = pic && canRecognise(curTarget());
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
@@ -477,7 +496,7 @@ function renderStep() {
     $('ovTitle').textContent = 'All pictures done';
     $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
   }
-  markEnabled = (pic ? byRec : !!lastHit) && (step !== 'done' || cornerMode) && !busy && !trace;
+  markEnabled = (pic ? byRec : !!lastHit) && (step !== 'done' || cornerMode) && !busy && !trace && !depthScan;
   $('btnMark').disabled = !markEnabled;
 }
 
@@ -816,13 +835,14 @@ function placeFound(found, shot, t, at) {
   }
   const pose = poseInWorld(found, widthM, shot.view), { w, h: hh } = sizeOf(t);
   marks[at] = { name: t.name, pos: mapPoint(pose.pos), normal: mapDir(pose.normal), up: mapDir(pose.up), w, h: hh, angle: 'recognised' };
+  const onWall = snapToWall(marks[at]);
   saveProgress();
   step = at + 1 < targets.length ? at + 1 : 'done';
   liveFound = null; showLive();
   if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
   drawMarks();
   renderStep();
-  flash(`✓ ${t.name} marked, ${pose.distance.toFixed(1)} m away${measured ? `; size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
+  flash(`✓ ${t.name} marked, ${pose.distance.toFixed(1)} m away${onWall ? ', on the wall' : ''}${measured ? `; size measured ${cm(t.width_m)} × ${cm(t.height_m)} cm (correct it later under Sizes if needed)` : ''}.`);
 }
 // Joining: the picture marked before is seen again. Its place and facing then (in the map) and now (in
 // this session) give the turn and the shift between the two.
@@ -895,11 +915,13 @@ function onFrame(time, frame) {
       lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null, fwd, up };
     } else { reticle.visible = false; lastHit = null; }
     if (trace && lastHit) recordTrace();
+    if (depthScan) depthFrame(frame, ref, time);
     // the screen text changes only a few times a second, and only when it is different (writing to the
     // page on every camera frame slows the AR view down)
     if (time - uiAt > 250) {
       uiAt = time;
       if (cornerMode) { drawPlan(); cornerTexts(); if (trace) drawTrace(); }
+      if (depthScan && !depthSeen && time - depthAt > 4000) { stopDepth(false); depthOK = false; flash('No depth comes from this phone (no ARCore Depth): record the walls or mark the corners instead.'); }
       const wantPic = isPicStep();   // pictures are recognised: no surface needed
       const hint = panoMode ? (panoMode.lost ? 'The phone lost its place: point it at something with detail and move slowly.' : panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot (follow the arrow).')
         : !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
@@ -907,7 +929,7 @@ function onFrame(time, frame) {
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
     const isPic = isPicStep();
-    const can = !busy && !trace && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
+    const can = !busy && !trace && !depthScan && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
     if (panoWanted) { panoWanted = false; startPano(frame, ref); }
     if (panoMode) panoFrame(frame, ref, time);
     if (camWanted) grabCamera(frame, ref);
@@ -930,7 +952,7 @@ function mark() {
     const q = [p[0], p[2]];
     if (closed) markDoorSide(q);
     else if (corners.length >= 3 && Math.hypot(q[0] - corners[0][0], q[1] - corners[0][1]) < CLOSE_M) closeRoom();
-    else { corners.push(q); gaps = gaps.filter(g => g.wall < corners.length - 2); }
+    else { if (!corners.length) wallsFrom = null; corners.push(q); gaps = gaps.filter(g => g.wall < corners.length - 2); }
   }
   saveProgress();
   drawMarks();
@@ -939,7 +961,8 @@ function mark() {
 function back() {
   liveFound = null; showLive();
   if (cornerMode) {
-    if (trace) stopTrace(false);
+    if (depthScan) stopDepth(false);
+    else if (trace) stopTrace(false);
     else if (doorStart) doorStart = null;
     else if (closed && gaps.length) gaps.pop();
     else if (closed) closed = false;
@@ -968,27 +991,100 @@ $('btnOther').onclick = () => {
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
 $('btnClose').onclick = () => { if (corners.length >= 3) { closeRoom(); saveProgress(); drawMarks(); renderStep(); } };
 $('btnTrace').onclick = () => { if (trace) stopTrace(true); else startTrace(); };
+$('btnDepth').onclick = () => { if (depthScan) stopDepth(true); else startDepth(); };
+$('btnToPics').onclick = () => {   // on to the pictures (the first not marked yet)
+  cornerMode = false; doorStart = null;
+  const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
+  step = next >= 0 ? next : 'done';
+  saveProgress(); drawMarks(); renderStep();
+};
 
 /* ---------- the room's outline: corners marked one by one, or the walls recorded while walking ---------- */
 const CLOSE_M = 0.5;   // a corner marked this near corner 1 closes the room
 function aimMap() { if (!lastHit) return null; const p = mapPoint(lastHit.p); return [p[0], p[2]]; }
 function nearFirst() { const a = aimMap(); return !closed && corners.length >= 3 && a && Math.hypot(a[0] - corners[0][0], a[1] - corners[0][1]) < CLOSE_M; }
+// the walls with the depth camera: walk round looking at them; the points (in the map's coordinates)
+// give the walls and corners at the end (depth_scan.js)
+function startDepth() {
+  if (closed || corners.length) { if (!confirm(tr('Scan the walls again? The corners marked so far are replaced.'))) return; }
+  corners = []; doors = []; gaps = []; closed = false; doorStart = null; wallsFrom = null;
+  depthScan = createDepthScan({ maxM: 3, toMap: mapPoint }); depthCols = null; depthTick = 0; depthSeen = 0; depthAt = performance.now();
+  drawMarks(); renderStep();
+}
+function depthFrame(frame, ref, time) {
+  const vp = frame.getViewerPose(ref);
+  if (!vp) return;
+  const c = mapPoint([vp.transform.position.x, vp.transform.position.y, vp.transform.position.z]);
+  depthScan.addPose(c[0], c[2]);
+  if (++depthTick % 3) return;   // every third frame is plenty (and keeps the phone cool)
+  for (const view of vp.views) {
+    let d = null;
+    try { d = frame.getDepthInformation(view); } catch (e) { d = null; }
+    if (d) { depthSeen++; depthScan.addView(view, d); }
+  }
+  if (time - depthAt > 1000) { depthAt = time; depthCols = wallColumns(depthScan.voxels(), floorY || 0, 0.3, 2.6); }
+}
+function stopDepth(make) {
+  const sc = depthScan; depthScan = null; depthCols = null;
+  if (make && sc) {
+    const res = floorY === null ? null : extractRoom(sc.voxels(), floorY, sc.path);
+    if (!res) flash('The walls could not be worked out: walk the whole way round looking at the walls from 1 to 3 m, or record the walls instead.');
+    else {
+      corners = res.corners; closed = true; doors = []; gaps = []; wallsFrom = 'depth';
+      flash(`Walls made: ${corners.length} corners, about ${res.size[0].toFixed(1)} × ${res.size[1].toFixed(1)} m. Doors, if you like; then Pictures →.`);
+    }
+  }
+  saveProgress(); drawMarks(); renderStep();
+}
+// a picture recognised near a scanned wall and facing out of it sits on that wall: its place along the
+// wall and its height are kept, its distance and facing come from the wall (they are the least exact)
+const SNAP_M = 0.4, SNAP_DEG = 25;
+function snapToWall(m) {
+  const L = corners.length;
+  if (!closed || L < 3 || wallsFrom !== 'depth' || !m || !m.pos || !m.normal) return false;
+  const nh = Math.hypot(m.normal[0], m.normal[2]);
+  if (nh < 0.8) return false;   // not on a wall (flat on a table, a showcase)
+  const pn = [m.normal[0] / nh, m.normal[2] / nh], p = [m.pos[0], m.pos[2]];
+  const cx = corners.reduce((a, c) => a + c[0], 0) / L, cz = corners.reduce((a, c) => a + c[1], 0) / L;
+  let best = null;
+  for (let i = 0; i < L; i++) {
+    const A = corners[i], B = corners[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (len < 0.3) continue;
+    const u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+    let inn = [-u[1], u[0]];
+    if (inn[0] * (cx - A[0]) + inn[1] * (cz - A[1]) < 0) inn = [-inn[0], -inn[1]];   // into the room
+    if (pn[0] * inn[0] + pn[1] * inn[1] < Math.cos(SNAP_DEG * Math.PI / 180)) continue;
+    const along = (p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], d = (p[0] - A[0]) * inn[0] + (p[1] - A[1]) * inn[1];
+    if (along < -0.2 || along > len + 0.2 || Math.abs(d) > SNAP_M) continue;
+    if (!best || Math.abs(d) < Math.abs(best.d)) best = { d, inn, i };
+  }
+  if (!best) return false;
+  m.pos = [+(p[0] - best.inn[0] * best.d).toFixed(4), m.pos[1], +(p[1] - best.inn[1] * best.d).toFixed(4)];
+  m.normal = [+best.inn[0].toFixed(5), 0, +best.inn[1].toFixed(5)];
+  m.up = [0, 1, 0];
+  m.onWall = best.i;
+  return true;
+}
 function closeRoom() { closed = true; doorStart = null; flash('The room is closed at corner 1. Now the doors, if you like: or tap Finish.'); }
 function cornerTexts() {
   if (!cornerMode || panoMode) return;
   const L = corners.length, g = gaps.length;
   let title, text;
-  if (trace) {
+  if (depthScan) {
+    title = `Scanning the walls: ${depthScan.samples.toLocaleString()} points`;
+    text = 'Walk slowly round the room, looking at the walls from 1 to 3 m away (the plan fills in). Back where you started, tap Stop.';
+  } else if (trace) {
     let m = 0; for (let i = 1; i < trace.length; i++) m += Math.hypot(trace[i][0] - trace[i - 1][0], trace[i][1] - trace[i - 1][1]);
     title = `Recording the walls: ${m.toFixed(1)} m`;
     text = 'Walk slowly round the room keeping the circle on the wall just above the floor (or where the wall meets the floor). Past furniture, aim at the wall beside it. Back where you started, tap Stop.';
   } else if (closed) {
     title = `Room closed: ${L} corners` + (g ? `, ${g} door${g === 1 ? '' : 's'}` : '');
     text = doorStart ? 'Now the other side of the door, on the floor next to the wall: tap Mark.'
-      : 'Doors (optional): aim at one side of a door, on the floor next to the wall, tap Mark, then the other side. Finish when done.';
+      : 'Doors (optional): aim at one side of a door, on the floor next to the wall, tap Mark, then the other side. Then Pictures → to mark the pictures (they sit on the walls), or Finish.';
   } else {
     title = `Room corners: ${L} marked`;
-    text = !L ? 'Start in a corner: tap Record the walls and walk round the room, or aim at the corner on the floor and tap Mark (corner 1), then each corner in turn.'
+    text = !L && depthOK ? 'Tap Scan the walls and walk round the room looking at the walls: the walls and corners are worked out at the end. Or record the walls, or mark the corners one by one.'
+      : !L ? 'Start in a corner: tap Record the walls and walk round the room, or aim at the corner on the floor and tap Mark (corner 1), then each corner in turn.'
       : L < 3 ? 'Walk round the room and mark each corner on the floor, in turn.'
       : nearFirst() ? 'You are at corner 1: tap Mark to close the room.'
       : 'Mark each corner in turn. Back at corner 1, aim at it and tap Mark (or Close at corner 1) to close the room.';
@@ -999,7 +1095,7 @@ function cornerTexts() {
 // recording: a point of the bottom of the walls every 5 cm (a hit on the floor near the wall, or on the wall)
 function startTrace() {
   if (closed || corners.length) { if (!confirm(tr('Record the walls again? The corners marked so far are replaced.'))) return; }
-  corners = []; doors = []; gaps = []; closed = false; doorStart = null;
+  corners = []; doors = []; gaps = []; closed = false; doorStart = null; wallsFrom = null;
   trace = [];
   drawMarks(); renderStep();
 }
@@ -1065,19 +1161,21 @@ async function start(cont) {
   }
   let session;
   try {
-    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('overlay') } });
+    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access', 'depth-sensing'], domOverlay: { root: $('overlay') },
+      depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
-  cornerMode = false; busy = false; busyText = '';
+  cornerMode = false; busy = false; busyText = ''; depthScan = null; depthCols = null;
+  depthOK = !session.enabledFeatures || session.enabledFeatures.includes('depth-sensing');
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
-    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null; wallsFrom = savedMap.wallsFrom || null;
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
     anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
     step = anchorIdx >= 0 ? 'anchor' : 'floor';
-  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; closed = false; doorStart = null; trace = null; anchorIdx = -1; panos = []; }
+  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; closed = false; doorStart = null; trace = null; wallsFrom = null; anchorIdx = -1; panos = []; }
   pendingPanos = []; panoMode = null; panoWanted = false;
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
@@ -1182,7 +1280,7 @@ function currentMap(all) {
   return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [],
     doors: all || corners.length >= 3 ? doors.filter(i => i < corners.length) : [],
     gaps: all || corners.length >= 3 ? gaps.filter(g => g.wall < corners.length) : [],
-    closed,
+    closed, ...(wallsFrom ? { wallsFrom } : {}),
     panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
 let viewSet = false;
@@ -1721,6 +1819,10 @@ window.__map_test = {
   joinSetup(map, idx) { testMode = true; camAccess = true; savedMap = map; floorY = map.floorY; corners = []; cornerMode = false;
     marks = targets.map(t => map.paintings.find(p => p.name === t.name)); anchorIdx = idx; step = 'anchor'; setToMap(new THREE.Matrix4()); },
   get toMap() { return toMap.elements.slice(); },
+  depthAt(voxels, path) { setToMap(new THREE.Matrix4()); depthOK = true; cornerMode = true; startDepth(); for (const [i, j, k, n] of voxels) depthScan.vox.set(i + ',' + j + ',' + k, n); depthScan.path.push(...path); depthSeen = 1; depthCols = wallColumns(depthScan.voxels(), floorY || 0, 0.3, 2.6); renderStep(); drawPlan(); },
+  depthStop() { stopDepth(true); },
+  snap(m) { const ok = snapToWall(m); return { ok, m }; },
+  get wallsFrom() { return wallsFrom; },
   markAt(x, z) { setToMap(new THREE.Matrix4()); lastHit = { p: [x, floorY || 0, z], n: [0, 1, 0], cam: null }; mark(); },
   traceAt(pts) { setToMap(new THREE.Matrix4()); for (const [x, z] of pts) { lastHit = { p: [x, floorY || 0, z], n: [0, 1, 0], cam: null }; recordTrace(); } drawPlan(); },
   get state() { return { corners: corners.slice(), closed, gaps: gaps.slice(), doorStart, tracing: !!trace, title: $('ovTitle').textContent, text: $('ovText').textContent }; },
