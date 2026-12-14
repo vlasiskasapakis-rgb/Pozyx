@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-20a"></script>
+<script src="../i18n_dict.js?v=2026-12-20b"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -70,7 +70,7 @@
     <ol class="steps">
       <li>Aim the circle at the <b>floor</b> and tap <b>Mark</b> (the height of the floor).</li>
       <li>Then, in the order of the AR editor, point the camera at <b>each picture</b> and tap <b>Mark</b>: it is recognised (as in the visitor app) and placed with its exact angle, on a wall, a table or tilted. Walk freely between them; Skip any that is not here.</li>
-      <li>Optional: tap <b>Room corners</b> and mark the corners of the room on the floor, going round. Doors are added afterwards on the computer, in the model.</li>
+      <li>Optional: tap <b>Room corners</b>: walk round the room recording the walls (or mark each corner) and close back at corner 1. Then mark the doors, on the phone or later on the computer.</li>
       <li>Tap <b>Finish</b>, check the model, then <b>Save</b>.</li>
     </ol>
     <p class="muted small">Move the phone slowly at first so it finds the floor and walls. Plain white walls are found more easily with the picture in view. Type each picture's real size at Mark (or later under "Sizes"); it is also saved to the AR editor's "Painting sizes". Without a size a picture is drawn 60 cm wide. No walls are drawn.</p>
@@ -128,7 +128,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
-    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnTrace" hidden>● Record the walls</button><button id="btnClose" hidden>Close at corner 1</button><button id="btnFinish">Finish</button></div>
     <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoHere" title="Put the dots around where you stand again">Dots here</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
@@ -139,6 +139,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { traceToCorners } from './room_trace.js?v=2026-12-20b';
 import { buildMappedRoom, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-20a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
@@ -155,7 +156,7 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 /* ---------- what is measured ---------- */
 // step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
 // earlier mapping it starts with 'anchor': a picture marked before is recognised again.
-let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], lastHit = null, cornerMode = false, anchorIdx = -1;
+let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], closed = false, doorStart = null, trace = null, lastHit = null, cornerMode = false, anchorIdx = -1;
 // Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
 // this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
 // which way is down). It is worked out from the anchor picture.
@@ -273,19 +274,38 @@ function drawMarks() {
     s.renderOrder = 10;
     marksGroup.add(s);
   });
-  if (corners.length >= 3 && !crossesItself(corners)) {
-    // the outline closes by itself: from the last corner back to the first (paler), and the floor inside it
+  if (closed && corners.length >= 3) {
+    // closed at corner 1: the last wall, and the floor inside (not drawn when the outline crosses itself)
     const [ax, az] = corners[corners.length - 1], [bx, bz] = corners[0], len = Math.hypot(bx - ax, bz - az), isDoor = doors.includes(corners.length - 1);
     const l = new THREE.Mesh(new THREE.BoxGeometry(len, isDoor ? 0.06 : 0.02, isDoor ? 0.06 : 0.02), new THREE.MeshBasicMaterial({ color: isDoor ? 0xf0a030 : 0x3987e5, transparent: true, opacity: 0.45 }));
     l.position.set((ax + bx) / 2, (floorY || 0) + 0.01, (az + bz) / 2);
     l.rotation.y = -Math.atan2(bz - az, bx - ax);
     marksGroup.add(l);
-    const g = new THREE.ShapeGeometry(new THREE.Shape(corners.map(([x, z]) => new THREE.Vector2(x, -z))));
-    g.rotateX(-Math.PI / 2);
-    const f = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3987e5, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
-    f.position.y = (floorY || 0) + 0.005;
-    marksGroup.add(f);
+    if (!crossesItself(corners)) {
+      const g = new THREE.ShapeGeometry(new THREE.Shape(corners.map(([x, z]) => new THREE.Vector2(x, -z))));
+      g.rotateX(-Math.PI / 2);
+      const f = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3987e5, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+      f.position.y = (floorY || 0) + 0.005;
+      marksGroup.add(f);
+    }
   }
+  // the doors in the walls, and the first side of one being marked
+  for (const g of gaps) {
+    const L = corners.length;
+    if (g.wall >= L) continue;
+    const [ax, az] = corners[g.wall], [bx, bz] = corners[(g.wall + 1) % L], len = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / len, uz = (bz - az) / len;
+    const l = new THREE.Mesh(new THREE.BoxGeometry(g.w, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xf0a030 }));
+    l.position.set(ax + ux * g.at, (floorY || 0) + 0.03, az + uz * g.at);
+    l.rotation.y = -Math.atan2(uz, ux);
+    marksGroup.add(l);
+  }
+  if (doorStart) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5), new THREE.MeshBasicMaterial({ color: 0xf0a030 }));
+    c.position.set(doorStart[0], (floorY || 0) + 0.25, doorStart[1]);
+    marksGroup.add(c);
+  }
+  traceLine = null;   // it was cleared with the rest
+  if (trace) drawTrace();
   drawPlan();
 }
 // does the closed outline cross itself (corners not yet all marked going round)? Then its floor and
@@ -328,7 +348,7 @@ function drawPlan() {
   const pics = marks.filter(m => m && m.pos).map(m => [m.pos[0], m.pos[2]]);
   const me = lastHit && lastHit.cam ? (() => { const p = mapPoint(lastHit.cam); return [p[0], p[2]]; })() : null;
   const aim = lastHit ? (() => { const p = mapPoint(lastHit.p); return [p[0], p[2]]; })() : null;
-  const pts = [...corners, ...pics, ...(me ? [me] : []), ...(aim ? [aim] : [])];
+  const pts = [...corners, ...pics, ...(trace || []), ...(me ? [me] : []), ...(aim ? [aim] : [])];
   if (!pts.length) return;
   const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -336,29 +356,49 @@ function drawPlan() {
   const P = ([px, pz]) => [W / 2 + (px - (x0 + x1) / 2) * k, H / 2 + (pz - (z0 + z1) / 2) * k];
   const L = corners.length;
   const crossing = L >= 3 && crossesItself(corners);
-  if (L >= 3 && !crossing) {
+  if (trace && trace.length > 1) {   // the walls being recorded
+    x.lineWidth = 3; x.strokeStyle = '#f2c46d'; x.beginPath();
+    trace.forEach((q, i) => { const [a, b] = P(q); i ? x.lineTo(a, b) : x.moveTo(a, b); });
+    x.stroke();
+  }
+  if (closed && L >= 3 && !crossing) {
     x.fillStyle = 'rgba(57, 135, 229, 0.25)'; x.beginPath();
     corners.forEach((c, i) => { const [a, b] = P(c); i ? x.lineTo(a, b) : x.moveTo(a, b); });
     x.closePath(); x.fill();
   }
-  for (let i = 0; i + 1 < L || (L >= 3 && i < L); i++) {
-    const closing = i === L - 1, door = doors.includes(i);
+  // the walls: the last one (back to corner 1) only once the room is closed
+  for (let i = 0; i + 1 < L || (closed && L >= 3 && i < L); i++) {
+    const door = doors.includes(i);
     const [a, b] = P(corners[i]), [c, d] = P(corners[(i + 1) % L]);
-    x.setLineDash(closing ? [10, 8] : []);
-    x.lineWidth = door ? 9 : closing ? 3 : 5; x.strokeStyle = door ? '#f0a030' : closing ? (crossing ? 'rgba(255, 255, 255, 0.35)' : 'rgba(120, 175, 245, 0.9)') : '#3987e5';
+    x.lineWidth = door ? 9 : 5; x.strokeStyle = door ? '#f0a030' : '#3987e5';
     x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
   }
-  x.setLineDash([]);
-  if (L && aim) {   // the next piece: from the last corner to where the circle is
+  for (const g of gaps) {   // the doors in the walls
+    if (g.wall >= L) continue;
+    const A = corners[g.wall], B = corners[(g.wall + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+    const at = (t) => P([A[0] + (B[0] - A[0]) / len * t, A[1] + (B[1] - A[1]) / len * t]);
+    const [a, b] = at(g.at - g.w / 2), [c, d] = at(g.at + g.w / 2);
+    x.lineWidth = 9; x.strokeStyle = '#f0a030'; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+  }
+  if (!closed && !trace && L && aim) {   // the next wall: from the last corner to where the circle is
     const [a, b] = P(corners[L - 1]), [c, d] = P(aim);
-    x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = doors.includes(L - 1) ? '#f0a030' : 'rgba(255, 255, 255, 0.7)';
+    x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]);
+  }
+  if (doorStart) {   // a door's first side, and on to where the circle is
+    const [a, b] = P(doorStart);
+    if (aim) { const [c, d] = P(aim); x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = '#f0a030'; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]); }
+    x.fillStyle = '#f0a030'; x.beginPath(); x.arc(a, b, 6, 0, Math.PI * 2); x.fill();
   }
   x.fillStyle = '#f2c46d';
   for (const p of pics) { const [a, b] = P(p); x.fillRect(a - 5, b - 5, 10, 10); }
   // the corners: a dot each, and its number beside it, outside the room (so close corners stay readable)
   const cx = L ? corners.reduce((s, c) => s + c[0], 0) / L : 0, cz = L ? corners.reduce((s, c) => s + c[1], 0) / L : 0;
   x.font = 'bold 17px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (nearFirst()) {   // at corner 1: Mark closes the room
+    const [a, b] = P(corners[0]);
+    x.lineWidth = 4; x.strokeStyle = '#3fd47a'; x.beginPath(); x.arc(a, b, 14, 0, Math.PI * 2); x.stroke();
+  }
   corners.forEach((c, i) => {
     const [a, b] = P(c), [ma, mb] = P([cx, cz]);
     let dx = a - ma, dy = b - mb; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
@@ -380,7 +420,7 @@ function renderStep() {
   $('planBox').hidden = !cornerMode || inPano;
   if (!$('planBox').hidden) requestAnimationFrame(placePlan);
   if (planWas && !$('planBox').hidden) drawPlan();
-  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
+  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnTrace', 'btnClose', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
   $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
   if (inPano) {
     const done = panoMode.targets.filter(t => t.done).length;
@@ -394,6 +434,11 @@ function renderStep() {
   $('btnSkip').hidden = typeof step !== 'number';
   $('btnOther').hidden = step !== 'anchor' || marks.filter(m => m && m.pos).length < 2;
   $('btnCorners').hidden = cornerMode || floorY === null || step === 'anchor';
+  $('btnTrace').hidden = !cornerMode || closed;
+  $('btnTrace').textContent = trace ? '■ Stop: make the plan' : '● Record the walls';
+  $('btnTrace').classList.toggle('primary', !!trace);
+  $('btnClose').hidden = !cornerMode || closed || !!trace || corners.length < 3;
+  $('btnMark').style.display = trace ? 'none' : '';
   const pic = isPicStep(), byRec = pic && canRecognise(curTarget());
   $('sizeRow').hidden = typeof step !== 'number' || cornerMode;
   if (typeof step === 'number' && !cornerMode) {
@@ -415,8 +460,7 @@ function renderStep() {
     $('ovText').textContent = 'Aim the circle at the floor near you and tap Mark.';
   } else if (cornerMode) {
     $('ovImg').hidden = true;
-    $('ovTitle').textContent = `Room corners: ${corners.length} marked` + (doors.length ? `, ${doors.length} door${doors.length === 1 ? '' : 's'}` : '');
-    $('ovText').textContent = 'Aim at each corner of the room on the floor, going round, and tap Mark. The last corner joins the first one by itself (dashed line). Doors are added afterwards, on the computer. Finish when done.';
+    cornerTexts();
   } else if (typeof step === 'number') {
     const t = targets[step];
     $('ovImg').hidden = false;
@@ -432,7 +476,7 @@ function renderStep() {
     $('ovTitle').textContent = 'All pictures done';
     $('ovText').textContent = 'Optional: mark the room corners. Otherwise tap Finish.';
   }
-  markEnabled = (pic ? byRec : !!lastHit) && (step !== 'done' || cornerMode) && !busy;
+  markEnabled = (pic ? byRec : !!lastHit) && (step !== 'done' || cornerMode) && !busy && !trace;
   $('btnMark').disabled = !markEnabled;
 }
 
@@ -816,7 +860,7 @@ function onTrackingReset(t) {
     renderStep();
     flash('The phone lost its place: point at a picture marked before to join again, then carry on (a new 360° can be taken after).');
   } else {
-    floorY = null; corners = []; doors = []; gaps = []; step = 'floor'; setToMap(new THREE.Matrix4());
+    floorY = null; corners = []; doors = []; gaps = []; closed = false; doorStart = null; trace = null; step = 'floor'; setToMap(new THREE.Matrix4());
     drawMarks(); renderStep();
     flash('The phone lost its place: mark the floor again, then the pictures.');
   }
@@ -849,11 +893,12 @@ function onFrame(time, frame) {
       }
       lastHit = { p: [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z], n: [n.x, n.y, n.z], cam: cam ? [cam.x, cam.y, cam.z] : null, fwd, up };
     } else { reticle.visible = false; lastHit = null; }
+    if (trace && lastHit) recordTrace();
     // the screen text changes only a few times a second, and only when it is different (writing to the
     // page on every camera frame slows the AR view down)
     if (time - uiAt > 250) {
       uiAt = time;
-      if (cornerMode) drawPlan();
+      if (cornerMode) { drawPlan(); cornerTexts(); if (trace) drawTrace(); }
       const wantPic = isPicStep();   // pictures are recognised: no surface needed
       const hint = panoMode ? (panoMode.lost ? 'The phone lost its place: point it at something with detail and move slowly.' : panoMode.aimed ? 'Hold still…' : 'Put the circle on a white dot (follow the arrow).')
         : !lastHit && !wantPic && step !== 'done' ? 'Looking for the floor… move the phone slowly.' : '';
@@ -861,7 +906,7 @@ function onFrame(time, frame) {
       if (shown !== lastHintText) { lastHintText = shown; $('hint').textContent = shown; }
     }
     const isPic = isPicStep();
-    const can = !busy && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
+    const can = !busy && !trace && (isPic ? canRecognise(curTarget()) : !!lastHit) && (step !== 'done' || cornerMode);
     if (panoWanted) { panoWanted = false; startPano(frame, ref); }
     if (panoMode) panoFrame(frame, ref, time);
     if (camWanted) grabCamera(frame, ref);
@@ -880,7 +925,12 @@ function mark() {
     const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
     step = next >= 0 ? next : 'done';
     warmRecognition();
-  } else if (cornerMode) corners.push([p[0], p[2]]);
+  } else if (cornerMode) {
+    const q = [p[0], p[2]];
+    if (closed) markDoorSide(q);
+    else if (corners.length >= 3 && Math.hypot(q[0] - corners[0][0], q[1] - corners[0][1]) < CLOSE_M) closeRoom();
+    else { corners.push(q); gaps = gaps.filter(g => g.wall < corners.length - 2); }
+  }
   saveProgress();
   drawMarks();
   renderStep();
@@ -888,8 +938,12 @@ function mark() {
 function back() {
   liveFound = null; showLive();
   if (cornerMode) {
-    if (doors.includes(corners.length - 1)) doors = doors.filter(i => i !== corners.length - 1);   // undo the Door first
-    else if (corners.length) { corners.pop(); doors = doors.filter(i => i < corners.length); }
+    if (trace) stopTrace(false);
+    else if (doorStart) doorStart = null;
+    else if (closed && gaps.length) gaps.pop();
+    else if (closed) closed = false;
+    else if (doors.includes(corners.length - 1)) doors = doors.filter(i => i !== corners.length - 1);   // a door marked the old way
+    else if (corners.length) { corners.pop(); doors = doors.filter(i => i < corners.length); gaps = gaps.filter(g => g.wall < corners.length - 1); }
     else cornerMode = false;
   }
   else if (step === 'done') step = targets.length ? targets.length - 1 : 'floor';
@@ -911,6 +965,93 @@ $('btnOther').onclick = () => {
   liveFound = null; showLive(); renderStep();
 };
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
+$('btnClose').onclick = () => { if (corners.length >= 3) { closeRoom(); saveProgress(); drawMarks(); renderStep(); } };
+$('btnTrace').onclick = () => { if (trace) stopTrace(true); else startTrace(); };
+
+/* ---------- the room's outline: corners marked one by one, or the walls recorded while walking ---------- */
+const CLOSE_M = 0.5;   // a corner marked this near corner 1 closes the room
+function aimMap() { if (!lastHit) return null; const p = mapPoint(lastHit.p); return [p[0], p[2]]; }
+function nearFirst() { const a = aimMap(); return !closed && corners.length >= 3 && a && Math.hypot(a[0] - corners[0][0], a[1] - corners[0][1]) < CLOSE_M; }
+function closeRoom() { closed = true; doorStart = null; flash('The room is closed at corner 1. Now the doors, if you like: or tap Finish.'); }
+function cornerTexts() {
+  if (!cornerMode || panoMode) return;
+  const L = corners.length, g = gaps.length;
+  let title, text;
+  if (trace) {
+    let m = 0; for (let i = 1; i < trace.length; i++) m += Math.hypot(trace[i][0] - trace[i - 1][0], trace[i][1] - trace[i - 1][1]);
+    title = `Recording the walls: ${m.toFixed(1)} m`;
+    text = 'Walk slowly round the room keeping the circle on the line where the wall meets the floor. Past furniture, aim at the wall beside it. Back where you started, tap Stop.';
+  } else if (closed) {
+    title = `Room closed: ${L} corners` + (g ? `, ${g} door${g === 1 ? '' : 's'}` : '');
+    text = doorStart ? 'Now the other side of the door, on the floor next to the wall: tap Mark.'
+      : 'Doors (optional): aim at one side of a door, on the floor next to the wall, tap Mark, then the other side. Finish when done.';
+  } else {
+    title = `Room corners: ${L} marked`;
+    text = !L ? 'Start in a corner: tap Record the walls and walk round the room, or aim at the corner on the floor and tap Mark (corner 1), then each corner in turn.'
+      : L < 3 ? 'Walk round the room and mark each corner on the floor, in turn.'
+      : nearFirst() ? 'You are at corner 1: tap Mark to close the room.'
+      : 'Mark each corner in turn. Back at corner 1, aim at it and tap Mark (or Close at corner 1) to close the room.';
+  }
+  if ($('ovTitle').textContent !== title) $('ovTitle').textContent = title;
+  if ($('ovText').textContent !== text) $('ovText').textContent = text;
+}
+// recording: a point of the bottom of the walls every 5 cm (a hit on the floor near the wall, or on the wall)
+function startTrace() {
+  if (closed || corners.length) { if (!confirm(tr('Record the walls again? The corners marked so far are replaced.'))) return; }
+  corners = []; doors = []; gaps = []; closed = false; doorStart = null;
+  trace = [];
+  drawMarks(); renderStep();
+}
+function recordTrace() {
+  const y = mapPoint(lastHit.p)[1], ny = Math.abs(lastHit.n[1]);
+  if (!(ny < 0.4 || Math.abs(y - (floorY || 0)) < 0.25)) return;   // not the floor or a wall (a table top, a seat)
+  const q = aimMap(), last = trace[trace.length - 1];
+  if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= 0.05) trace.push(q);
+}
+let traceLine = null;
+function drawTrace() {
+  if (traceLine) { traceLine.removeFromParent(); traceLine.geometry.dispose(); traceLine.material.dispose(); traceLine = null; }
+  if (!trace || trace.length < 2) return;
+  const g = new THREE.BufferGeometry().setFromPoints(trace.map(([x, z]) => new THREE.Vector3(x, (floorY || 0) + 0.02, z)));
+  traceLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf2c46d }));
+  marksGroup.add(traceLine);
+}
+function stopTrace(make) {
+  const pts = trace; trace = null;
+  drawTrace();
+  if (make) {
+    const res = traceToCorners(pts);
+    if (!res) flash('Too little was recorded to make a plan: walk the whole way round with the circle on the bottom of the walls, or mark the corners one by one.');
+    else {
+      corners = res.corners; closed = true; doors = []; gaps = [];
+      flash(`Plan made: ${corners.length} corners` + (res.gap > 1 ? ` (the end was ${res.gap.toFixed(1)} m from the start: check the corners, or record again)` : '') + '. Now the doors, if you like: or tap Finish.');
+    }
+  }
+  saveProgress(); drawMarks(); renderStep();
+}
+// a door: its two sides marked on the floor next to a wall; it goes into the wall nearest to both
+function gapFrom(a, b) {
+  const L = corners.length;
+  let best = null;
+  for (let i = 0; i < L; i++) {
+    const A = corners[i], B = corners[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (len < 0.1) continue;
+    const u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+    const along = (p) => (p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], off = (p) => Math.abs((p[0] - A[0]) * u[1] - (p[1] - A[1]) * u[0]);
+    const s1 = along(a), s2 = along(b), d = Math.max(off(a), off(b));
+    if (Math.min(s1, s2) < -0.4 || Math.max(s1, s2) > len + 0.4) continue;
+    if (!best || d < best.d) best = { d, wall: i, lo: Math.max(0, Math.min(s1, s2)), hi: Math.min(len, Math.max(s1, s2)) };
+  }
+  if (!best || best.d > 0.8 || best.hi - best.lo < 0.3) return null;
+  return { wall: best.wall, at: +((best.lo + best.hi) / 2).toFixed(3), w: +(best.hi - best.lo).toFixed(3) };
+}
+function markDoorSide(q) {
+  if (!doorStart) { doorStart = q; return; }
+  const g = gapFrom(doorStart, q);
+  doorStart = null;
+  if (g) { gaps.push(g); flash(`Door added: ${Math.round(g.w * 100)} cm wide.`); }
+  else flash('Those two points are not along one wall: mark both sides of the door on the floor, right next to the wall.');
+}
 // the piece from the last point marked to the next one is a doorway (tap again to take it back)
 
 $('btnFinish').onclick = () => { const s = renderer.xr.getSession(); if (s) s.end(); };
@@ -929,13 +1070,13 @@ async function start(cont) {
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
-    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g }));
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
     anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
     step = anchorIdx >= 0 ? 'anchor' : 'floor';
-  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; anchorIdx = -1; panos = []; }
+  } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; closed = false; doorStart = null; trace = null; anchorIdx = -1; panos = []; }
   pendingPanos = []; panoMode = null; panoWanted = false;
   warmed = false;
   camAccess = typeof XRWebGLBinding !== 'undefined' && (!session.enabledFeatures || session.enabledFeatures.includes('camera-access'));
@@ -1039,6 +1180,7 @@ function currentMap(all) {
   return { floorY: floorY ?? 0, paintings: marks.filter(m => m && m.pos), corners: all ? corners.slice() : corners.length >= 3 ? corners : [],
     doors: all || corners.length >= 3 ? doors.filter(i => i < corners.length) : [],
     gaps: all || corners.length >= 3 ? gaps.filter(g => g.wall < corners.length) : [],
+    closed,
     panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
 let viewSet = false;
@@ -1571,6 +1713,9 @@ window.__map_test = {
   joinSetup(map, idx) { testMode = true; camAccess = true; savedMap = map; floorY = map.floorY; corners = []; cornerMode = false;
     marks = targets.map(t => map.paintings.find(p => p.name === t.name)); anchorIdx = idx; step = 'anchor'; setToMap(new THREE.Matrix4()); },
   get toMap() { return toMap.elements.slice(); },
+  markAt(x, z) { setToMap(new THREE.Matrix4()); lastHit = { p: [x, floorY || 0, z], n: [0, 1, 0], cam: null }; mark(); },
+  traceAt(pts) { setToMap(new THREE.Matrix4()); for (const [x, z] of pts) { lastHit = { p: [x, floorY || 0, z], n: [0, 1, 0], cam: null }; recordTrace(); } drawPlan(); },
+  get state() { return { corners: corners.slice(), closed, gaps: gaps.slice(), doorStart, tracing: !!trace, title: $('ovTitle').textContent, text: $('ovText').textContent }; },
   addCorner(x, z) { corners.push([x, z]); saveProgress(); drawMarks(); renderStep(); }, get doors() { return doors.slice(); }, get corners() { return corners.slice(); },
   setMap(m) { floorY = m.floorY; marks = targets.map(t => m.paintings.find(p => p.name === t.name)); corners = []; },
   panoStart(frame) { camAccess = true; startPano(frame, null); }, panoFrame(frame, t) { panoFrame(frame, null, t); if (camWanted) grabCamera(frame, null); },
