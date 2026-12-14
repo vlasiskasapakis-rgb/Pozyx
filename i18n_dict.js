@@ -1,6 +1,8 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Visitors on the walks":{"el": "Επισκέπτες στους περιπάτους", "it": "Visitatori nei percorsi", "es": "Visitantes en los recorridos"},
+"No walks yet: make one on the Walks page.":{"el": "Δεν υπάρχουν ακόμα περίπατοι: φτιάξε έναν στη σελίδα των περιπάτων.", "it": "Ancora nessun percorso: creane uno nella pagina dei percorsi.", "es": "Aún no hay recorridos: crea uno en la página de recorridos."},
 "Light":{"el": "Φως", "it": "Luce", "es": "Luz"},
 "Plan":{"el": "Κάτοψη", "it": "Pianta", "es": "Plano"},
 "The plan from above: click to move the view there":{"el": "Η κάτοψη από πάνω: κάνε κλικ για να πάει η προβολή εκεί", "it": "La pianta dall'alto: clicca per spostare la vista lì", "es": "El plano desde arriba: haz clic para mover la vista allí"},
