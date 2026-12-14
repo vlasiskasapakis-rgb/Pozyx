@@ -51,7 +51,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-22b"></script>
+<script src="../i18n_dict.js?v=2026-12-22c"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -123,7 +123,7 @@
             <div class="seg" role="group" aria-label="View"><button data-view="3d" aria-pressed="true">3D</button><button data-view="360" aria-pressed="false">360°</button></div>
             <div class="row" id="panoRooms" hidden></div>
           </div>
-          <div class="row" id="wallBar" hidden><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showWalls" style="width:auto"> Walls</label><span class="muted small">drawn from where the pictures hang (and the room corners, when marked)</span></div>
+          <div class="row" id="wallBar" hidden><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showWalls" style="width:auto"> Walls</label><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showPlan" style="width:auto"> Plan</label><span class="muted small">drawn from where the pictures hang (and the room corners, when marked)</span></div>
           <div id="room" class="roomview"></div>
           <div id="pano" class="roomview" hidden></div>
           <p id="panoHint" class="muted small" hidden>Drag to look around, scroll to zoom. The white rings on the floor are the other rooms' 360° photos: click one to go there. During Play the view follows the visitor from room to room.</p>
@@ -172,7 +172,10 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-21a';
+const V = '2026-12-22a';
+const planOn = () =>   // the plan from above in the 3D view (on unless turned off)
+  { try { return localStorage.getItem('pozyx.plan.' + twinId) !== 'off'; } catch (e) { return true; } };
+
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -446,6 +449,7 @@ async function openSpace() {
   try {
     const { createRoomView } = await import('../room_view.js?v=' + V);
     room = createRoomView($('room'), roomState, 'balanced');
+    room.setMiniPlan($('showPlan').checked = planOn());
     if (tab === 'space') room.show();
   } catch (e) { roomInfo(`Could not start the 3D view: ${e.message}`, true); return; }
   roomLoading = loadRoomConfig();
@@ -526,6 +530,7 @@ async function loadPanos() {
   if (room && room.routeData) panoView.setRoute(room.routeData());
   renderPanoRooms(panoView.current);
 }
+$('showPlan').addEventListener('change', (e) => { try { localStorage.setItem('pozyx.plan.' + twinId, e.target.checked ? 'on' : 'off'); } catch (x) {} if (room) room.setMiniPlan(e.target.checked); });
 $('showWalls').addEventListener('change', (e) => { try { localStorage.setItem('pozyx.walls.' + twinId, e.target.checked ? 'on' : 'off'); } catch (x) {} if (room) room.setDecorVisible(e.target.checked); });
 function renderPanoRooms(cur) {
   $('panoRooms').hidden = viewMode !== '360' || panoList.length < 2;

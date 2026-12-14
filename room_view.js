@@ -46,6 +46,16 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
   label.className = 'roomlabel';
   label.hidden = true;
   container.appendChild(label);
+  // the plan from above, in a corner: the floor, the walls (doors are the gaps), the pictures, the route,
+  // the visitors and where the view looks from; a click on it moves the view there
+  const planCv = document.createElement('canvas');
+  planCv.className = 'roomplan';
+  planCv.hidden = true;
+  planCv.title = 'The plan from above: click to move the view there';
+  planCv.setAttribute('aria-label', 'Plan of the space from above');
+  Object.assign(planCv.style, { position: 'absolute', top: '10px', right: '10px', width: '200px', height: '200px', borderRadius: '10px',
+    background: 'rgba(28, 30, 34, 0.78)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)', cursor: 'crosshair', zIndex: 2 });
+  container.appendChild(planCv);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--grid').trim() || '#ebe9e2');
@@ -233,6 +243,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     if (model && updateGlow(routePlay ? routePlay.look : state.lookImage, dt)) needsRender = true;
     if (needsRender) {
       renderer.render(scene, camera);
+      if (miniOn) drawMiniPlan();
       needsRender = false;
     }
     requestAnimationFrame(frame);
@@ -1704,9 +1715,120 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     return { ox: r.ox, oy: r.oy, oz: r.oz, rot: r.rot, scale: -(+a.scale || 1) };
   }
 
+  /* ---------- the plan from above (setMiniPlan) ---------- */
+  let miniOn = false, miniGeo = null, miniSig = '', miniView = null;
+  const PLAN_PX = 200, PLAN_DPR = Math.min(2, window.devicePixelRatio || 1);
+  planCv.width = planCv.height = Math.round(PLAN_PX * PLAN_DPR);
+  // everything in the room's coordinates, seen from above (x, z): worked out again only when the model,
+  // its alignment or the walls change
+  function planGeometry() {
+    scene.updateMatrixWorld(true);
+    const floor = [], walls = [], v = new THREE.Vector3();
+    let floorY = Infinity;
+    const vertsOf = (o) => {
+      const pos = o.geometry.attributes.position, out = [];
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); out.push([v.x, v.y, v.z]); }
+      return out;
+    };
+    if (model) model.traverse((o) => {   // the floor of a mapped space (its own material, kept when joined)
+      if (!o.isMesh || !o.geometry.attributes.position) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (!(o.name === 'Floor' || mats.some(m => m && /^FLOOR/i.test(m.name || '')))) return;
+      const vs = vertsOf(o), idx = o.geometry.index;
+      const n = idx ? idx.count : vs.length;
+      for (let i = 0; i + 2 < n; i += 3) {
+        const t = [0, 1, 2].map(k => vs[idx ? idx.getX(i + k) : i + k]);
+        floor.push(t.map(q => [q[0], q[2]]));
+        for (const q of t) floorY = Math.min(floorY, q[1]);
+      }
+    });
+    if (!isFinite(floorY)) floorY = 0;
+    decor.traverse((o) => {   // the walls: each piece as the line it stands on (the parts above doors left out)
+      if (!o.isMesh || o.userData.wallIndex == null || !o.geometry.attributes.position) return;
+      const vs = vertsOf(o);
+      if (Math.min(...vs.map(q => q[1])) > floorY + 1.2) return;
+      let a = vs[0], b = vs[0], best = -1;
+      for (const p of vs) for (const q of vs) { const d = (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2; if (d > best) { best = d; a = p; b = q; } }
+      if (best > 0.01) walls.push([[a[0], a[2]], [b[0], b[2]]]);
+    });
+    const pics = [];
+    for (const key of exhibitFrames.keys()) {
+      const f = exhibitFrame(key);
+      if (!f || Math.abs(f.n.y) > 0.7) continue;
+      const sz = exhibitSize(key), w = (sz && sz.w) || 0.6;
+      pics.push({ c: [f.c.x, f.c.z], r: [f.r.x, f.r.z], n: [f.n.x, f.n.z], w });
+    }
+    const pts = [...floor.flat(), ...walls.flat(), ...pics.map(p => p.c)];
+    if (!pts.length || (!floor.length && !walls.length)) return null;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return { floor, walls, pics, x0, x1, z0, z1 };
+  }
+  function drawMiniPlan() {
+    const sig = `${model ? model.uuid : ''}|${decor.children.length}|${decor.visible}|${exhibitFrames.size}|${modelGroup.matrixWorld.elements.map(e => e.toFixed(3)).join(',')}`;
+    if (sig !== miniSig) { miniSig = sig; miniGeo = planGeometry(); }
+    planCv.hidden = !miniGeo;
+    if (!miniGeo) return;
+    const g = miniGeo, x = planCv.getContext('2d'), W = planCv.width, pad = 14 * PLAN_DPR;
+    const k = (W - 2 * pad) / Math.max(g.x1 - g.x0, g.z1 - g.z0, 1);
+    const P = (px, pz) => [W / 2 + (px - (g.x0 + g.x1) / 2) * k, W / 2 + (pz - (g.z0 + g.z1) / 2) * k];
+    miniView = { k, cx: (g.x0 + g.x1) / 2, cz: (g.z0 + g.z1) / 2, W };
+    x.clearRect(0, 0, W, W);
+    x.fillStyle = 'rgba(205, 200, 190, 0.9)';   // the floor
+    x.beginPath();   // all its triangles as one shape (no seams between them)
+    for (const t of g.floor) { t.forEach(([a, b], i) => { const [u, w] = P(a, b); i ? x.lineTo(u, w) : x.moveTo(u, w); }); x.closePath(); }
+    x.fill('nonzero');
+    x.strokeStyle = '#4a4f57'; x.lineWidth = 3.5 * PLAN_DPR; x.lineCap = 'round';   // the walls
+    for (const [a, b] of g.walls) { const [u1, w1] = P(...a), [u2, w2] = P(...b); x.beginPath(); x.moveTo(u1, w1); x.lineTo(u2, w2); x.stroke(); }
+    x.strokeStyle = '#d4a24a'; x.lineWidth = 3 * PLAN_DPR;   // the pictures, a little in front of their wall
+    for (const p of g.pics) {
+      const c = [p.c[0] + p.n[0] * 0.08, p.c[1] + p.n[1] * 0.08], h = Math.max(p.w, 0.25) / 2;
+      const [u1, w1] = P(c[0] - p.r[0] * h, c[1] - p.r[1] * h), [u2, w2] = P(c[0] + p.r[0] * h, c[1] + p.r[1] * h);
+      x.beginPath(); x.moveTo(u1, w1); x.lineTo(u2, w2); x.stroke();
+    }
+    if (routePts.length > 1) {   // the route, and its stops numbered
+      x.strokeStyle = '#3987e5'; x.lineWidth = 2 * PLAN_DPR; x.beginPath();
+      routePts.forEach((q, i) => { const [u, w] = P(q.x, q.z); i ? x.lineTo(u, w) : x.moveTo(u, w); }); x.stroke();
+      x.font = `bold ${10 * PLAN_DPR}px system-ui, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      routeStops.forEach((st, i) => {
+        const at = st.at || (st.ptIndex != null && routePts[st.ptIndex]);
+        if (!at) return;
+        const [u, w] = P(at.x, at.z);
+        x.fillStyle = '#3987e5'; x.beginPath(); x.arc(u, w, 7 * PLAN_DPR, 0, Math.PI * 2); x.fill();
+        x.fillStyle = '#fff'; x.fillText(String(i + 1), u, w + 0.5);
+      });
+    }
+    for (const f of figures.values()) {   // the visitors
+      if (!f.group.visible) continue;
+      const [u, w] = P(f.group.position.x, f.group.position.z);
+      x.fillStyle = '#3fd47a'; x.beginPath(); x.arc(u, w, 5 * PLAN_DPR, 0, Math.PI * 2); x.fill();
+    }
+    // where the view looks from, and which way
+    const cp = camera.position, d = new THREE.Vector3();
+    camera.getWorldDirection(d);
+    let [cu, cw] = P(cp.x, cp.z);
+    const m = 8 * PLAN_DPR;   // outside the plan (looking from far off): at its edge
+    cu = Math.max(m, Math.min(W - m, cu)); cw = Math.max(m, Math.min(W - m, cw));
+    const ang = Math.atan2(d.z, d.x), half = (camera.fov * camera.aspect / 2) * Math.PI / 180, L = 26 * PLAN_DPR;
+    x.fillStyle = 'rgba(255, 255, 255, 0.28)'; x.beginPath(); x.moveTo(cu, cw);
+    x.arc(cu, cw, L, ang - Math.min(half, 1.2), ang + Math.min(half, 1.2)); x.closePath(); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(cu, cw, 4.5 * PLAN_DPR, 0, Math.PI * 2); x.fill();
+  }
+  planCv.addEventListener('click', (e) => {   // the view moves there (looking the same way)
+    if (!miniView) return;
+    const b = planCv.getBoundingClientRect(), s = miniView.W / b.width;
+    const px = (e.clientX - b.left) * s, pz = (e.clientY - b.top) * s;
+    const wx = miniView.cx + (px - miniView.W / 2) / miniView.k, wz = miniView.cz + (pz - miniView.W / 2) / miniView.k;
+    const dx = wx - controls.target.x, dz = wz - controls.target.z;
+    controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
+    controls.update(); needsRender = true;
+  });
+  function setMiniPlan(on) { miniOn = !!on; miniSig = ''; if (!miniOn) planCv.hidden = true; needsRender = true; }
 
   return {
     _camera: camera, _controls: controls,   // for testing
+    setMiniPlan,
+    get miniPlan() { return miniOn && !planCv.hidden ? { walls: miniGeo.walls.length, floor: miniGeo.floor.length, pics: miniGeo.pics.length } : null; },   // for testing
     show() { if (!running) { running = true; needsRender = true; resize(); requestAnimationFrame(frame); } },
     hide() { running = false; label.hidden = true; },
     // everything let go: model, WebGL context, canvas (for a view used once, e.g. to measure)
