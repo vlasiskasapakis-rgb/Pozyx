@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-22e"></script>
+<script src="../i18n_dict.js?v=2026-12-23a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -128,7 +128,7 @@
     <div id="hint"></div>
     <div class="row" id="sizeRow">Size <input id="sizeW" inputmode="decimal" placeholder="width" aria-label="Width in cm"> × <input id="sizeH" inputmode="decimal" placeholder="height" aria-label="Height in cm"> cm</div>
     <div class="row"><button id="btnBack">Back</button><button id="btnMark" class="primary" disabled>Mark</button><button id="btnSkip">Skip</button><button id="btnOther" hidden>Other picture</button></div>
-    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnTrace" hidden>● Record the walls</button><button id="btnDoor" hidden title="The piece from the last corner marked to the next one is a doorway">Door</button><button id="btnClose" hidden>Close at corner 1</button><button id="btnToPics" hidden>Pictures →</button><button id="btnFinish">Finish</button></div>
+    <div class="row"><button id="btnPano">360° here</button><button id="btnCorners">Room corners</button><button id="btnTrace" hidden>● Record the walls</button><button id="btnClose" hidden>Close at corner 1</button><button id="btnToPics" hidden>Pictures →</button><button id="btnFinish">Finish</button></div>
     <div class="row" id="panoRow" hidden><button id="btnPanoCancel">Cancel 360°</button><button id="btnPanoHere" title="Put the dots around where you stand again">Dots here</button><button id="btnPanoDone" class="primary">Done 360°</button></div>
   </div>
 </div>
@@ -385,6 +385,10 @@ function drawPlan() {
     x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]);
   }
+  if (closed && cornerMode && aim && L >= 3) {   // marking doors: the wall the door would go into, lit
+    const w = nearWall(aim);
+    if (w) { const [a, b] = P(corners[w.i]), [c, d] = P(corners[(w.i + 1) % L]); x.lineWidth = 8; x.strokeStyle = 'rgba(240, 160, 48, 0.55)'; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); }
+  }
   if (doorStart) {   // a door's first side, and on to where the circle is
     const [a, b] = P(doorStart);
     if (aim) { const [c, d] = P(aim); x.setLineDash([4, 6]); x.lineWidth = 3; x.strokeStyle = '#f0a030'; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]); }
@@ -420,7 +424,7 @@ function renderStep() {
   $('planBox').hidden = !cornerMode || inPano;
   if (!$('planBox').hidden) requestAnimationFrame(placePlan);
   if (planWas && !$('planBox').hidden) drawPlan();
-  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnTrace', 'btnDoor', 'btnClose', 'btnToPics', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
+  for (const id of ['btnBack', 'btnMark', 'btnSkip', 'btnOther', 'btnCorners', 'btnTrace', 'btnClose', 'btnToPics', 'btnFinish']) $(id).style.display = inPano ? 'none' : '';
   $('btnPano').hidden = inPano || floorY === null || step === 'anchor' || !camAccess || cornerMode;
   if (inPano) {
     const done = panoMode.targets.filter(t => t.done).length;
@@ -438,10 +442,6 @@ function renderStep() {
   $('btnTrace').textContent = trace ? '■ Stop: make the plan' : '● Record the walls';
   $('btnTrace').classList.toggle('primary', !!trace);
   $('btnClose').hidden = !cornerMode || closed || !!trace || corners.length < 3;
-  const doorOpen = !closed && doors.includes(corners.length - 1);
-  $('btnDoor').hidden = !cornerMode || closed || !!trace || !corners.length;
-  $('btnDoor').classList.toggle('primary', doorOpen);
-  $('btnDoor').textContent = doorOpen ? 'Door ✓' : 'Door';
   $('btnToPics').hidden = !cornerMode || !closed || !!trace || !targets.length;
   $('btnMark').style.display = trace ? 'none' : '';
   const pic = isPicStep(), byRec = pic && canRecognise(curTarget());
@@ -972,13 +972,6 @@ $('btnOther').onclick = () => {
 $('btnCorners').onclick = () => { cornerMode = true; renderStep(); };
 $('btnClose').onclick = () => { if (corners.length >= 3) { closeRoom(); saveProgress(); drawMarks(); renderStep(); } };
 $('btnTrace').onclick = () => { if (trace) stopTrace(true); else startTrace(); };
-// a doorway while marking the corners: the piece from the last corner to the next one (or back to corner 1) has no wall
-$('btnDoor').onclick = () => {
-  const i = corners.length - 1;
-  if (i < 0 || closed) return;
-  doors = doors.includes(i) ? doors.filter(x => x !== i) : [...doors, i];
-  saveProgress(); drawMarks(); renderStep();
-};
 $('btnToPics').onclick = () => {   // on to the pictures (the first not marked yet)
   cornerMode = false; doorStart = null;
   const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
@@ -1005,11 +998,10 @@ function cornerTexts() {
       : 'Doors (optional): aim at one side of a door, on the floor next to the wall, tap Mark, then the other side. Then Pictures → to mark the pictures, or Finish.';
   } else {
     title = `Room corners: ${L} marked`;
-    text = L && doors.includes(L - 1) ? 'Door: now aim at the other side of the doorway on the floor and tap Mark (or at corner 1, to close the room).'
-      : !L ? 'Start in a corner: tap Record the walls and walk round the room, or aim at the corner on the floor and tap Mark (corner 1), then each corner in turn.'
-      : L < 3 ? 'Walk round the room and mark each corner on the floor, in turn. At a doorway: mark one side, tap Door, then mark the other side.'
+    text = !L ? 'Start in a corner: tap Record the walls and walk round the room, or aim at the corner on the floor and tap Mark (corner 1), then each corner in turn.'
+      : L < 3 ? 'Walk round the room and mark each corner on the floor, in turn (the doors come after, once the room is closed).'
       : nearFirst() ? 'You are at corner 1: tap Mark to close the room.'
-      : 'Mark each corner in turn. At a doorway: mark one side, tap Door, then mark the other side. Back at corner 1, aim at it and tap Mark (or Close at corner 1) to close the room.';
+      : 'Mark each corner in turn, across the doorways too. Back at corner 1, aim at it and tap Mark (or Close at corner 1) to close the room: then the doors.';
   }
   if ($('ovTitle').textContent !== title) $('ovTitle').textContent = title;
   if ($('ovText').textContent !== text) $('ovText').textContent = text;
@@ -1047,6 +1039,20 @@ function stopTrace(make) {
     }
   }
   saveProgress(); drawMarks(); renderStep();
+}
+// the wall nearest to a point on the floor (within 0.8 m, along it), or null
+function nearWall(q) {
+  const L = corners.length;
+  let best = null;
+  for (let i = 0; i < L; i++) {
+    const A = corners[i], B = corners[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (len < 0.1) continue;
+    const u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len], s = (q[0] - A[0]) * u[0] + (q[1] - A[1]) * u[1];
+    const d = Math.abs((q[0] - A[0]) * u[1] - (q[1] - A[1]) * u[0]);
+    if (s < -0.3 || s > len + 0.3 || d > 0.8) continue;
+    if (!best || d < best.d) best = { i, d };
+  }
+  return best;
 }
 // a door: its two sides marked on the floor next to a wall; it goes into the wall nearest to both
 function gapFrom(a, b) {
