@@ -46,16 +46,27 @@ export function cleanGaps(map) {
     .filter(g => Number.isInteger(g.wall) && g.wall >= 0 && g.wall < k && Number.isFinite(g.at) && g.w >= 0.2 && g.w <= 10)
     .map(g => { const [ax, az] = cs[g.wall], [bx, bz] = cs[(g.wall + 1) % k], len = Math.hypot(bx - ax, bz - az); return { ...g, at: Math.max(0, Math.min(len, g.at)) }; });
 }
-// Panels standing free in the room (partitions, display walls): their two ends on the floor, [[x, z], [x, z]]
+// Panels standing free in the room (partitions, display walls, shaped stands): each a line of points on the floor,
+// [[x, z], [x, z], ...], two for a straight panel; a shape closed back on its first point ends with that point again
 export const PANEL_T = 0.1;
 export function cleanPanels(map) {
   const ok = (c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(+c[0]) && Number.isFinite(+c[1]);
-  return (map.panels || []).filter(q => Array.isArray(q) && q.length === 2 && ok(q[0]) && ok(q[1]))
-    .map(([a, b]) => [[+a[0], +a[1]], [+b[0], +b[1]]]).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.3);
+  const out = [];
+  for (const q of map.panels || []) {
+    if (!Array.isArray(q)) continue;
+    const pts = [];
+    for (const c of q) { if (!ok(c)) continue; const p = [+c[0], +c[1]], l = pts[pts.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) >= 0.05) pts.push(p); }
+    let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (pts.length >= 2 && len >= 0.3) out.push(pts);
+  }
+  return out;
+}
+// the straight pieces of a panel
+export function panelPieces(pts) { const out = []; for (let i = 1; i < pts.length; i++) out.push([pts[i - 1], pts[i]]); return out;
 }
 // is a picture hanging on one of the panels (then it does not move the room's walls)?
 function onPanel(pos, map) {
-  return cleanPanels(map).some(([a, b]) => {
+  return cleanPanels(map).flatMap(panelPieces).some(([a, b]) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], dx = pos[0] - a[0], dz = pos[2] - a[1];
     const s = dx * u[0] + dz * u[1];
     return s > -0.3 && s < len + 0.3 && Math.abs(dx * u[1] - dz * u[0]) < 0.35;
@@ -142,7 +153,7 @@ export function normalizeMap(map) {
     corners: fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
-    panels: cleanPanels(map).map(([a, b]) => [place(a), place(b)]),
+    panels: cleanPanels(map).map(q => q.map(place)),
   };
 }
 
@@ -226,7 +237,7 @@ export function buildMappedRoom(map, images = new Map()) {
   // the room corners and doorways, in the model's own coordinates: kept in the file, so a model
   // uploaded again (without its map) still gets its walls
   const rd = (c) => c.map(v => +v.toFixed(3));
-  if (n.corners.length >= 3 || n.panels.length) root.userData.outline = { corners: n.corners.length >= 3 ? n.corners.map(rd) : [], doors: n.doors, gaps: n.gaps, panels: n.panels.map(([a, b]) => [rd(a), rd(b)]) };
+  if (n.corners.length >= 3 || n.panels.length) root.userData.outline = { corners: n.corners.length >= 3 ? n.corners.map(rd) : [], doors: n.doors, gaps: n.gaps, panels: n.panels.map(q => q.map(rd)) };
   return root;
 }
 
@@ -326,16 +337,19 @@ export function mappedWalls(map) {
   // the panels standing free: as high as the pictures on them need (at least 2.2 m), 10 cm thick
   const panelMat = new THREE.MeshStandardMaterial({ color: 0xe2ddd3, roughness: 1 });
   panelMat.name = 'PANEL';
-  n.panels.forEach(([a, b], i) => {
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const near = n.paintings.filter(p => { const dx = p.pos[0] - mid[0], dz = p.pos[2] - mid[1]; return Math.abs(dx * u[0] + dz * u[1]) < len / 2 + 0.3 && Math.abs(dx * u[1] - dz * u[0]) < 0.4; });
-    const h = Math.max(2.2, ...near.map(p => p.pos[1] + p.h / 2 + 0.3));
-    const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, PANEL_T), panelMat);
-    m.position.set(mid[0], h / 2, mid[1]);
-    m.rotation.y = -Math.atan2(u[1], u[0]);
-    m.name = `Panel ${i + 1}`;
-    m.userData.wall = true; m.userData.panel = i;
-    out.add(m);
+  n.panels.forEach((pts, i) => {
+    const pieces = panelPieces(pts).map(([a, b]) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); return { a, b, len, u: [(b[0] - a[0]) / len, (b[1] - a[1]) / len], mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; });
+    const near = n.paintings.filter(p => pieces.some(q => { const dx = p.pos[0] - q.mid[0], dz = p.pos[2] - q.mid[1]; return Math.abs(dx * q.u[0] + dz * q.u[1]) < q.len / 2 + 0.3 && Math.abs(dx * q.u[1] - dz * q.u[0]) < 0.4; }));
+    const h = Math.max(2.2, ...near.map(p => p.pos[1] + p.h / 2 + 0.3));   // one height for the whole panel
+    pieces.forEach((q, k) => {
+      // each piece a little longer at both ends, so the pieces meet without a gap at a bend
+      const m = new THREE.Mesh(new THREE.BoxGeometry(q.len + PANEL_T, h, PANEL_T), panelMat);
+      m.position.set(q.mid[0], h / 2, q.mid[1]);
+      m.rotation.y = -Math.atan2(q.u[1], q.u[0]);
+      m.name = pieces.length > 1 ? `Panel ${i + 1}.${k + 1}` : `Panel ${i + 1}`;
+      m.userData.wall = true; m.userData.panel = i;
+      out.add(m);
+    });
   });
   return out;
 }
@@ -374,7 +388,7 @@ export function mapFromModel(root) {
   });
   const ol = base && base.userData.outline, okPt = (c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
   const toMapXZ = ([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; };
-  const panels = ol && Array.isArray(ol.panels) ? cleanPanels({ panels: ol.panels }).map(([a, b]) => [toMapXZ(a), toMapXZ(b)]) : [];
+  const panels = ol && Array.isArray(ol.panels) ? cleanPanels({ panels: ol.panels }).map(q => q.map(toMapXZ)) : [];
   const corners = ol && Array.isArray(ol.corners) && ol.corners.every(okPt) && ol.corners.length >= 3
     ? ol.corners.map(([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; }) : [];
   const doors = corners.length ? cleanDoors({ corners, doors: ol.doors }) : [];
