@@ -46,6 +46,21 @@ export function cleanGaps(map) {
     .filter(g => Number.isInteger(g.wall) && g.wall >= 0 && g.wall < k && Number.isFinite(g.at) && g.w >= 0.2 && g.w <= 10)
     .map(g => { const [ax, az] = cs[g.wall], [bx, bz] = cs[(g.wall + 1) % k], len = Math.hypot(bx - ax, bz - az); return { ...g, at: Math.max(0, Math.min(len, g.at)) }; });
 }
+// Panels standing free in the room (partitions, display walls): their two ends on the floor, [[x, z], [x, z]]
+export const PANEL_T = 0.1;
+export function cleanPanels(map) {
+  const ok = (c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(+c[0]) && Number.isFinite(+c[1]);
+  return (map.panels || []).filter(q => Array.isArray(q) && q.length === 2 && ok(q[0]) && ok(q[1]))
+    .map(([a, b]) => [[+a[0], +a[1]], [+b[0], +b[1]]]).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.3);
+}
+// is a picture hanging on one of the panels (then it does not move the room's walls)?
+function onPanel(pos, map) {
+  return cleanPanels(map).some(([a, b]) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], dx = pos[0] - a[0], dz = pos[2] - a[1];
+    const s = dx * u[0] + dz * u[1];
+    return s > -0.3 && s < len + 0.3 && Math.abs(dx * u[1] - dz * u[0]) < 0.35;
+  });
+}
 // The room's corners moved so each wall lies where its pictures hang: corners on the floor are found a
 // little in front of the walls (the phone sees the floor stop short of a wall), while the pictures are
 // placed exactly. A wall with pictures on it (facing into the room, near it) is moved to them; the
@@ -124,9 +139,10 @@ export function normalizeMap(map) {
       n = rot3(n, fix); u = rot3(u, fix);
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
-    corners: fitCornersToPictures((map.corners || []).map(place), ps.map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })),
+    corners: fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
+    panels: cleanPanels(map).map(([a, b]) => [place(a), place(b)]),
   };
 }
 
@@ -209,7 +225,8 @@ export function buildMappedRoom(map, images = new Map()) {
   root.userData.frame = { turnDeg: n.turnDeg, mid: n.mid, floorY: n.floorY };
   // the room corners and doorways, in the model's own coordinates: kept in the file, so a model
   // uploaded again (without its map) still gets its walls
-  if (n.corners.length >= 3) root.userData.outline = { corners: n.corners.map(c => c.map(v => +v.toFixed(3))), doors: n.doors, gaps: n.gaps };
+  const rd = (c) => c.map(v => +v.toFixed(3));
+  if (n.corners.length >= 3 || n.panels.length) root.userData.outline = { corners: n.corners.length >= 3 ? n.corners.map(rd) : [], doors: n.doors, gaps: n.gaps, panels: n.panels.map(([a, b]) => [rd(a), rd(b)]) };
   return root;
 }
 
@@ -306,6 +323,20 @@ export function mappedWalls(map) {
     }
     piece(from, s.b, 0, H);
   });
+  // the panels standing free: as high as the pictures on them need (at least 2.2 m), 10 cm thick
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0xe2ddd3, roughness: 1 });
+  panelMat.name = 'PANEL';
+  n.panels.forEach(([a, b], i) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const near = n.paintings.filter(p => { const dx = p.pos[0] - mid[0], dz = p.pos[2] - mid[1]; return Math.abs(dx * u[0] + dz * u[1]) < len / 2 + 0.3 && Math.abs(dx * u[1] - dz * u[0]) < 0.4; });
+    const h = Math.max(2.2, ...near.map(p => p.pos[1] + p.h / 2 + 0.3));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, PANEL_T), panelMat);
+    m.position.set(mid[0], h / 2, mid[1]);
+    m.rotation.y = -Math.atan2(u[1], u[0]);
+    m.name = `Panel ${i + 1}`;
+    m.userData.wall = true; m.userData.panel = i;
+    out.add(m);
+  });
   return out;
 }
 
@@ -342,9 +373,11 @@ export function mapFromModel(root) {
       w: +sz.x.toFixed(3), h: +sz.y.toFixed(3), fixedTurn: true });
   });
   const ol = base && base.userData.outline, okPt = (c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
+  const toMapXZ = ([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; };
+  const panels = ol && Array.isArray(ol.panels) ? cleanPanels({ panels: ol.panels }).map(([a, b]) => [toMapXZ(a), toMapXZ(b)]) : [];
   const corners = ol && Array.isArray(ol.corners) && ol.corners.every(okPt) && ol.corners.length >= 3
     ? ol.corners.map(([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; }) : [];
   const doors = corners.length ? cleanDoors({ corners, doors: ol.doors }) : [];
   const gaps = corners.length ? cleanGaps({ corners, gaps: ol.gaps }) : [];
-  return { floorY: frame.floorY, paintings, corners, doors, gaps, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
+  return { floorY: frame.floorY, paintings, corners, doors, gaps, panels, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
 }

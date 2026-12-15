@@ -394,7 +394,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     mappedMap = null;
     let mapped = false;
     root.traverse((o) => { if (o.userData && o.userData.frame && o.userData.frame.mid) mapped = true; });
-    if (mapped) try { const { mapFromModel } = await import('./app/mapped_room.js?v=2026-12-22a'); mappedMap = mapFromModel(root); } catch (e) { mappedMap = null; }
+    if (mapped) try { const { mapFromModel } = await import('./app/mapped_room.js?v=2026-12-24a'); mappedMap = mapFromModel(root); } catch (e) { mappedMap = null; }
     const merged = mergeByMaterial(root);   // fewer, bigger parts draw much faster
     stats = { parts: merged.before, drawn: merged.group.children.length };
     root = merged.group;
@@ -1789,7 +1789,7 @@ export function createRoomView(container, getState, initialQuality = 'balanced')
     });
     if (!isFinite(floorY)) floorY = 0;
     decor.traverse((o) => {   // the walls: each piece as the line it stands on (the parts above doors left out)
-      if (!o.isMesh || o.userData.wallIndex == null || !o.geometry.attributes.position) return;
+      if (!o.isMesh || (o.userData.wallIndex == null && o.userData.panel == null) || !o.geometry.attributes.position) return;   // walls and the panels standing free
       const vs = vertsOf(o);
       if (Math.min(...vs.map(q => q[1])) > floorY + 1.2) return;
       let a = vs[0], b = vs[0], best = -1;
