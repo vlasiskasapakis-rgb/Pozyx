@@ -53,36 +53,93 @@ export function speakText(text, lang) {
   speechSynthesis.speak(u);
 }
 
-// The text in short pieces for subtitles: sentences (Greek ';' is a question mark), long ones cut at
-// a comma or a space so that each piece fits in about two lines on a phone
+// The text in short pieces for subtitles: sentences (Greek ';' is a question mark); a long sentence is cut
+// into pieces of about the same length, at a comma or a space, so no piece is a lone word; very short
+// pieces join their neighbour when the two still fit in about two lines on a phone
 export function subtitlePieces(text, max = 110) {
   const out = [];
   for (const sent of String(text || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?;…·])\s+/)) {
     let s = sent.trim();
-    while (s.length > max) {
-      let cut = s.lastIndexOf(', ', max);
-      if (cut < max * 0.4) cut = s.lastIndexOf(' ', max);
-      if (cut <= 0) cut = max;
+    if (!s) continue;
+    let n = Math.ceil(s.length / max);
+    while (n > 1) {
+      const aim = s.length / n;   // even pieces
+      const near = (c) => { let best = -1; for (let k = 0; k < s.length; k++) if (s[k] === c) { if (best < 0 || Math.abs(k - aim) < Math.abs(best - aim)) best = k; } return best; };
+      let cut = near(',');
+      // a comma is the nicer place, if neither side gets too short or too long
+      if (cut < 0 || cut < aim * 0.5 || cut + 1 > max || s.length - cut - 1 > max * (n - 1)) cut = -1;
+      if (cut < 0) { cut = s.lastIndexOf(' ', Math.round(aim)); if (cut < aim * 0.5) cut = s.indexOf(' ', Math.round(aim)); }
+      if (cut <= 0) break;
       out.push(s.slice(0, cut + (s[cut] === ',' ? 1 : 0)).trim());
       s = s.slice(cut + 1).trim();
+      n = Math.ceil(s.length / max);
     }
     if (s) out.push(s);
   }
+  // a short piece (a word or two) goes with the piece before or after it
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].length >= 30 || out.length < 2) continue;
+    const prev = i > 0 ? out[i - 1].length : Infinity, next = i < out.length - 1 ? out[i + 1].length : Infinity;
+    if (Math.min(prev, next) + out[i].length + 1 > max * 1.1) continue;
+    if (prev <= next) { out[i - 1] += ' ' + out[i]; out.splice(i, 1); } else { out[i + 1] = out[i] + ' ' + out[i + 1]; out.splice(i, 1); }
+    i = Math.max(-1, i - 2);
+  }
   return out;
 }
-// One piece read aloud; onEnd when it is done (or after a time limit, as some phones never say so)
-export function speakPiece(text, lang, onEnd) {
-  let done = false;
-  const end = () => { if (!done) { done = true; clearTimeout(t); onEnd(); } };
-  const t = setTimeout(end, 4000 + text.split(' ').length * 700);
-  if (!window.speechSynthesis) { clearTimeout(t); setTimeout(end, readMs(text)); return; }
-  const u = new SpeechSynthesisUtterance(text);
+function voiceFor(u, lang) {
   const code = SPEECH_LANG[lang] || lang || 'en-GB';
   u.lang = code;
   const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
   if (v) u.voice = v;
-  u.onend = end; u.onerror = end;
+}
+// The whole text read aloud in one go (so the voice never stops between pieces), with the subtitle
+// following the voice: the phone says which word it is at, where it can; where it cannot, the
+// subtitle goes on by the time it takes to say each piece. Without the voice, each piece stays for a
+// reading time. onPiece(i, text) for each piece shown, onEnd() at the end. Returns { stop(), get index }.
+export function playNarration(text, { lang, voice, from = 0, onPiece, onEnd }) {
+  const pieces = subtitlePieces(text);
+  let i = Math.min(Math.max(0, from), pieces.length), stopped = false, timer = 0, poll = 0, keep = 0;
+  const ctl = { get index() { return i; }, pieces, stop() { stopped = true; clearTimeout(timer); clearInterval(poll); clearInterval(keep); if (window.speechSynthesis) speechSynthesis.cancel(); } };
+  const show = (k) => { if (stopped || k === i) return; i = k; if (i < pieces.length) onPiece(i, pieces[i]); };
+  const finish = () => { if (stopped) return; ctl.stop(); i = pieces.length; onEnd && onEnd(); };
+  if (i >= pieces.length) { setTimeout(finish, 0); return ctl; }
+  onPiece(i, pieces[i]);
+  const byReading = () => { timer = setTimeout(() => { if (stopped) return; if (i + 1 >= pieces.length) return finish(); show(i + 1); byReading(); }, readMs(pieces[i])); };
+  if (!voice || !window.speechSynthesis) { byReading(); return ctl; }   // no voice: each piece for a reading time
+  speechSynthesis.cancel();
+  const rest = pieces.slice(i);
+  const starts = []; let at = 0;   // where each piece starts in the spoken text
+  for (const p of rest) { starts.push(at); at += p.length + 1; }
+  const first = i;
+  const u = new SpeechSynthesisUtterance(rest.join(' '));
+  voiceFor(u, lang);
+  let heard = false, began = 0;
+  u.onboundary = (e) => {
+    if (e.charIndex == null) return;
+    heard = true;
+    let k = 0; while (k + 1 < starts.length && starts[k + 1] <= e.charIndex) k++;
+    if (first + k !== i) show(first + k);
+  };
+  u.onstart = () => {
+    began = performance.now();
+    // where the phone does not say the word: by time, at about 14 letters a second, until it does
+    poll = setInterval(() => {
+      if (stopped) return;
+      if (!heard) {
+        const chars = (performance.now() - began) / 1000 * 14;
+        let k = 0; while (k + 1 < starts.length && starts[k + 1] <= chars) k++;
+        if (first + k > i) show(first + k);
+      }
+      if (performance.now() - began > 1500 && !speechSynthesis.speaking) finish();   // some phones never say "end"
+    }, 250);
+    // desktop Chrome stops long texts after about 15 s; a pause and resume now and then keeps it going
+    if (!/Android|iPhone|iPad/i.test(navigator.userAgent)) keep = setInterval(() => { if (speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
+  };
+  u.onend = finish; u.onerror = (e) => { if (e && e.error === 'interrupted' || e && e.error === 'canceled') return; finish(); };
   speechSynthesis.speak(u);
+  // nothing at all from the voice (blocked, no voices): go on without it
+  timer = setTimeout(() => { if (!stopped && !began) { u.onend = u.onerror = u.onboundary = u.onstart = null; speechSynthesis.cancel(); byReading(); } }, 3000);
+  return ctl;
 }
 // How long a piece stays on screen without the voice
 export const readMs = (text) => Math.max(2200, text.split(' ').length * 380);

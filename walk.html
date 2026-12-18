@@ -111,7 +111,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { centreIsOn, addLights, buildTargetGroup, mixersIn, mediaIn } from './ar_scene.js?v=2026-12-11a';
-import { subtitlePieces, speakPiece, readMs } from './narration.js?v=2026-12-10j';
+import { playNarration } from './narration.js?v=2026-12-26a';
 import { loadWalks, pick, hintShort, walkMindOk, walkAudiences, switchAudience, walkTextObjects, isFree } from './walks.js?v=2026-12-12a';
 
 const $ = (id) => document.getElementById(id);
@@ -253,33 +253,26 @@ $('langSel').onchange = () => { lang = $('langSel').value; if (I18N && LANG_NAME
 /* ---------- the texts as subtitles, read aloud by the phone's own voice ----------
    Each short piece shows while the phone reads it (or for a while, with the voice off); after the last
    one the line goes and ↻ stays a little. ☰ shows the whole text in the card instead. */
-let subs = { pieces: [], i: 0, gen: 0, text: '' }, subTimer = 0, showAll = false;
+let subs = { player: null, text: '' }, subTimer = 0, showAll = false;
 function speechLang() { return SPEECH[lang] || SPEECH[I18N ? I18N.lang : 'en']; }
 function playSubs(text, from = 0) {
   stopSubs();
-  subs = { pieces: subtitlePieces(text), i: from, gen: subs.gen + 1, text };
-  if (!subs.pieces.length) { $('say').hidden = true; return; }
+  if (!String(text || '').trim()) { $('say').hidden = true; return; }
   stopMedia();   // one voice at a time
   $('say').hidden = false;
-  nextSub(subs.gen);
+  // the whole text is read in one go; the subtitle follows the voice
+  const tok = subs.tok = (subs.tok || 0) + 1;
+  const player = playNarration(text, { lang: speechLang(), voice, from,
+    onPiece: (i, piece) => { if (subs.tok === tok) $('sayText').textContent = showAll ? '' : piece; },   // with the whole text open, only the voice goes on
+    onEnd: () => { if (subs.tok !== tok) return; $('sayText').textContent = ''; subTimer = setTimeout(() => { if (subs.tok === tok) $('say').hidden = true; }, 8000); } });
+  subs = { player, text, tok };
 }
-function nextSub(gen) {
-  if (gen !== subs.gen) return;
-  const piece = subs.pieces[subs.i];
-  if (piece === undefined) {
-    $('sayText').textContent = '';
-    subTimer = setTimeout(() => { if (gen === subs.gen) $('say').hidden = true; }, 8000);
-    return;
-  }
-  $('sayText').textContent = showAll ? '' : piece;   // with the whole text open, only the voice goes on
-  const go = () => { if (gen !== subs.gen) return; subs.i++; nextSub(gen); };
-  if (voice) speakPiece(piece, speechLang(), go);
-  else subTimer = setTimeout(go, readMs(piece));
-}
+window.__subs = { play: (t, f) => playSubs(t, f), stop: () => stopSubs(), get index() { return subs.player ? subs.player.index : -1; } };   // for testing
+const subsLeft = () => subs.player && subs.player.index < subs.player.pieces.length;
 function stopSubs() {
-  subs.gen++;
   clearTimeout(subTimer);
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (subs.player) subs.player.stop();
+  subs.player = null; subs.tok = (subs.tok || 0) + 1;
 }
 $('sayAgain').onclick = () => { if (subs.text) playSubs(subs.text); };
 $('sayAll').onclick = () => { showAll = !showAll; render(false); };
@@ -288,7 +281,7 @@ $('btnVoice').onclick = () => {
   voice = !voice;
   try { localStorage.setItem('walk.voice', voice ? '1' : '0'); } catch (e) {}
   renderVoice();
-  if (subs.text && subs.i < subs.pieces.length) playSubs(subs.text, subs.i);   // go on from this piece, with or without the voice
+  if (subs.text && subsLeft()) playSubs(subs.text, subs.player.index);   // go on from this piece, with or without the voice
 };
 $('btnMin').onclick = () => { const m = $('card').classList.toggle('min'); $('btnMin').textContent = m ? '▴' : '▾'; };
 
