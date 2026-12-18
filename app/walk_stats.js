@@ -60,8 +60,11 @@ async function loadStats() {
   $('stBody').innerHTML = `<p class="muted small">${T('Loading…')}</p>`;
   try {
     const rows = [];
+    let cols = 'run_id,event,stop_index,target_id,audience,lang,unix_ms,dur_ms,dist_m,angle_h,angle_v';
+    try { await db.request(`tw_walk_events?select=${cols}&limit=1`); }
+    catch (e) { if (/dist_m|angle_|column/i.test(e.message || '')) cols = 'run_id,event,stop_index,target_id,audience,lang,unix_ms,dur_ms'; else throw e; }   // a database from before the phone's place was kept
     for (let off = 0; ; off += 5000) {   // in pages, for busy walks
-      const page = await db.request(`tw_walk_events?select=run_id,event,stop_index,target_id,audience,lang,unix_ms,dur_ms&twin_id=eq.${encodeURIComponent(twinId)}&walk_id=eq.${encodeURIComponent(id)}&unix_ms=gte.${since}&order=unix_ms.asc&limit=5000&offset=${off}`);
+      const page = await db.request(`tw_walk_events?select=${cols}&twin_id=eq.${encodeURIComponent(twinId)}&walk_id=eq.${encodeURIComponent(id)}&unix_ms=gte.${since}&order=unix_ms.asc&limit=5000&offset=${off}`);
       rows.push(...page);
       if (page.length < 5000) break;
     }

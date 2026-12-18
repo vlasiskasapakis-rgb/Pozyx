@@ -186,7 +186,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-25e';
+const V = '2026-12-25f';
 const lightOn = () => { try { return localStorage.getItem('pozyx.light.' + twinId) !== 'off'; } catch (e) { return true; } };   // lamps in the room
 const planOn = () =>   // the plan from above in the 3D view (on unless turned off)
   { try { return localStorage.getItem('pozyx.plan.' + twinId) !== 'off'; } catch (e) { return true; } };
@@ -762,11 +762,13 @@ async function drawRoute(items, t0, t1, head) {
   $('routePlay').disabled = $('routeHide').disabled = !res.stops.length;
   $('routePlay').textContent = '▶ Play';
   const mins = (t1 - t0) / 60000;
-  $('routeInfo').textContent = (res.stops.length
-    ? `${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, about ${res.total.toFixed(0)} m of walking in ${mins < 1 ? '<1' : Math.round(mins)} min.` +
-      (res.missing.length ? ` Not found in the model: ${[...new Set(res.missing)].join(', ')}.` : '') +
-      (res.lookPhones ? ` ${res.lookPhones} look${res.lookPhones === 1 ? '' : 's'} shown as a phone where the camera put it.` : '')
-    : `None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`);
+  // one sentence per span, so each one is translated on its own
+  const said = res.stops.length
+    ? [`${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, about ${res.total.toFixed(0)} m of walking in ${mins < 1 ? '<1' : Math.round(mins)} min.`,
+       res.missing.length ? `Not found in the model: ${[...new Set(res.missing)].join(', ')}.` : '',
+       res.lookPhones ? `${res.lookPhones} look${res.lookPhones === 1 ? '' : 's'} shown as a phone where the camera put it.` : '']
+    : [`None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`];
+  $('routeInfo').innerHTML = said.filter(Boolean).map(t => `<span>${esc(t)}</span>`).join(' ');
   $('routeList').innerHTML = res.stops.length ? '<table>' + res.stops.map((x, i) =>
     `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b><br><span class="muted">${esc(x.label)} · looked ${Math.round(x.seconds)} s${x.dist ? ` · ${x.dist.toFixed(1)} m away${x.angleH != null ? `, ${sideText(x.angleH, x.angleV)}` : ''}` : ''}${x.sameSpotAs ? ` · same spot as ${esc(x.sameSpotAs)}` : ''}</span></td>` +
     `<td class="walk">${i < res.stops.length - 1 ? `→ ≈ ${x.walk.toFixed(1)} m` : 'end'}</td></tr>`).join('') + '</table>' : '';
@@ -781,8 +783,9 @@ async function showWalkRun(run) {
     for (const e of run.events) {
       if (e.event !== 'arrive' || !e.target_id) continue;
       const t = run.targets.get(e.target_id), lv = run.events.find(x => x.event === 'leave' && x.target_id === e.target_id && x.unix_ms >= e.unix_ms);
+      const d = lv && lv.dist_m != null ? +lv.dist_m : null, h = lv && lv.angle_h != null ? +lv.angle_h : null, v = lv && lv.angle_v != null ? +lv.angle_v : null;
       items.push({ name: t ? t.name : e.target_id, seconds: lv && lv.dur_ms != null ? lv.dur_ms / 1000 : (lv ? (lv.unix_ms - e.unix_ms) / 1000 : 0),
-        dist: null, distRange: null, looks: [], angleH: null, angleV: null, label: hms(+e.unix_ms) });
+        dist: d, distRange: d != null ? [d, d] : null, looks: d != null && h != null ? [{ dist: d, h, v, path: null }] : [], angleH: h, angleV: v, label: hms(+e.unix_ms) });
     }
     if (!items.length) { $('routeInfo').textContent = T('This visitor did not find any picture of the walk.'); $('routeList').innerHTML = ''; return; }
     const end = run.finish ?? +run.last.unix_ms;

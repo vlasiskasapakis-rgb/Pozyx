@@ -325,7 +325,24 @@ async function sendEvents(keepalive = false) {
   } finally { evtSending = false; }
 }
 function leaveStop() {   // the visitor moves on from the stop they are in front of
-  if (step.at && step.i < walk.stops.length) logEvt('leave', step.i, { dur_ms: arrivedAt ? Date.now() - arrivedAt : null });
+  if (!(step.at && step.i < walk.stops.length)) return;
+  const m = meas && meas.n ? meas : null, r = (x, k) => Math.round(x * k) / k;
+  logEvt('leave', step.i, { dur_ms: arrivedAt ? Date.now() - arrivedAt : null,
+    dist_m: m && m.w ? r(m.d / m.n * m.w, 100) : null, angle_h: m ? r(m.h / m.n, 1) : null, angle_v: m ? r(m.v / m.n, 1) : null });
+  meas = null;
+}
+// where the phone was, seen from the picture, while the visitor stood at a stop (as the visitor app measures it):
+// distance in the picture's widths (then meters), h: negative from the left, positive from the right; v: positive above
+let meas = null;
+const mInv = new THREE.Matrix4(), mCam = new THREE.Vector3();
+function measureAt(a) {
+  if (!meas || !a || a.target.id !== meas.tid || !a.anchor.group.visible) return;
+  const mw = a.anchor.group.matrixWorld;
+  if (!(Math.abs(mw.determinant()) > 0)) return;
+  mCam.set(0, 0, 0).applyMatrix4(mInv.copy(mw).invert());
+  const widths = mCam.length();
+  if (!(widths > 0) || mCam.z <= 0 || meas.n > 20000) return;   // behind the picture: a bad reading
+  meas.d += widths; meas.h += Math.atan2(mCam.x, mCam.z) * 180 / Math.PI; meas.v += Math.atan2(mCam.y, Math.hypot(mCam.x, mCam.z)) * 180 / Math.PI; meas.n++;
 }
 function startRun() { run = newId(); arrivedAt = 0; logEvt('start', 0); }
 
@@ -338,7 +355,11 @@ function go(i, at) {
   showAll = false;
   const n = walk.stops.length, was = step;
   if (was.at && (i !== was.i || !at)) leaveStop();
-  if (at && i < n && !(was.at && was.i === i)) { arrivedAt = Date.now(); logEvt('arrive', i); }
+  if (at && i < n && !(was.at && was.i === i)) {
+    arrivedAt = Date.now(); logEvt('arrive', i);
+    const t = targetById.get(walk.stops[i].target_id);
+    meas = { tid: walk.stops[i].target_id, w: t && +t.width_m > 0 ? +t.width_m : 0, d: 0, h: 0, v: 0, n: 0 };
+  }
   if (i >= n && was.i < n) logEvt('finish', n);
   step = { i, at };
   if (at && i >= 0 && i < n) seenSet.add(walk.stops[i].target_id);
@@ -594,6 +615,7 @@ async function startAR() {
       if (pointed === null && found.size === 1) pointed = [...found][0];   // one picture in view: that one
       $('cross').classList.toggle('on', pointed !== null);
       onSeen(pointed !== null ? anchors[pointed].target.id : '');
+      if (pointed !== null) measureAt(anchors[pointed]);
       renderer.render(scene, camera);
     });
     window.__walk = { mind, found, go, media, anchors, arItems, get step() { return step; }, onSeen, get walk() { return walk; } };   // for testing
