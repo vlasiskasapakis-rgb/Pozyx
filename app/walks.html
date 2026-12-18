@@ -68,7 +68,7 @@
   textarea[readonly], input[readonly] { opacity: .8; background: var(--soft, rgba(127,127,127,.08)); cursor: default; }
   .lockrow { align-items: center; gap: 12px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-25b"></script>
+<script src="../i18n_dict.js?v=2026-12-25c"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -232,7 +232,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-25a';
+const V = '2026-12-25b';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

@@ -177,7 +177,8 @@ export function normalizeMap(map) {
       n = rot3(n, fix); u = rot3(u, fix);
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
-    corners: shiftWalls(fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })), cleanShifts(map, (map.corners || []).length)),
+    // walls fixed by hand on the computer (map.wallsFixed) stay where they are: the pictures no longer pull them
+    corners: shiftWalls(map.wallsFixed ? (map.corners || []).map(place) : fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })), cleanShifts(map, (map.corners || []).length)),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
     panels: cleanPanels(map).map(q => q.map(place)),
@@ -420,5 +421,6 @@ export function mapFromModel(root) {
     ? ol.corners.map(([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; }) : [];
   const doors = corners.length ? cleanDoors({ corners, doors: ol.doors }) : [];
   const gaps = corners.length ? cleanGaps({ corners, gaps: ol.gaps }) : [];
-  return { floorY: frame.floorY, paintings, corners, doors, gaps, panels, panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
+  // the model's walls were already put onto the pictures when it was made: kept as they are
+  return { floorY: frame.floorY, paintings, corners, doors, gaps, panels, ...(corners.length >= 3 ? { wallsFixed: true } : {}), panos: [], lock: { turnDeg: frame.turnDeg, mid: frame.mid } };
 }

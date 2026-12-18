@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-25b"></script>
+<script src="../i18n_dict.js?v=2026-12-25c"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -90,7 +90,7 @@
     <div class="card" id="panoCard" hidden><b>360° photos</b><p id="panoInfo" class="muted small"></p><div id="panoList" class="list"></div></div>
     <div class="card" id="editCard">
       <div class="row" style="justify-content:space-between"><b>Correct the positions</b><span id="editDirty" class="chip warn" hidden>Not saved yet</span></div>
-      <p id="editHint" class="muted small">Click a picture in the model: arrows appear on it. Drag an arrow to move it along that direction only (red: along the wall, green: up and down, blue: away from or onto the wall), or a square between two arrows to move it in that plane. With Turn, drag the ring to turn it. Dragging the picture itself moves it freely. Drag elsewhere to turn the view. Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
+      <p id="editHint" class="muted small">Click a picture in the model: arrows appear on it. Drag an arrow to move it along that direction only (red: along the wall, green: up and down, blue: away from or onto the wall), or a square between two arrows to move it in that plane. With Turn (or the E key; W goes back to Move) rings appear: green turns it, red tilts it forward or back, blue rotates it on itself. Dragging the picture itself moves it freely. Drag elsewhere to turn the view. Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
       <label class="small">Picture <select id="editPick" style="width:auto"></select></label>
       <div id="editSel" hidden>
         <p class="small" hidden><b id="editName" data-no-i18n></b></p>
@@ -146,7 +146,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { traceToCorners } from './room_trace.js?v=2026-12-21a';
-import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-25a';
+import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-25b';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
@@ -163,7 +163,7 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 // step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
 // earlier mapping it starts with 'anchor': a picture marked before is recognised again.
 let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], closed = false, doorStart = null, trace = null, lastHit = null, cornerMode = false, anchorIdx = -1;
-let panels = [], panelMode = false, panelPts = [], wallShift = {}, wallShiftN = 0;   // wallShift: walls moved on the computer (kept while the corners stay as they were)   // free-standing panels in the room: each a line of points on the floor (panelPts: the one being marked)
+let panels = [], panelMode = false, panelPts = [], wallShift = {}, wallsFixed = false, wallShiftN = 0;   // wallShift: walls moved on the computer (kept while the corners stay as they were)   // free-standing panels in the room: each a line of points on the floor (panelPts: the one being marked)
 // Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
 // this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
 // which way is down). It is worked out from the anchor picture.
@@ -1156,7 +1156,7 @@ async function start(cont) {
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
-    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); panels = (savedMap.panels || []).map(q => q.map(c => [...c])); wallShift = { ...(savedMap.wallShift || {}) }; wallShiftN = corners.length; panelMode = false; panelPts = []; closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); panels = (savedMap.panels || []).map(q => q.map(c => [...c])); wallShift = { ...(savedMap.wallShift || {}) }; wallsFixed = !!savedMap.wallsFixed; wallShiftN = corners.length; panelMode = false; panelPts = []; closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
@@ -1268,6 +1268,7 @@ function currentMap(all) {
     gaps: all || corners.length >= 3 ? gaps.filter(g => g.wall < corners.length) : [],
     panels: panels.map(q => q.map(c => [...c])),
     wallShift: corners.length === wallShiftN ? wallShift : {},
+    ...(wallsFixed && corners.length === wallShiftN ? { wallsFixed: true } : {}),
     closed,
     panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
@@ -1550,7 +1551,7 @@ function decorateWalls(walls) {
 function editDirty(on) { $('editDirty').hidden = !on; }
 function startAdjust() {
   const m = JSON.parse(JSON.stringify(savedMap));
-  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], gaps: m.gaps || [], panels: m.panels || [], wallShift: m.wallShift || {}, panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
+  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], gaps: m.gaps || [], panels: m.panels || [], wallShift: m.wallShift || {}, ...(m.wallsFixed ? { wallsFixed: true } : {}), panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
   panos = lastMap.panos.map(p => ({ ...p })); pendingPanos = [];
   adjusting = true; viewSet = false; selName = null; selWall = null; editUndo = [];
   renderSizes(lastMap); showModel(lastMap); renderPanos(); renderEdit();
@@ -1559,7 +1560,15 @@ function startAdjust() {
 }
 function rebuild() { showModel(lastMap); showSel(); }
 // the model's frame stays as it is from the first change on
-function lockFrame() { if (!lastMap.lock) { const f = model.userData.frame; lastMap.lock = { turnDeg: f.turnDeg, mid: [...f.mid] }; } }
+function lockFrame() {
+  const f = model.userData.frame;
+  if (!lastMap.lock) lastMap.lock = { turnDeg: f.turnDeg, mid: [...f.mid] };
+  // from the first change on the walls stay where they are shown: moving a picture no longer takes its wall along
+  if (!lastMap.wallsFixed && (lastMap.corners || []).length >= 3) {
+    lastMap.corners = normalizeMap({ ...lastMap, wallShift: {} }).corners.map(([x, z]) => { const p = modelToMap([x, 0, z], f); return [p[0], p[2]]; });
+    lastMap.wallsFixed = true;
+  }
+}
 function axesOf(mesh) {
   const q = mesh.quaternion;
   return { R: new THREE.Vector3(1, 0, 0).applyQuaternion(q), U: new THREE.Vector3(0, 1, 0).applyQuaternion(q), N: new THREE.Vector3(0, 0, 1).applyQuaternion(q) };
@@ -1646,10 +1655,9 @@ function attachGizmo(mesh) {
   if (!giz) return;
   if (gizMode === 'off') { giz.detach(); return; }
   giz.setMode(gizMode);
-  // moving: along the picture's own directions; turning: about the upright only
-  giz.setSpace(gizMode === 'rotate' ? 'world' : 'local');
-  giz.showX = giz.showZ = gizMode !== 'rotate';
-  giz.showY = true;
+  // along and about the picture's own directions: green turns it on the wall, red tilts it forward or back, blue rotates it on itself
+  giz.setSpace('local');
+  giz.showX = giz.showY = giz.showZ = true;
   giz.attach(mesh);
 }
 function setGizMode(m) {
@@ -1780,6 +1788,8 @@ document.addEventListener('keydown', (e) => {
   const st = e.shiftKey ? 0.1 : 0.01;
   const k = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
   if (k) { e.preventDefault(); moveSel(k[0], k[1]); }
+  else if (e.key === 'w' || e.key === 'W') setGizMode('translate');
+  else if (e.key === 'e' || e.key === 'E') setGizMode('rotate');
   else if (e.key === '[' || e.key === ']') { e.preventDefault(); turnSel(e.key === ']' ? 1 : -1); }
 });
 addEventListener('beforeunload', (e) => { if (!$('editDirty').hidden) { e.preventDefault(); e.returnValue = ''; } });
