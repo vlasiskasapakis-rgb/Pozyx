@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-25a"></script>
+<script src="../i18n_dict.js?v=2026-12-25b"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -90,10 +90,11 @@
     <div class="card" id="panoCard" hidden><b>360° photos</b><p id="panoInfo" class="muted small"></p><div id="panoList" class="list"></div></div>
     <div class="card" id="editCard">
       <div class="row" style="justify-content:space-between"><b>Correct the positions</b><span id="editDirty" class="chip warn" hidden>Not saved yet</span></div>
-      <p id="editHint" class="muted small">Click a picture in the model and drag it where it belongs: it follows the pointer freely (turn the view to move it the other way; from above it moves over the floor). Drag elsewhere to turn the view. Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
+      <p id="editHint" class="muted small">Click a picture in the model: arrows appear on it. Drag an arrow to move it along that direction only (red: along the wall, green: up and down, blue: away from or onto the wall), or a square between two arrows to move it in that plane. With Turn, drag the ring to turn it. Dragging the picture itself moves it freely. Drag elsewhere to turn the view. Arrow keys move it 1 cm (with Shift 10 cm), [ and ] turn it 1°, Ctrl+Z undoes.</p>
       <label class="small">Picture <select id="editPick" style="width:auto"></select></label>
       <div id="editSel" hidden>
         <p class="small" hidden><b id="editName" data-no-i18n></b></p>
+        <div class="row small" style="align-items:center"><span class="muted">Arrows:</span><button id="gizMove" class="primary">✥ Move</button><button id="gizTurn">⟳ Turn</button><button id="gizOff">Off</button></div>
         <div class="editgrid">
           <label>Height of its middle above the floor <span><input id="adjH" inputmode="decimal" aria-label="Height in cm"> cm</span></label>
           <div><span class="muted small">Move</span><div class="row"><button data-mv="-1,0" title="Left">←</button><button data-mv="1,0" title="Right">→</button><button data-mv="0,1" title="Up">↑</button><button data-mv="0,-1" title="Down">↓</button>
@@ -141,6 +142,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { traceToCorners } from './room_trace.js?v=2026-12-21a';
@@ -1284,6 +1286,7 @@ function showModel(map) {
     const cam = new THREE.PerspectiveCamera(50, 1, 0.05, 200), ctl = new OrbitControls(cam, r.domElement);
     preview = { r, sc, cam, ctl, holder: new THREE.Group() };
     sc.add(preview.holder);
+    makeGizmo();
     const size = () => { const w = $('preview').clientWidth, h = $('preview').clientHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
     new ResizeObserver(size).observe($('preview'));
     r.setAnimationLoop(() => { ctl.update(); r.render(sc, cam); });
@@ -1614,11 +1617,50 @@ function undoEdit() {
 function showSel() {
   if (selBox) { selBox.removeFromParent(); selBox = null; }
   const mesh = selName && meshOf(selName);
-  if (!mesh) { selName = null; renderEdit(); return; }
+  if (!mesh) { selName = null; if (giz) giz.detach(); renderEdit(); return; }
   selBox = new THREE.BoxHelper(mesh, 0x185fa5);
   preview.holder.add(selBox);
+  attachGizmo(mesh);
   renderEdit();
 }
+/* ---------- the arrows on the chosen picture, as in a 3D program ---------- */
+let giz = null, gizMode = 'translate', gizFrom = null, gizUsed = 0;
+function makeGizmo() {
+  giz = new TransformControls(preview.cam, preview.r.domElement);
+  giz.setSize(1.3);
+  giz.addEventListener('dragging-changed', (e) => { preview.ctl.enabled = !e.value; });
+  giz.addEventListener('mouseDown', () => { const m = giz.object; if (m) gizFrom = { name: m.name, pos: m.position.clone(), q: m.quaternion.clone() }; });
+  giz.addEventListener('objectChange', () => { if (selBox) selBox.update(); if (giz.object) $('adjH').value = cm(giz.object.position.y); });
+  giz.addEventListener('mouseUp', () => {
+    const m = giz.object, from = gizFrom; gizFrom = null; gizUsed = Date.now();
+    if (!m || !from || m.name !== from.name) return;
+    if (m.position.distanceTo(from.pos) < 0.001 && m.quaternion.angleTo(from.q) < 0.001) return;
+    const to = m.position.clone(), q = m.quaternion.clone(), turned = m.quaternion.angleTo(from.q) >= 0.001;
+    m.position.copy(from.pos); m.quaternion.copy(from.q);
+    const N = new THREE.Vector3(0, 0, 1).applyQuaternion(q), U = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    change(() => { if (turned) paintingOf(from.name).fixedTurn = true; writeBack(from.name, to, N, U); });
+  });
+  preview.sc.add(giz);
+}
+function attachGizmo(mesh) {
+  if (!giz) return;
+  if (gizMode === 'off') { giz.detach(); return; }
+  giz.setMode(gizMode);
+  // moving: along the picture's own directions; turning: about the upright only
+  giz.setSpace(gizMode === 'rotate' ? 'world' : 'local');
+  giz.showX = giz.showZ = gizMode !== 'rotate';
+  giz.showY = true;
+  giz.attach(mesh);
+}
+function setGizMode(m) {
+  gizMode = m;
+  [['gizMove', 'translate'], ['gizTurn', 'rotate'], ['gizOff', 'off']].forEach(([id, v]) => $(id).classList.toggle('primary', v === m));
+  const mesh = selName && meshOf(selName);
+  if (mesh) attachGizmo(mesh);
+}
+$('gizMove').onclick = () => setGizMode('translate');
+$('gizTurn').onclick = () => setGizMode('rotate');
+$('gizOff').onclick = () => setGizMode('off');
 function renderEdit() {
   const mesh = selName && meshOf(selName);
   const names = lastMap ? lastMap.paintings.map(p => p.name) : [];
@@ -1642,6 +1684,7 @@ function hookPreview() {
   el.dataset.edit = '1';
   el.addEventListener('pointerdown', (e) => {
     if (!lastMap || e.button !== 0) return;
+    if (giz && giz.object && giz.axis) return;   // on one of the arrows: they do the moving
     const hit = pickAt(e);
     if (!hit) return;
     selName = hit.object.name; showSel();
@@ -1681,7 +1724,7 @@ function hookPreview() {
   let downAt = null;
   el.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
   el.addEventListener('click', (e) => {
-    if (!lastMap || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || pickAt(e)) return;
+    if (!lastMap || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || pickAt(e) || Date.now() - gizUsed < 300 || (giz && giz.axis)) return;
     const w = pickWall(e);
     if (!w) return;
     selWall = w; rebuild();
@@ -1846,7 +1889,7 @@ window.__map_test = {
     renderer.setClearColor(0x000000, 1); renderer.render(scene, camera); const gl = renderer.getContext(), px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; },
   get ready() { ensureRecognition(); return !!recog; },
 };
-window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, get preview() { return preview; }, get map() { return lastMap; }, glbBlob };   // for testing
+window.__map = { showModel: (m) => { lastMap = m; viewSet = false; renderSizes(m); showModel(m); }, get model() { return model; }, get preview() { return preview; }, get map() { return lastMap; }, get giz() { return giz; }, glbBlob };   // for testing
 </script>
 </body>
 </html>
