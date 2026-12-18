@@ -123,6 +123,33 @@ export function fitCornersToPictures(cs, ps) {
     return [(a.d * b.nn[1] - b.d * a.nn[1]) / det, (a.nn[0] * b.d - b.nn[0] * a.d) / det];
   });
 }
+// Walls moved in or out by hand (on the computer): { wall index: meters outward, minus inward }. Each corner is
+// then where its two walls meet again, so the walls stay joined to the ones beside them.
+export function cleanShifts(map, L) {
+  const out = {};
+  for (const [k, v] of Object.entries(map.wallShift || {})) { const i = +k; if (Number.isInteger(i) && i >= 0 && i < L && Number.isFinite(+v) && +v && Math.abs(+v) <= 5) out[i] = +v; }
+  return out;
+}
+export function shiftWalls(cs, shifts) {
+  const L = cs.length;
+  if (L < 3 || !Object.keys(shifts).length) return cs;
+  const sg = turnSign(cs);
+  const lines = cs.map((A, i) => {
+    const B = cs[(i + 1) % L], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+    const nn = [-u[1] * sg, u[0] * sg];   // into the room
+    return { nn, d: nn[0] * A[0] + nn[1] * A[1] - (shifts[i] || 0) };   // outward: away from the room
+  });
+  return cs.map((c, i) => {
+    const a = lines[(i - 1 + L) % L], b = lines[i];
+    const det = a.nn[0] * b.nn[1] - a.nn[1] * b.nn[0];
+    if (Math.abs(det) < 0.2) {   // nearly straight on: move the corner as far as its walls moved
+      const move = (l) => l.d - (l.nn[0] * c[0] + l.nn[1] * c[1]);
+      const ma = move(a), mb = move(b);
+      return [c[0] + a.nn[0] * ma / 2 + b.nn[0] * mb / 2, c[1] + a.nn[1] * ma / 2 + b.nn[1] * mb / 2];
+    }
+    return [(a.d * b.nn[1] - b.d * a.nn[1]) / det, (a.nn[0] * b.d - b.nn[0] * a.d) / det];
+  });
+}
 export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
@@ -150,7 +177,7 @@ export function normalizeMap(map) {
       n = rot3(n, fix); u = rot3(u, fix);
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
-    corners: fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })),
+    corners: shiftWalls(fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })), cleanShifts(map, (map.corners || []).length)),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
     panels: cleanPanels(map).map(q => q.map(place)),

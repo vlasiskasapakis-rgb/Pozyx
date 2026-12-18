@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-24b"></script>
+<script src="../i18n_dict.js?v=2026-12-25a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -105,10 +105,14 @@
       </div>
     </div>
     <div class="card" id="doorCard" hidden>
-      <b>Doors</b>
-      <p class="muted small">Click a wall in the model where there is a door (with Walls ticked), then Add a door here. The room corners are numbered. Width and place can be changed below.</p>
+      <b>Walls and doors</b>
+      <p class="muted small">Click a wall in the model (with Walls ticked): add a door where you clicked, or move the wall in or out. The room corners are numbered. A door's width and place can be changed below.</p>
       <div id="doorSel" hidden><div class="row"><span id="doorWall" class="small"></span><button id="doorAdd">＋ Add a door here</button>
-        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="doorWhole" style="width:auto"> The whole wall is an opening</label></div></div>
+        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="doorWhole" style="width:auto"> The whole wall is an opening</label></div>
+        <div class="row small" style="align-items:center"><span>Move this wall (the walls beside it follow):</span>
+          <button data-ws="-0.1" title="10 cm into the room">◀ 10 cm in</button><button data-ws="-0.01" title="1 cm into the room">1 cm in</button>
+          <button data-ws="0.01" title="1 cm out">1 cm out</button><button data-ws="0.1" title="10 cm out">10 cm out ▶</button>
+          <label>moved out <input id="wallShift" inputmode="decimal" style="width:5em"> cm</label></div></div>
       <div id="doorList" class="list"></div>
       <div class="row"><button id="doorUndo" disabled>↶ Undo</button></div>
     </div>
@@ -140,7 +144,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { traceToCorners } from './room_trace.js?v=2026-12-21a';
-import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-24b';
+import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-25a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
 import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
@@ -157,7 +161,7 @@ let targets = [], images = new Map(), thumbs = new Map(), twinName = '';
 // step: 'floor', then 0..n-1 (the pictures), then 'done' (room corners optional). When continuing an
 // earlier mapping it starts with 'anchor': a picture marked before is recognised again.
 let step = 'floor', floorY = null, marks = [], corners = [], doors = [], gaps = [], closed = false, doorStart = null, trace = null, lastHit = null, cornerMode = false, anchorIdx = -1;
-let panels = [], panelMode = false, panelPts = [];   // free-standing panels in the room: each a line of points on the floor (panelPts: the one being marked)
+let panels = [], panelMode = false, panelPts = [], wallShift = {}, wallShiftN = 0;   // wallShift: walls moved on the computer (kept while the corners stay as they were)   // free-standing panels in the room: each a line of points on the floor (panelPts: the one being marked)
 // Everything measured is kept in the map's own coordinates. A new AR session has its own: toMap turns
 // this session's coordinates into the map's (only a turn about the vertical and a shift, since both know
 // which way is down). It is worked out from the anchor picture.
@@ -1150,7 +1154,7 @@ async function start(cont) {
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
-    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); panels = (savedMap.panels || []).map(q => q.map(c => [...c])); panelMode = false; panelPts = []; closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
+    floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); panels = (savedMap.panels || []).map(q => q.map(c => [...c])); wallShift = { ...(savedMap.wallShift || {}) }; wallShiftN = corners.length; panelMode = false; panelPts = []; closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
     const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
@@ -1261,6 +1265,7 @@ function currentMap(all) {
     doors: all || corners.length >= 3 ? doors.filter(i => i < corners.length) : [],
     gaps: all || corners.length >= 3 ? gaps.filter(g => g.wall < corners.length) : [],
     panels: panels.map(q => q.map(c => [...c])),
+    wallShift: corners.length === wallShiftN ? wallShift : {},
     closed,
     panos: panos.map(p => ({ id: p.id, name: p.name, path: p.path, center: p.center })) };
 }
@@ -1422,7 +1427,7 @@ const picMeshes = () => { const out = []; if (model) model.traverse(o => { if (o
 const meshOf = (name) => picMeshes().find(m => m.name === name);
 const paintingOf = (name) => lastMap.paintings.find(p => p.name === name);
 function pushUndo() {
-  editUndo.push(JSON.stringify({ p: lastMap.paintings, g: lastMap.gaps || [], d: lastMap.doors || [] }));
+  editUndo.push(JSON.stringify({ p: lastMap.paintings, g: lastMap.gaps || [], d: lastMap.doors || [], w: lastMap.wallShift || {} }));
   if (editUndo.length > 100) editUndo.shift();
 }
 /* ---------- doors: added in the walls afterwards, on this computer ---------- */
@@ -1447,6 +1452,7 @@ function renderDoors() {
     const i = selWall.i;
     $('doorWall').textContent = `Wall ${i + 1}–${(i + 1) % L + 1}: ${m2(wallLen(i))} m long, clicked ${m2(selWall.at)} m from corner ${i + 1}.`;
     $('doorWhole').checked = (lastMap.doors || []).includes(i);
+    if (document.activeElement !== $('wallShift')) $('wallShift').value = cm((lastMap.wallShift || {})[i] || 0);
   }
   const gs = lastMap.gaps || [];
   $('doorList').innerHTML = gs.length ? gs.map((g, k) => `<div class="row small" style="align-items:center">
@@ -1457,6 +1463,26 @@ function renderDoors() {
     : `<p class="muted small">${esc(tr('No doors added yet.'))}</p>`;
 }
 $('doorUndo').onclick = () => undoEdit();
+// move the chosen wall out (plus) or in (minus); the corners at its ends follow, so it stays joined to its neighbours
+function setShift(i, v) {
+  doorChange(() => {
+    const ws = { ...(lastMap.wallShift || {}) };
+    v = Math.max(-3, Math.min(3, Math.round(v * 1000) / 1000));
+    if (Math.abs(v) < 0.0005) delete ws[i]; else ws[i] = v;
+    lastMap.wallShift = ws;
+  });
+}
+$('doorSel').addEventListener('click', (e) => {
+  const d = e.target.dataset.ws;
+  if (d == null || !selWall) return;
+  setShift(selWall.i, ((lastMap.wallShift || {})[selWall.i] || 0) + +d);
+});
+$('wallShift').onchange = (e) => {
+  if (!selWall) return;
+  const t = String(e.target.value).trim(), v = t ? parseFloat(t.replace(',', '.')) / 100 : 0;
+  if (!Number.isFinite(v)) { renderDoors(); return; }
+  setShift(selWall.i, v);
+};
 $('doorAdd').onclick = () => {
   if (!selWall) return;
   const { i, at } = selWall, len = wallLen(i), w = Math.min(DOOR_W, len);
@@ -1521,7 +1547,7 @@ function decorateWalls(walls) {
 function editDirty(on) { $('editDirty').hidden = !on; }
 function startAdjust() {
   const m = JSON.parse(JSON.stringify(savedMap));
-  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], gaps: m.gaps || [], panels: m.panels || [], panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
+  lastMap = { floorY: m.floorY, paintings: m.paintings, corners: m.corners || [], doors: m.doors || [], gaps: m.gaps || [], panels: m.panels || [], wallShift: m.wallShift || {}, panos: m.panos || [], ...(m.lock ? { lock: m.lock } : {}) };
   panos = lastMap.panos.map(p => ({ ...p })); pendingPanos = [];
   adjusting = true; viewSet = false; selName = null; selWall = null; editUndo = [];
   renderSizes(lastMap); showModel(lastMap); renderPanos(); renderEdit();
@@ -1582,7 +1608,7 @@ function undoEdit() {
   if (!editUndo.length) return;
   const u = JSON.parse(editUndo.pop());
   if (Array.isArray(u)) lastMap.paintings = u;
-  else { lastMap.paintings = u.p; lastMap.gaps = u.g; lastMap.doors = u.d; }
+  else { lastMap.paintings = u.p; lastMap.gaps = u.g; lastMap.doors = u.d; lastMap.wallShift = u.w || {}; }
   editDirty(true); rebuild();
 }
 function showSel() {
