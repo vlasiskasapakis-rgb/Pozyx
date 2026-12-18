@@ -82,7 +82,7 @@ function runsOf(events) {
   const runs = new Map();
   for (const e of events) {
     let r = runs.get(e.run_id);
-    if (!r) runs.set(e.run_id, r = { aud: e.audience || '', lang: e.lang || '', events: [], first: e.unix_ms, last: null, finish: null });
+    if (!r) runs.set(e.run_id, r = { id: e.run_id, aud: e.audience || '', lang: e.lang || '', events: [], first: e.unix_ms, last: null, finish: null });
     r.events.push(e);
     r.last = e;
     if (e.event === 'finish' && r.finish == null) r.finish = e.unix_ms;
@@ -138,5 +138,36 @@ function renderStats() {
   const langs = [...new Set(runs.map(r => r.lang).filter(Boolean))];
   if (langs.length > 1) h += `<p class="muted small">${T('Languages:')} <span data-no-i18n>${langs.map(l => `${esc(LANG_NAMES[l] || l)} ${runs.filter(r => r.lang === l).length}`).join(' · ')}</span></p>`;
   h += `<p class="muted small">${esc(T('Times are medians: half the visitors took less, half more. A visitor is counted once per walk.'))}</p>`;
+  // each visitor's walk, to delete (tests, staff trying it out): those shown here, or one by one
+  const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const list = [...runs].sort((a, b) => b.first - a.first);
+  h += `<details class="stRuns"><summary>${esc(T('Visitors on this walk'))} (${list.length})</summary>
+    <div class="row" style="margin:8px 0"><button class="danger" id="stDelAll">${esc(T('Delete the statistics shown'))}</button></div>
+    <div class="tscroll"><table class="st"><thead><tr><th>${T('When')}</th><th>${T('Category')}</th><th>${T('Language')}</th><th class="n">${T('Pictures found')}</th><th class="n">${T('Time')}</th><th></th></tr></thead><tbody>` +
+    list.map(r => {
+      const found = new Set(r.events.filter(e => e.event === 'arrive').map(e => e.target_id)).size;
+      return `<tr><td>${esc(when(r.first))}</td><td data-no-i18n>${esc(audName(r.aud) || r.aud || '–')}</td><td data-no-i18n>${esc(LANG_NAMES[r.lang] || r.lang || '–')}</td>
+        <td class="n">${found} / ${cur.stops.length}${r.finish != null ? ' ✓' : ''}</td><td class="n">${fmtDur((r.finish ?? r.last.unix_ms) - r.first)}</td>
+        <td class="n"><button class="danger" data-delrun="${esc(r.id)}">${esc(T('Delete'))}</button></td></tr>`;
+    }).join('') + '</tbody></table></div></details>';
+  const open = document.querySelector('#stBody details.stRuns');
   $('stBody').innerHTML = h;
+  if (open && open.open) $('stBody').querySelector('details.stRuns').open = true;
+  $('stDelAll').onclick = () => deleteRuns(list.map(r => r.id), T('Delete the statistics of these {} visitors on this walk? This cannot be undone.').replace('{}', list.length));
+  $('stBody').querySelectorAll('[data-delrun]').forEach(b => { b.onclick = () => deleteRuns([b.dataset.delrun], T("Delete this visitor's walk from the statistics? This cannot be undone.")); });
+}
+async function deleteRuns(ids, question) {
+  if (!ids.length || !cur) return;
+  const ask = window.pozyxUi ? window.pozyxUi.ask(question, { ok: T('Delete'), danger: true }) : Promise.resolve(confirm(question));
+  if (!(await ask)) return;
+  try {
+    for (let i = 0; i < ids.length; i += 50) {   // a few at a time, so the address stays short
+      const part = ids.slice(i, i + 50).map(x => /^[\w-]+$/.test(String(x)) ? String(x) : `"${String(x).replace(/"/g, '')}"`).join(',');
+      await db.request(`tw_walk_events?twin_id=eq.${encodeURIComponent(twinId)}&walk_id=eq.${encodeURIComponent(cur.id)}&run_id=in.(${encodeURIComponent(part)})`, { method: 'DELETE', prefer: 'return=minimal' });
+    }
+  } catch (e) { (window.pozyxUi ? window.pozyxUi.toast(T('Could not delete:') + ' ' + e.message, 'err') : alert(e.message)); return; }
+  const gone = new Set(ids);
+  stEvents = stEvents.filter(e => !gone.has(e.run_id));
+  renderStats();
+  if (window.pozyxUi) window.pozyxUi.toast(T('Deleted.'));
 }

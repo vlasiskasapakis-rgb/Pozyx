@@ -1,6 +1,12 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Delete the statistics shown":{"el": "Διαγραφή των στατιστικών που φαίνονται", "it": "Elimina le statistiche mostrate", "es": "Eliminar las estadísticas mostradas"},
+"Pictures found":{"el": "Πίνακες που βρήκε", "it": "Quadri trovati", "es": "Cuadros encontrados"},
+"Time":{"el": "Χρόνος", "it": "Tempo", "es": "Tiempo"},
+"Delete the statistics of these {} visitors on this walk? This cannot be undone.":{"el": "Διαγραφή των στατιστικών αυτών των {1} επισκεπτών σε αυτόν τον περίπατο; Δεν αναιρείται.", "it": "Eliminare le statistiche di questi {1} visitatori su questa passeggiata? Non si può annullare.", "es": "¿Eliminar las estadísticas de estos {1} visitantes en este recorrido? No se puede deshacer."},
+"Delete this visitor's walk from the statistics? This cannot be undone.":{"el": "Διαγραφή του περιπάτου αυτού του επισκέπτη από τα στατιστικά; Δεν αναιρείται.", "it": "Eliminare la passeggiata di questo visitatore dalle statistiche? Non si può annullare.", "es": "¿Eliminar el recorrido de este visitante de las estadísticas? No se puede deshacer."},
+"Deleted.":{"el": "Διαγράφηκε.", "it": "Eliminato.", "es": "Eliminado."},
 "Arrows:":{"el": "Βελάκια:", "it": "Frecce:", "es": "Flechas:"},
 "✥ Move":{"el": "✥ Μετακίνηση", "it": "✥ Sposta", "es": "✥ Mover"},
 "⟳ Turn":{"el": "⟳ Στροφή", "it": "⟳ Ruota", "es": "⟳ Girar"},
