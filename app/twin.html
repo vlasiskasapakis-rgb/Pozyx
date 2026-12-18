@@ -186,7 +186,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-25c';
+const V = '2026-12-25d';
 const lightOn = () => { try { return localStorage.getItem('pozyx.light.' + twinId) !== 'off'; } catch (e) { return true; } };   // lamps in the room
 const planOn = () =>   // the plan from above in the 3D view (on unless turned off)
   { try { return localStorage.getItem('pozyx.plan.' + twinId) !== 'off'; } catch (e) { return true; } };
@@ -345,6 +345,7 @@ async function loadVisits() {
   $('visit').innerHTML = `<option value="*">All visits (${visits.length})</option>` + opts;
   $('routeVisit').innerHTML = opts || '<option value="">No visits yet</option>';
   $('routeDelete').disabled = !visits.length;
+  $('btnDelVisit').hidden = !visits.length;   // only for the visitor app's visits (visitors on the walks: in their own card below)
   if (keep && [...$('visit').options].some(o => o.value === keep)) $('visit').value = keep;
   if (keepR && [...$('routeVisit').options].some(o => o.value === keepR)) $('routeVisit').value = keepR;
   return visits;
@@ -393,7 +394,6 @@ async function runAnalysis() {
     if (run === anRun) $('anBody').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`;
   }
   $('btnDelVisit').disabled = $('visit').value === '*';
-  $('btnDelVisit').hidden = !visits.length;   // (visitors on the walks: in their own card below)
 }
 $('visit').onchange = runAnalysis;
 $('audFilter').onchange = $('langFilter').onchange = $('dateFrom').onchange = $('dateTo').onchange = async () => { await loadVisits(); runAnalysis(); };
