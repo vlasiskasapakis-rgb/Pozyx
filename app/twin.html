@@ -64,7 +64,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-25d"></script>
+<script src="../i18n_dict.js?v=2026-12-25e"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -186,7 +186,7 @@
 <script src="../pozyx_db.js?v=2026-12-03a"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-const V = '2026-12-25d';
+const V = '2026-12-25e';
 const lightOn = () => { try { return localStorage.getItem('pozyx.light.' + twinId) !== 'off'; } catch (e) { return true; } };   // lamps in the room
 const planOn = () =>   // the plan from above in the 3D view (on unless turned off)
   { try { return localStorage.getItem('pozyx.plan.' + twinId) !== 'off'; } catch (e) { return true; } };
@@ -217,7 +217,7 @@ function setTab(t) {
   history.replaceState(null, '', `?id=${encodeURIComponent(twinId)}#${t}`);
   if (t === 'ar' && !$('editorFrame').src) $('editorFrame').src = editorUrl();
   if (t === 'ar') renderSteps();
-  if (t === 'visitors') { loadVisits().then(runAnalysis); import('./walk_stats.js?v=' + V).then(m => m.openWalkStats($('walkStats'), db, twinId)).catch(e => console.warn(e)); }
+  if (t === 'visitors') { loadVisits().then(runAnalysis); import('./walk_stats.js?v=' + V).then(m => m.openWalkStats($('walkStats'), db, twinId, { showRun: showWalkRun })).catch(e => console.warn(e)); }
   if (t === 'space') openSpace();
   if (room) { if (t === 'space' && viewMode === '3d') room.show(); else room.hide(); }
   if (panoView) { if (t === 'space' && viewMode === '360') panoView.show(); else panoView.hide(); }
@@ -458,7 +458,9 @@ let room = null, roomCfg = null, roomLoading = null, spaceOpened = false;
 const roomInfo = (t, err) => { $('roomInfo').textContent = t; $('roomInfo').className = 'small ' + (err ? 'msg err' : 'muted'); };
 const alignOf = (c) => ({ ox: c.offset_x || 0, oy: c.offset_y || 0, oz: c.offset_z || 0, rot: c.rotation_deg || 0, scale: c.scale || 1 });
 const roomState = () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null });
-async function openSpace() {
+let spaceStarting = null;   // the 3D view being made (the model is read once it is there)
+function openSpace() { if (!spaceStarting) spaceStarting = startSpace(); return spaceStarting; }
+async function startSpace() {
   if (spaceOpened) return;
   spaceOpened = true;
   loadVisits().catch(() => {});
@@ -471,7 +473,7 @@ async function openSpace() {
   } catch (e) { roomInfo(`Could not start the 3D view: ${e.message}`, true); return; }
   roomLoading = loadRoomConfig();
 }
-function whenModel(fn) { (roomLoading || Promise.resolve()).then(fn); }
+function whenModel(fn) { (spaceStarting || Promise.resolve()).then(() => roomLoading).then(fn); }
 async function loadRoomConfig() {
   try { roomCfg = (await db.request('room_model?select=*'))[0] || null; }
   catch (e) { roomInfo(`Could not read the 3D model: ${e.message}`, true); return; }
@@ -748,7 +750,10 @@ async function showRoute() {
   if (!visits.length) { $('routeInfo').textContent = 'No visits yet.'; return; }
   const stops = routeStopsFrom(await looksOf(vid));
   if (!stops.length) { $('routeInfo').textContent = 'No looks in this visit (looks under a second are left out).'; $('routeList').innerHTML = ''; return; }
-  const items = routeItems(stops);
+  await drawRoute(routeItems(stops), stops[0].start, stops[stops.length - 1].end, '');
+}
+// the route of a list of stops in the 3D view, with its summary and list below (a visit, or a visitor's walk)
+async function drawRoute(items, t0, t1, head) {
   const res = await room.showRoute(items, (m) => { $('routeInfo').textContent = m; });
   if (!res) return;
   room.setLookPhones($('routePhones').checked);
@@ -756,15 +761,34 @@ async function showRoute() {
   if (panoView) panoView.setRoute(room.routeData());
   $('routePlay').disabled = $('routeHide').disabled = !res.stops.length;
   $('routePlay').textContent = '▶ Play';
-  const mins = (stops[stops.length - 1].end - stops[0].start) / 60000;
-  $('routeInfo').textContent = res.stops.length
+  const mins = (t1 - t0) / 60000;
+  $('routeInfo').textContent = (res.stops.length
     ? `${res.stops.length} stop${res.stops.length === 1 ? '' : 's'}, about ${res.total.toFixed(0)} m of walking in ${mins < 1 ? '<1' : Math.round(mins)} min.` +
       (res.missing.length ? ` Not found in the model: ${[...new Set(res.missing)].join(', ')}.` : '') +
       (res.lookPhones ? ` ${res.lookPhones} look${res.lookPhones === 1 ? '' : 's'} shown as a phone where the camera put it.` : '')
-    : `None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`;
+    : `None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`);
   $('routeList').innerHTML = res.stops.length ? '<table>' + res.stops.map((x, i) =>
     `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b><br><span class="muted">${esc(x.label)} · looked ${Math.round(x.seconds)} s${x.dist ? ` · ${x.dist.toFixed(1)} m away${x.angleH != null ? `, ${sideText(x.angleH, x.angleV)}` : ''}` : ''}${x.sameSpotAs ? ` · same spot as ${esc(x.sameSpotAs)}` : ''}</span></td>` +
     `<td class="walk">${i < res.stops.length - 1 ? `→ ≈ ${x.walk.toFixed(1)} m` : 'end'}</td></tr>`).join('') + '</table>' : '';
+  if (head) $('routeList').insertAdjacentHTML('afterbegin', `<p class="small" data-no-i18n><b>${esc(head)}</b></p>`);
+}
+// a visitor's walk (from the walk statistics): the pictures in the order they found them, and how long they stayed
+async function showWalkRun(run) {
+  setTab('space');
+  whenModel(async () => {
+    if (!room || !room.hasModel) { $('routeInfo').textContent = T('Upload a 3D model first: the route is drawn in it.'); return; }
+    const items = [];
+    for (const e of run.events) {
+      if (e.event !== 'arrive' || !e.target_id) continue;
+      const t = run.targets.get(e.target_id), lv = run.events.find(x => x.event === 'leave' && x.target_id === e.target_id && x.unix_ms >= e.unix_ms);
+      items.push({ name: t ? t.name : e.target_id, seconds: lv && lv.dur_ms != null ? lv.dur_ms / 1000 : (lv ? (lv.unix_ms - e.unix_ms) / 1000 : 0),
+        dist: null, distRange: null, looks: [], angleH: null, angleV: null, label: hms(+e.unix_ms) });
+    }
+    if (!items.length) { $('routeInfo').textContent = T('This visitor did not find any picture of the walk.'); $('routeList').innerHTML = ''; return; }
+    const end = run.finish ?? +run.last.unix_ms;
+    await drawRoute(items, run.first, end, `${run.title} · ${run.who}`);
+    $('routeList').scrollIntoView({ block: 'nearest' });
+  });
 }
 $('routeShow').onclick = () => whenModel(showRoute);
 $('routePlay').onclick = () => {

@@ -9,12 +9,12 @@ const T = (s) => window.pozyxI18n ? window.pozyxI18n.t(s) : s;
 const LANG_NAMES = { el: 'Ελληνικά', en: 'English', it: 'Italiano', es: 'Español' };
 const $ = (id) => document.getElementById(id);
 
-let db = null, twinId = '', data = { walks: [] }, targetById = new Map(), audiences = [], cur = null, started = false;
+let db = null, twinId = '', hooks = {}, data = { walks: [] }, targetById = new Map(), audiences = [], cur = null, started = false;
 const audName = (id) => { const a = audiences.find(x => x.id === id); return a ? a.name : ''; };
 
 // box: the element to fill (once); the walks and exhibits are read again each time it is opened
-export async function openWalkStats(box, dbIn, twin) {
-  db = dbIn; twinId = twin;
+export async function openWalkStats(box, dbIn, twin, h = {}) {
+  db = dbIn; twinId = twin; hooks = h;
   if (!started) {
     started = true;
     box.innerHTML = `<h2>${esc(T('Visitors on the walks'))}</h2>
@@ -148,12 +148,16 @@ function renderStats() {
       const found = new Set(r.events.filter(e => e.event === 'arrive').map(e => e.target_id)).size;
       return `<tr><td>${esc(when(r.first))}</td><td data-no-i18n>${esc(audName(r.aud) || r.aud || '–')}</td><td data-no-i18n>${esc(LANG_NAMES[r.lang] || r.lang || '–')}</td>
         <td class="n">${found} / ${cur.stops.length}${r.finish != null ? ' ✓' : ''}</td><td class="n">${fmtDur((r.finish ?? r.last.unix_ms) - r.first)}</td>
-        <td class="n"><button class="danger" data-delrun="${esc(r.id)}">${esc(T('Delete'))}</button></td></tr>`;
+        <td class="n" style="white-space:nowrap">${hooks.showRun ? `<button data-run3d="${esc(r.id)}" title="${esc(T('Where this visitor went, in the 3D space'))}">${esc(T('Route in 3D'))}</button> ` : ''}<button class="danger" data-delrun="${esc(r.id)}">${esc(T('Delete'))}</button></td></tr>`;
     }).join('') + '</tbody></table></div></details>';
   const open = document.querySelector('#stBody details.stRuns');
   $('stBody').innerHTML = h;
   if (open && open.open) $('stBody').querySelector('details.stRuns').open = true;
   $('stDelAll').onclick = () => deleteRuns(list.map(r => r.id), T('Delete the statistics of these {} visitors on this walk? This cannot be undone.').replace('{}', list.length));
+  $('stBody').querySelectorAll('[data-run3d]').forEach(b => { b.onclick = () => {
+    const r = list.find(x => x.id === b.dataset.run3d);
+    if (r) hooks.showRun({ ...r, targets: targetById, title: walkName(cur), who: [when(r.first), audName(r.aud) || r.aud, LANG_NAMES[r.lang] || r.lang].filter(Boolean).join(', ') });
+  }; });
   $('stBody').querySelectorAll('[data-delrun]').forEach(b => { b.onclick = () => deleteRuns([b.dataset.delrun], T("Delete this visitor's walk from the statistics? This cannot be undone.")); });
 }
 async function deleteRuns(ids, question) {

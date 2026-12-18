@@ -1,6 +1,8 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Where this visitor went, in the 3D space":{"el": "Πού πήγε αυτός ο επισκέπτης, στον 3D χώρο", "it": "Dove è andato questo visitatore, nello spazio 3D", "es": "Adónde fue este visitante, en el espacio 3D"},
+"This visitor did not find any picture of the walk.":{"el": "Αυτός ο επισκέπτης δεν βρήκε κανέναν πίνακα του περιπάτου.", "it": "Questo visitatore non ha trovato nessun quadro della passeggiata.", "es": "Este visitante no encontró ningún cuadro del recorrido."},
 "Delete the statistics shown":{"el": "Διαγραφή των στατιστικών που φαίνονται", "it": "Elimina le statistiche mostrate", "es": "Eliminar las estadísticas mostradas"},
 "Pictures found":{"el": "Πίνακες που βρήκε", "it": "Quadri trovati", "es": "Cuadros encontrados"},
 "Time":{"el": "Χρόνος", "it": "Tempo", "es": "Tiempo"},
