@@ -1,6 +1,11 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Downloading the {} pictures of the walk…":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου…", "it": "Download dei {1} quadri del percorso…", "es": "Descargando los {1} cuadros del recorrido…"},
+"Downloading the {} pictures of the walk… {}%":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου… {2}%", "it": "Download dei {1} quadri del percorso… {2}%", "es": "Descargando los {1} cuadros del recorrido… {2}%"},
+"Downloading the {} pictures of the walk… {} MB":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου… {2} MB", "it": "Download dei {1} quadri del percorso… {2} MB", "es": "Descargando los {1} cuadros del recorrido… {2} MB"},
+"Getting the pictures of the walk ready…":{"el": "Ετοιμάζονται οι πίνακες του περιπάτου…", "it": "Preparazione dei quadri del percorso…", "es": "Preparando los cuadros del recorrido…"},
+"The camera opens as soon as they are here.":{"el": "Η κάμερα θα ανοίξει μόλις κατέβουν.", "it": "La fotocamera si apre appena sono arrivati.", "es": "La cámara se abre en cuanto lleguen."},
 "Where this visitor went, in the 3D space":{"el": "Πού πήγε αυτός ο επισκέπτης, στον 3D χώρο", "it": "Dove è andato questo visitatore, nello spazio 3D", "es": "Adónde fue este visitante, en el espacio 3D"},
 "This visitor did not find any picture of the walk.":{"el": "Αυτός ο επισκέπτης δεν βρήκε κανέναν πίνακα του περιπάτου.", "it": "Questo visitatore non ha trovato nessun quadro della passeggiata.", "es": "Este visitante no encontró ningún cuadro del recorrido."},
 "Delete the statistics shown":{"el": "Διαγραφή των στατιστικών που φαίνονται", "it": "Elimina le statistiche mostrate", "es": "Eliminar las estadísticas mostradas"},

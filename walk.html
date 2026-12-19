@@ -26,6 +26,12 @@
   .start h1 { margin: 0; font-size: 22px; }
   .start p { margin: 0; color: var(--muted); max-width: 36ch; line-height: 1.45; }
   .startlogo { width: 72px; height: 72px; border-radius: 18px; }
+  .loadbox { width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .loadbox .bar { width: 100%; height: 10px; border-radius: 5px; background: #2a3230; overflow: hidden; }
+  .loadbox .bar i { display: block; height: 100%; width: 0; background: var(--accent, #2f8f6f); transition: width .2s; }
+  .loadbox .bar.busy i { width: 30%; animation: loadslide 1.2s ease-in-out infinite; }
+  @keyframes loadslide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .start.loading #walks, .start.loading #langSel, .start.loading #audSel, .start.loading #btnStart { display: none; }
   .walks { display: flex; flex-direction: column; gap: 10px; width: min(420px, 100%); }
   .walks button { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px; background: #1e2523; }
   .walks button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -68,7 +74,7 @@
   .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 20px; }
   .zoom img { max-width: 100%; max-height: 90vh; border-radius: 10px; }
 </style>
-<script src="i18n_dict.js?v=2026-12-25e"></script>
+<script src="i18n_dict.js?v=2026-12-26a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -102,7 +108,11 @@
   <select id="audSel" data-no-i18n hidden aria-label="Visitor category"></select>
   <div id="walks" class="walks"></div>
   <button id="btnStart" class="big" disabled>Start the walk</button>
-  <p id="loadInfo" style="font-size:13px" hidden></p>
+  <div id="loadBox" class="loadbox" hidden>
+    <p id="loadMsg"></p>
+    <div class="bar busy" id="loadBar"><i></i></div>
+    <p style="font-size:13px">The camera opens as soon as they are here.</p>
+  </div>
   <select data-lang-picker id="sitePick" style="width:auto; font-size:14px; border-color:#444"></select>
 </div>
 
@@ -228,14 +238,12 @@ function renderWalks() {
     : 'Start the camera. At each step the phone shows which picture to find next.';
   $('walks').innerHTML = list.map(w => {
     const t0 = targetById.get(w.stops[0].target_id);
-    // the pictures' files come after the recognition file, so they do not slow it down
     const img = t0 ? esc(picUrl(w, t0)) : '';
-    return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" ${mindUrl ? `src="${img}"` : `data-src="${img}"`}>` : ''}`
+    return `<button type="button" data-id="${esc(w.id)}" aria-pressed="${w === walk}">${t0 ? `<img alt="" loading="lazy" src="${img}">` : ''}`
       + `<span><b data-no-i18n>${esc(txt(w.title) || T('Walk'))}</b><small>${forWhom(w) ? `<span data-no-i18n>${esc(forWhom(w))}</span> · ` : ''}${esc(T(`${w.stops.length} ${w.stops.length === 1 ? 'stop' : 'stops'}` + (w.minutes ? ` · ≈ ${w.minutes} min` : '')))}</small></span></button>`;
   }).join('');
   $('btnStart').disabled = !walk;
-  renderAud();
-  prefetchMind();   // while the visitor chooses: the pictures are ready by the time they tap Start
+  renderAud();   // the pictures to recognise are downloaded only when the visitor taps Start
 }
 $('walks').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; walk = walks.find(w => w.id === b.dataset.id); renderWalks(); });
 // The walk's visitor categories (a narration for each): the visitor picks one when there are several
@@ -488,8 +496,8 @@ function onSeen(id) {
 
 /* ---------- the pictures to recognise ----------
    The walk's own recognition file (only its pictures, made when the curator saved it), or else the
-   twin's published file with all of them. Downloaded as soon as a walk is chosen, with its progress
-   shown, and handed to MindAR from memory, so Start only has to open the camera. */
+   twin's published file with all of them. Downloaded when the visitor taps Start, with its progress
+   shown, and handed to MindAR from memory. */
 let mindKey = '', mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
 // the small picture made when the walk was saved, else the AR image itself
 function picUrl(w, t) {
@@ -503,13 +511,16 @@ function mindSource() {
 }
 function loadText() {
   if (mindUrl) return 'The pictures are ready.';
-  // which file (the walk's own, or all the pictures of the twin) and how much came; the server may send
-  // it compressed (deploy/speed.sh): then its size is not known ahead
-  const m = mindSource(), what = m ? `${m.ids.length} ${m.own ? 'pictures of the walk' : 'pictures of the twin'}` : '';
-  return mindPct ? `Loading ${what}… ${mindPct}%` : mindMb >= 0.1 ? `Loading ${what}… ${mindMb.toFixed(1)} MB` : `Loading ${what}…`;
+  // how much came; the server may send it compressed (deploy/speed.sh): then its size is not known ahead
+  const m = mindSource(), n = m ? m.ids.length : 0;
+  return mindPct ? `Downloading the ${n} pictures of the walk… ${mindPct}%` : mindMb >= 0.1 ? `Downloading the ${n} pictures of the walk… ${mindMb.toFixed(1)} MB` : `Downloading the ${n} pictures of the walk…`;
 }
-function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
-function showThumbs() { document.querySelectorAll('#walks img[data-src]').forEach(i => { i.src = i.dataset.src; i.removeAttribute('data-src'); }); }
+function showLoad() {
+  $('loadMsg').textContent = T(loadText());
+  const bar = $('loadBar');
+  bar.classList.toggle('busy', !mindPct && !mindUrl);   // size not known: a moving bar
+  bar.firstElementChild.style.width = mindUrl ? '100%' : mindPct ? mindPct + '%' : '';
+}
 function prefetchMind() {
   const m = mindSource();
   if (!m) return Promise.resolve(null);
@@ -533,9 +544,9 @@ function prefetchMind() {
       }
     } else chunks.push(new Uint8Array(await r.arrayBuffer()));
     const url = URL.createObjectURL(new Blob(chunks, { type: 'application/octet-stream' }));
-    if (mine()) { mindUrl = url; showLoad(); showThumbs(); }
+    if (mine()) { mindUrl = url; showLoad(); }
     return { url, ids: m.ids };
-  })().catch((e) => { console.warn('pictures not loaded ahead:', e); if (mine()) { $('loadInfo').hidden = true; showThumbs(); } return { url: src, ids: m.ids }; });   // MindAR fetches it itself then
+  })().catch((e) => { console.warn('pictures not loaded ahead:', e); return { url: src, ids: m.ids }; });   // MindAR fetches it itself then
   showLoad();
   return mindP;
 }
@@ -546,12 +557,14 @@ async function startAR() {
   $('btnStart').disabled = true;
   let prep = 0;
   if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));   // phones allow speech after this tap
-  const wait = setInterval(() => { if (!mindUrl) $('startInfo').textContent = loadText(); }, 200);
-  if (!mindUrl) $('startInfo').textContent = loadText();
+  // the pictures first, with a screen that says so, then the camera
+  $('startScreen').classList.add('loading');
+  $('loadBox').hidden = false;
+  $('startInfo').textContent = '';
+  showLoad();
   const got = await prefetchMind();
-  clearInterval(wait);
+  $('loadBox').hidden = true;
   $('startInfo').textContent = 'Starting the camera…';
-  $('loadInfo').hidden = true;
   try {
     const mind = new MindARThree({ container: $('ar'), imageTargetSrc: got.url, maxTrack: 1, filterMinCF: 0.01, filterBeta: 5000, warmupTolerance: 3, missTolerance: 2, uiLoading: 'no', uiScanning: 'no', uiError: 'no' });
     const { renderer, scene, camera } = mind;
@@ -616,6 +629,7 @@ async function startAR() {
     clearTimeout(prep);
     $('startInfo').textContent = `Could not start the camera: ${e.message || e}. Allow camera access for this page and try again.`;
     $('startInfo').className = 'err';
+    $('startScreen').classList.remove('loading'); $('loadBox').hidden = true;
     $('btnStart').disabled = false;
   }
 }
