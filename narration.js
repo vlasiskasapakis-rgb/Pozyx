@@ -46,10 +46,7 @@ export function speakText(text, lang) {
   speechSynthesis.cancel();
   if (!text) return;
   const u = new SpeechSynthesisUtterance(text);
-  const code = SPEECH_LANG[lang] || lang || 'en-GB';
-  u.lang = code;
-  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
-  if (v) u.voice = v;
+  voiceFor(u, lang);
   speechSynthesis.speak(u);
 }
 
@@ -86,10 +83,32 @@ export function subtitlePieces(text, max = 110) {
   }
   return out;
 }
-function voiceFor(u, lang) {
+// The best voice the phone has for a language: the phone's list is in no order of quality, so the
+// natural-sounding ones (by their names) come first, then the exact country, then the phone's default
+const GOOD_VOICE = /natural|neural|enhanced|premium|wavenet|studio|journey|online|network|high/i, POOR_VOICE = /compact|espeak|low|legacy/i;
+function voiceScore(v, code) {
+  const vl = String(v.lang || '').replace('_', '-').toLowerCase(), c = code.toLowerCase();
+  if (!vl.startsWith(c.slice(0, 2))) return -1;
+  let n = 0;
+  if (vl === c) n += 2;
+  if (GOOD_VOICE.test(v.name + ' ' + (v.voiceURI || ''))) n += 4;
+  if (POOR_VOICE.test(v.name + ' ' + (v.voiceURI || ''))) n -= 3;
+  if (/google|microsoft|apple|siri/i.test(v.name)) n += 1;
+  if (v.default) n += 0.5;
+  return n;
+}
+export function bestVoice(lang) {
+  if (!window.speechSynthesis) return null;
   const code = SPEECH_LANG[lang] || lang || 'en-GB';
-  u.lang = code;
-  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(code.slice(0, 2).toLowerCase()));
+  let best = null, bs = -1;
+  for (const v of speechSynthesis.getVoices()) { const sc = voiceScore(v, code); if (sc > bs) { bs = sc; best = v; } }
+  return best;
+}
+// the phone loads its voices a moment after the page: ask for them early
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', () => speechSynthesis.getVoices()); } catch (e) {} }
+function voiceFor(u, lang) {
+  u.lang = SPEECH_LANG[lang] || lang || 'en-GB';
+  const v = bestVoice(lang);
   if (v) u.voice = v;
 }
 // The whole text read aloud in one go (so the voice never stops between pieces), with the subtitle
@@ -115,7 +134,7 @@ export function playNarration(text, { lang, voice, from = 0, onPiece, onEnd }) {
   voiceFor(u, lang);
   let heard = false, began = 0;
   // how fast this phone's voice speaks this language, learnt from the texts it has read before
-  const key = 'narration.cps.' + (SPEECH_LANG[lang] || lang || 'en');
+  const key = 'narration.cps.' + (SPEECH_LANG[lang] || lang || 'en') + (u.voice ? '.' + u.voice.name : '');   // each voice has its own speed
   let cps = 15; try { cps = +localStorage.getItem(key) || 15; } catch (e) {}
   const spoken = rest.join(' ').length;
   u.onboundary = (e) => {
