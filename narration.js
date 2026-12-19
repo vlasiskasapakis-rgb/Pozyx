@@ -114,19 +114,26 @@ export function playNarration(text, { lang, voice, from = 0, onPiece, onEnd }) {
   const u = new SpeechSynthesisUtterance(rest.join(' '));
   voiceFor(u, lang);
   let heard = false, began = 0;
+  // how fast this phone's voice speaks this language, learnt from the texts it has read before
+  const key = 'narration.cps.' + (SPEECH_LANG[lang] || lang || 'en');
+  let cps = 15; try { cps = +localStorage.getItem(key) || 15; } catch (e) {}
+  const spoken = rest.join(' ').length;
   u.onboundary = (e) => {
     if (e.charIndex == null) return;
     heard = true;
     let k = 0; while (k + 1 < starts.length && starts[k + 1] <= e.charIndex) k++;
-    if (first + k !== i) show(first + k);
+    if (first + k > i) show(first + k);   // only forward
+    // the voice is a word or two from the next line: show it already
+    if (k + 1 < starts.length && starts[k + 1] - e.charIndex <= 8 && first + k + 1 > i) show(first + k + 1);
   };
   u.onstart = () => {
     began = performance.now();
-    // where the phone does not say the word: by time, at about 14 letters a second, until it does
+    // where the phone does not say the word: by time, at the speed this voice was found to speak,
+    // a little ahead so the line is there when the voice starts it
     poll = setInterval(() => {
       if (stopped) return;
       if (!heard) {
-        const chars = (performance.now() - began) / 1000 * 14;
+        const chars = ((performance.now() - began) / 1000 + 0.35) * cps;
         let k = 0; while (k + 1 < starts.length && starts[k + 1] <= chars) k++;
         if (first + k > i) show(first + k);
       }
@@ -135,7 +142,12 @@ export function playNarration(text, { lang, voice, from = 0, onPiece, onEnd }) {
     // desktop Chrome stops long texts after about 15 s; a pause and resume now and then keeps it going
     if (!/Android|iPhone|iPad/i.test(navigator.userAgent)) keep = setInterval(() => { if (speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
   };
-  u.onend = finish; u.onerror = (e) => { if (e && e.error === 'interrupted' || e && e.error === 'canceled') return; finish(); };
+  u.onend = () => {
+    // learn the voice's speed from a whole text read to its end
+    const sec = (performance.now() - began) / 1000;
+    if (began && !stopped && spoken > 60 && sec > 2) { const v = spoken / sec; if (v > 5 && v < 40) { cps = cps * 0.5 + v * 0.5; try { localStorage.setItem(key, cps.toFixed(1)); } catch (e) {} } }
+    finish();
+  }; u.onerror = (e) => { if (e && e.error === 'interrupted' || e && e.error === 'canceled') return; finish(); };
   speechSynthesis.speak(u);
   // nothing at all from the voice (blocked, no voices): go on without it
   timer = setTimeout(() => { if (!stopped && !began) { u.onend = u.onerror = u.onboundary = u.onstart = null; speechSynthesis.cancel(); byReading(); } }, 3000);
