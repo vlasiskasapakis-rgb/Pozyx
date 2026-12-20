@@ -188,6 +188,7 @@
     <h3 style="margin:4px 0 0">Visitor categories</h3>
     <div id="catRows" class="list" style="gap:8px"></div>
     <div class="row"><input type="text" id="catNew" placeholder="New category, e.g. Children" aria-label="New category" style="flex:1"><button type="button" id="catAdd" class="primary">Add</button></div>
+    <div class="row"><button type="button" id="catTr" title="Fills in the names still empty, in every language of the walks; names you wrote stay as they are">✨ Translate the missing names</button></div>
     <h3 style="margin:8px 0 0">Languages</h3>
     <div id="langRows2" class="row" style="gap:8px"></div>
     <div class="row"><select id="langNew2" style="flex:1"></select><button type="button" id="langAdd2" class="primary">Add</button></div>
@@ -1306,6 +1307,36 @@ function catsChanged() {   // the rest of the page follows
   renderList();
   if (cur) { select(cur); }
 }
+// The AI fills in a category's name in the languages where it is still empty (never over a name the curator wrote)
+const missingNames = (a) => languages.filter(c => !String((a.names || {})[c] || '').trim());
+async function translateCats(list) {
+  list = list.filter(a => missingNames(a).length);
+  if (!list.length) { catMsg(T('Every category has its name in every language.')); return; }
+  if (!(await needKey())) return;
+  const from = (I18N && I18N.lang) || lang || 'en';   // the names are typed in the language of the page
+  catMsg(T('Translating the names of the categories…'));
+  $('catTr').disabled = true;
+  try {
+    const ask = list.map(a => ({ id: a.id, name: a.name, missing: missingNames(a) }));
+    const system = `You translate the names of visitor categories of a museum (who a walk is for, e.g. Children, Adults, Experts). The names are written in ${langName(from)}. For each category give its name in each language code listed in "missing": short, as on a sign in a museum, with a capital first letter. Answer only JSON: {"names": [{"id": "...", "el": "...", "it": "..."}]}.`;
+    const ans = await geminiJson(system, [{ text: JSON.stringify(ask) }]);
+    const got = new Map((ans.names || []).map(x => [x.id, x]));
+    const changed = [];
+    for (const a of list) {
+      const x = got.get(a.id); if (!x) continue;
+      a.names = { ...(a.names || {}) };
+      if (languages.includes(from) && !String(a.names[from] || '').trim()) a.names[from] = a.name;
+      let any = false;
+      for (const c of missingNames(a)) { const v = String(x[c] || '').trim(); if (v) { a.names[c] = v.slice(0, 60); any = true; } }
+      if (any) changed.push(a);
+    }
+    if (changed.length) await db.upsert('ar_audiences', changed, 'id');
+    catMsg(changed.length ? T('Translated. Check the names and change any you want.') : T('The AI gave no names back. Try again.'), !changed.length);
+    renderCats(); renderList(); if (cur) renderAuds();
+  } catch (e) { catMsg(T('Could not translate:') + ' ' + e.message, true); }
+  finally { $('catTr').disabled = false; }
+}
+$('catTr').onclick = () => translateCats(audiences.slice());
 $('btnCats').onclick = () => { catMsg(''); renderCats(); $('catDlg').showModal(); };
 $('catAdd').onclick = async () => {
   const name = $('catNew').value.trim();
@@ -1317,6 +1348,7 @@ $('catAdd').onclick = async () => {
   try { await db.upsert('ar_audiences', [a], 'id'); } catch (e) { catMsg(T('Could not save:') + ' ' + e.message, true); return; }
   audiences.push(a); $('catNew').value = '';
   renderCats(); catsChanged();
+  if (missingNames(a).length) translateCats([a]);   // its name in the other languages, as a draft
 };
 $('catNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('catAdd').click(); } });
 const catTimers = new Map();
@@ -1356,6 +1388,7 @@ $('langAdd2').onclick = async () => {
   if (!lang) lang = code;
   renderCats(); catsChanged();
   catMsg(T('Added. Tick it in a walk\'s languages, then ✨ Fill in the missing texts.'));
+  if (audiences.some(a => missingNames(a).includes(code))) translateCats(audiences.filter(a => missingNames(a).includes(code)));   // the categories' names in it too
 };
 $('langRows2').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-k="del"]'), chip = e.target.closest('[data-code]');

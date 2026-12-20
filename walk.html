@@ -253,7 +253,7 @@ function renderAud() {
   const named = ids.map(id => audienceList.find(a => a.id === id)).filter(Boolean);
   $('audSel').hidden = named.length < 2;
   if (!ids.includes(chosenAud)) chosenAud = ids.includes(walk && walk.audience) ? walk.audience : ids[0] || '';
-  $('audSel').innerHTML = named.map(a => `<option value="${esc(a.id)}"${a.id === chosenAud ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
+  $('audSel').innerHTML = named.map(a => `<option value="${esc(a.id)}"${a.id === chosenAud ? ' selected' : ''}>${esc(audLabel(a))}</option>`).join('');
 }
 $('audSel').onchange = () => { chosenAud = $('audSel').value; try { localStorage.setItem('walk.aud.' + TWIN, chosenAud); } catch (e) {} };
 $('langSel').onchange = () => { lang = $('langSel').value; if (I18N && LANG_NAMES[lang]) I18N.setLang(lang); renderWalks(); };

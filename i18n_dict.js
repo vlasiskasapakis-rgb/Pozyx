@@ -1,6 +1,12 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"✨ Translate the missing names":{"el": "✨ Μετάφραση των ονομάτων που λείπουν", "it": "✨ Traduci i nomi mancanti", "es": "✨ Traducir los nombres que faltan"},
+"Fills in the names still empty, in every language of the walks; names you wrote stay as they are":{"el": "Συμπληρώνει τα ονόματα που είναι ακόμα κενά, σε κάθε γλώσσα των περιπάτων· όσα έγραψες μένουν όπως είναι", "it": "Compila i nomi ancora vuoti, in ogni lingua dei percorsi; quelli che hai scritto restano come sono", "es": "Rellena los nombres aún vacíos, en cada idioma de los recorridos; los que escribiste se quedan como están"},
+"Every category has its name in every language.":{"el": "Κάθε κατηγορία έχει όνομα σε κάθε γλώσσα.", "it": "Ogni categoria ha il suo nome in ogni lingua.", "es": "Cada categoría tiene su nombre en cada idioma."},
+"Translating the names of the categories…":{"el": "Μεταφράζονται τα ονόματα των κατηγοριών…", "it": "Traduzione dei nomi delle categorie…", "es": "Traduciendo los nombres de las categorías…"},
+"Translated. Check the names and change any you want.":{"el": "Μεταφράστηκαν. Έλεγξε τα ονόματα και άλλαξε όποιο θέλεις.", "it": "Tradotti. Controlla i nomi e cambia quelli che vuoi.", "es": "Traducidos. Revisa los nombres y cambia los que quieras."},
+"The AI gave no names back. Try again.":{"el": "Η AI δεν έδωσε ονόματα. Δοκίμασε ξανά.", "it": "L'IA non ha dato nomi. Riprova.", "es": "La IA no devolvió nombres. Inténtalo de nuevo."},
   "List of stops": { el: "Λίστα στάσεων", it: "Elenco delle soste", es: "Lista de paradas" },
 "Which model of your own writes (Ollama on your computer, e.g. Gemma or Krikri, or a partner's server). Kept only in this browser":{"el": "Ποιο δικό σας μοντέλο γράφει (Ollama στον υπολογιστή σας, π.χ. Gemma ή Krikri, ή server συνεργάτη). Μένει μόνο σε αυτόν τον browser", "it": "Quale modello vostro scrive (Ollama sul vostro computer, ad es. Gemma o Krikri, o il server di un partner). Resta solo in questo browser", "es": "Qué modelo propio escribe (Ollama en su ordenador, p. ej. Gemma o Krikri, o el servidor de un socio). Se guarda solo en este navegador"},
 "Downloading the {} pictures of the walk…":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου…", "it": "Download dei {1} quadri del percorso…", "es": "Descargando los {1} cuadros del recorrido…"},
