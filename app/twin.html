@@ -52,6 +52,8 @@
   .roomtag { pointer-events: auto; cursor: pointer; transform: translate(-50%, -50%); border-width: 2px; font-weight: 500; }
   #routeList table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   #routeList td { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  #routeList summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
+  #routeList details[open] summary { margin-bottom: 4px; }
   #routeList td.walk { color: var(--muted); font-size: 12px; }
   label.chk { display: flex; gap: 6px; align-items: center; font-size: 14px; }
   .empty { color: var(--muted); padding: 18px 0; }
@@ -64,7 +66,7 @@
   .steps li.done { color: var(--muted); }
   .steps li a { color: inherit; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-27a"></script>
+<script src="../i18n_dict.js?v=2026-12-28a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -769,9 +771,9 @@ async function drawRoute(items, t0, t1, head) {
        res.lookPhones ? `${res.lookPhones} look${res.lookPhones === 1 ? '' : 's'} shown as a phone where the camera put it.` : '']
     : [`None of the images were found in the model: ${[...new Set(res.missing)].join(', ')}. Name their materials or textures like the AR images.`];
   $('routeInfo').innerHTML = said.filter(Boolean).map(t => `<span>${esc(t)}</span>`).join(' ');
-  $('routeList').innerHTML = res.stops.length ? '<table>' + res.stops.map((x, i) =>
+  $('routeList').innerHTML = res.stops.length ? `<details><summary><span>List of stops</span> <span data-no-i18n>(${res.stops.length})</span></summary><table>` + res.stops.map((x, i) =>
     `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b><br><span class="muted">${esc(x.label)} · looked ${Math.round(x.seconds)} s${x.dist ? ` · ${x.dist.toFixed(1)} m away${x.angleH != null ? `, ${sideText(x.angleH, x.angleV)}` : ''}` : ''}${x.sameSpotAs ? ` · same spot as ${esc(x.sameSpotAs)}` : ''}</span></td>` +
-    `<td class="walk">${i < res.stops.length - 1 ? `→ ≈ ${x.walk.toFixed(1)} m` : 'end'}</td></tr>`).join('') + '</table>' : '';
+    `<td class="walk">${i < res.stops.length - 1 ? `→ ≈ ${x.walk.toFixed(1)} m` : 'end'}</td></tr>`).join('') + '</table></details>' : '';
   if (head) $('routeList').insertAdjacentHTML('afterbegin', `<p class="small" data-no-i18n><b>${esc(head)}</b></p>`);
 }
 // a visitor's walk (from the walk statistics): the pictures in the order they found them, and how long they stayed
