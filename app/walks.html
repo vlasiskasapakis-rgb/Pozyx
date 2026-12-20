@@ -458,8 +458,34 @@ function chooseModel() {
     d.returnValue = ''; d.showModal();
   });
 }
+// A model of one's own has a small context (Ollama: 16384 tokens here, often less). Before sending, the
+// longest texts are shortened in the middle (their start and their end stay: the request is at the end)
+// until the whole fits; told by the server that it is still too long, it tries again with half as much.
+const ownCtx = () => Math.max(2048, +lsGet('pozyx.ai.ctx') || 16384);
+const tokensOf = (t) => Math.ceil(String(t || '').length / 2.4);   // Greek takes more tokens than English: counted on the safe side
+function fitParts(system, parts, budget) {
+  const room = budget - tokensOf(system) - 2500;   // 2500 for the answer
+  parts = parts.map(p => ({ ...p }));
+  for (let k = 0; k < 400; k++) {
+    const texts = parts.filter(p => p.text != null);
+    const total = texts.reduce((n, p) => n + tokensOf(p.text), 0);
+    if (total <= room) break;
+    const big = texts.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    if (big.text.length < 300) break;
+    const keep = Math.floor(big.text.length * 0.75), tail = Math.min(800, Math.floor(keep / 3));
+    big.text = big.text.slice(0, keep - tail).replace(/\s+\S*$/, '') + ' […] ' + big.text.slice(-tail).replace(/^\S*\s+/, '');
+  }
+  return parts;
+}
+async function ownJsonOnce(system, parts0) {
+  try { return await ownJsonFit(system, fitParts(system, parts0, ownCtx())); }
+  catch (e) {
+    if (!/context length|context window|too long|exceeds/i.test(e.message)) throw e;
+    return await ownJsonFit(system, fitParts(system, parts0, Math.floor(ownCtx() / 2)));   // the model's context is smaller than thought
+  }
+}
 // One answer as JSON from the curator's own model (chat/completions, as OpenAI's API)
-async function ownJsonOnce(system, parts) {
+async function ownJsonFit(system, parts) {
   const c = ownCfg();
   const text = parts.filter(p => p.text != null).map(p => p.text).join('\n\n');
   // each picture right after its number and what is known about it, so the model knows which image is which

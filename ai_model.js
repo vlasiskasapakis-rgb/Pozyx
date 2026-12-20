@@ -26,7 +26,29 @@ async function ownModels(c) {
 
 // One answer from the curator's own model, as text. Parts as Gemini's: {text} and {inline_data}; the
 // pictures go only to a model that sees them, each right after the text before it.
-export async function ownChat(system, parts, { json = false } = {}) {
+// A model of one's own has a small context (Ollama: often 16384 tokens or less). The longest texts are
+// shortened in the middle until the whole fits; told it is still too long, it tries again with half as much.
+const ownCtx = () => Math.max(2048, +lsGet('pozyx.ai.ctx') || 16384);
+const tokensOf = (t) => Math.ceil(String(t || '').length / 2.4);   // Greek takes more tokens than English
+export function fitParts(system, parts, budget = ownCtx()) {
+  const room = budget - tokensOf(system) - 2500;   // 2500 for the answer
+  parts = parts.map(p => ({ ...p }));
+  for (let k = 0; k < 400; k++) {
+    const texts = parts.filter(p => p.text != null);
+    if (texts.reduce((n, p) => n + tokensOf(p.text), 0) <= room) break;
+    const big = texts.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    if (big.text.length < 300) break;
+    const keep = Math.floor(big.text.length * 0.75), tail = Math.min(800, Math.floor(keep / 3));
+    big.text = big.text.slice(0, keep - tail).replace(/\s+\S*$/, '') + ' […] ' + big.text.slice(-tail).replace(/^\S*\s+/, '');
+  }
+  return parts;
+}
+const tooLong = (e) => /context length|context window|too long|exceeds/i.test(e.message);
+export async function ownChat(system, parts, opts = {}) {
+  try { return await ownChatFit(system, fitParts(system, parts), opts); }
+  catch (e) { if (!tooLong(e)) throw e; return await ownChatFit(system, fitParts(system, parts, Math.floor(ownCtx() / 2)), opts); }
+}
+async function ownChatFit(system, parts, { json = false } = {}) {
   const c = ownCfg();
   let n = 0;
   const seq = parts.map(p => p.text != null ? { type: 'text', text: p.text }
