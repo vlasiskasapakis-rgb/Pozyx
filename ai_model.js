@@ -6,7 +6,10 @@ const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.re
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const T = (s) => window.pozyxI18n ? window.pozyxI18n.t(s) : s;
 
-export const own = () => lsGet('pozyx.ai.provider') === 'openai';
+// Gemini is hidden for now (the code stays): it shows again in a browser where localStorage has
+// pozyx.gemini.show = 1. While hidden, the AI is always the curator's own model.
+export const geminiShown = () => lsGet('pozyx.gemini.show') === '1';
+export const own = () => !geminiShown() || lsGet('pozyx.ai.provider') === 'openai';
 export const ownCfg = () => ({ url: (lsGet('pozyx.ai.url') || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: lsGet('pozyx.ai.model') || 'ilsp/llama-krikri-8b-instruct:q8_0',
   key: lsGet('pozyx.ai.key'), vision: lsGet('pozyx.ai.vision') === '1' });
 export const ownShort = () => ownCfg().model.replace(/^.*\//, '').replace(/:.*$/, '');
@@ -51,7 +54,7 @@ const HTML = `<dialog id="aiModelDlg" style="border:1px solid var(--border);bord
   <form method="dialog" style="display:flex;flex-direction:column;gap:8px">
     <h2 style="margin:0;font-size:16px">AI model</h2>
     <p class="hint">Which AI writes in the AR editor and in the walks. It is kept only in this browser on this computer.</p>
-    <label><input type="radio" name="aiProv" value="gemini"> Google Gemini</label>
+    <label id="amGemPick"><input type="radio" name="aiProv" value="gemini"> Google Gemini</label>
     <label id="amGemRow" style="display:flex;flex-direction:column;gap:4px">Gemini API key (free at aistudio.google.com → Get API key) <input id="amGemKey" type="password" placeholder="AIza…" autocomplete="off"></label>
     <label><input type="radio" name="aiProv" value="openai"> A model of your own (Ollama, e.g. Krikri, or a partner's server compatible with OpenAI)</label>
     <div id="amOwnRows" style="display:flex;flex-direction:column;gap:6px">
@@ -73,7 +76,7 @@ export function chooseModel() {
   return new Promise((done) => {
     const d = $('aiModelDlg'), f = d.querySelector('form'), c = ownCfg(), OTHER = '__other__';
     const prov = () => (f.querySelector('input[name=aiProv]:checked') || {}).value || 'gemini';
-    const show = () => { $('amGemRow').hidden = prov() !== 'gemini'; $('amOwnRows').hidden = prov() !== 'openai'; };
+    const show = () => { $('amGemRow').hidden = prov() !== 'gemini' || !geminiShown(); $('amGemPick').hidden = !geminiShown(); $('amOwnRows').hidden = prov() !== 'openai'; };
     const read = () => ({ url: ($('amUrl').value.trim() || 'http://localhost:11434/v1').replace(/\/+$/, ''), model: $('amModel').value.trim() || c.model, key: $('amKey').value.trim() });
     const pickModel = (guess) => {
       const v = $('amModelSel').value, other = v === OTHER;
@@ -113,3 +116,20 @@ export function chooseModel() {
     d.returnValue = ''; d.showModal();
   });
 }
+
+// While Gemini is hidden: the texts that name it name the curator's own model instead
+const OWN_ONLY = "Which model of your own writes (Ollama on your computer, e.g. Gemma or Krikri, or a partner's server). Kept only in this browser";
+export function nameOwnModel(root = document) {
+  if (geminiShown()) return;
+  const name = ownShort();
+  const fix = (t) => (window.pozyxI18n ? window.pozyxI18n.t(t) : t).replace(/Google Gemini|Gemini/g, name);
+  for (const el of root.querySelectorAll('#btnAiKey')) { el.title = window.pozyxI18n ? window.pozyxI18n.t(OWN_ONLY) : OWN_ONLY; el.setAttribute('data-no-i18n', ''); }
+  for (const el of root.querySelectorAll('[title*="Gemini"]')) el.title = fix(el.title);
+  const walk = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (!/Gemini/.test(n.nodeValue) || n.parentElement.closest('script,style,dialog#aiModelDlg')) continue;
+    n.parentElement.setAttribute('data-no-i18n', '');
+    n.nodeValue = fix(n.nodeValue.trim()) + (/\s$/.test(n.nodeValue) ? ' ' : '');
+  }
+}
+export const withOwnName = (text) => geminiShown() || !own() ? text : (window.pozyxI18n ? window.pozyxI18n.t(text) : text).replace(/Google Gemini|Gemini/g, ownShort());

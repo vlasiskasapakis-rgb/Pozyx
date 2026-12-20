@@ -1,6 +1,7 @@
 // Translations of the pages (see i18n.js): English text -> { el, it, es }. {} in the English is a value
 // put in when the page runs; {1}, {2}… in a translation are those values, in the English order.
 window.POZYX_I18N = {
+"Which model of your own writes (Ollama on your computer, e.g. Gemma or Krikri, or a partner's server). Kept only in this browser":{"el": "Ποιο δικό σας μοντέλο γράφει (Ollama στον υπολογιστή σας, π.χ. Gemma ή Krikri, ή server συνεργάτη). Μένει μόνο σε αυτόν τον browser", "it": "Quale modello vostro scrive (Ollama sul vostro computer, ad es. Gemma o Krikri, o il server di un partner). Resta solo in questo browser", "es": "Qué modelo propio escribe (Ollama en su ordenador, p. ej. Gemma o Krikri, o el servidor de un socio). Se guarda solo en este navegador"},
 "Downloading the {} pictures of the walk…":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου…", "it": "Download dei {1} quadri del percorso…", "es": "Descargando los {1} cuadros del recorrido…"},
 "Downloading the {} pictures of the walk… {}%":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου… {2}%", "it": "Download dei {1} quadri del percorso… {2}%", "es": "Descargando los {1} cuadros del recorrido… {2}%"},
 "Downloading the {} pictures of the walk… {} MB":{"el": "Κατεβαίνουν οι {1} πίνακες του περιπάτου… {2} MB", "it": "Download dei {1} quadri del percorso… {2} MB", "es": "Descargando los {1} cuadros del recorrido… {2} MB"},

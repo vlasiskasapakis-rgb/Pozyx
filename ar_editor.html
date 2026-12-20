@@ -288,7 +288,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-26a"></script>
+<script src="i18n_dict.js?v=2026-12-27a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -525,7 +525,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas, markElement, spotElement, markSpec } from './ar_scene.js?v=2026-12-11a';
 import { loadWalks, pick as pickText } from './walks.js?v=2026-12-12a';
-import { own, ownCfg, ownChat, chooseModel } from './ai_model.js?v=2026-12-15a';
+import { own, ownCfg, ownChat, chooseModel, geminiShown, nameOwnModel, withOwnName } from './ai_model.js?v=2026-12-27a';
 import { listSources, addSource, removeSource, searchSources } from './sources.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-26c';
 import { buildMind, saveCache, cachePath, thumbPath, saveThumb, thumbAttrs, thumbFallback, ensureThumbs } from './mind_cache.js?v=2026-12-18a';
@@ -585,7 +585,7 @@ const shownItems = (tid) => itemsOf(tid);
 // every item belongs to one category and one language: both must exist before adding items
 const canEdit = () => !!(selTarget && aud && clang);             // the file picker adds a new item or replaces the selected item's file
 
-function setStatus(text, isErr) { $('status').textContent = text; $('status').classList.toggle('err', !!isErr); }
+function setStatus(text, isErr) { $('status').textContent = withOwnName(text); $('status').classList.toggle('err', !!isErr); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const safeName = (n) => n.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
@@ -920,6 +920,8 @@ function aboutFillEmpty(gem) {
 }
 $('aboutFill').onclick = () => aboutFillEmpty(false);
 $('aboutFillGem').onclick = () => aboutFillEmpty(true);
+// Gemini hidden for now: its test button goes, and the texts name the curator's own model
+if (!geminiShown()) { $('aboutFillGem').hidden = true; setTimeout(() => nameOwnModel(), 300); }
 $('sizesClose').onclick = () => $('sizesDialog').close();
 $('sizesRows').addEventListener('change', (e) => {
   const inp = e.target.closest('input'), row = e.target.closest('tr[data-id]');
