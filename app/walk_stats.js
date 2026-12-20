@@ -34,7 +34,7 @@ export async function openWalkStats(box, dbIn, twin, h = {}) {
   }
   try {
     const [d, ts, as] = await Promise.all([loadWalks(db),
-      db.request('ar_targets?select=id,name').catch(() => []),
+      db.request('ar_targets?select=id,name,title').catch(() => db.request('ar_targets?select=id,name').catch(() => [])),
       db.request('ar_audiences?select=*&order=sort.asc,created_at_unix_ms.asc').catch(() => [])]);
     data = d; targetById = new Map(ts.map(t => [t.id, t])); audiences = as.filter(a => a.enabled !== false);
   } catch (e) { $('stBody').innerHTML = `<p class="msg err">${esc(T('Could not load the statistics:'))} ${esc(e.message)}</p>`; return; }
@@ -126,7 +126,7 @@ function renderStats() {
     const skipped = runs.filter(r => r.events.some(e => e.event === 'skip' && e.target_id === tid) && !r.events.some(e => e.event === 'arrive' && e.target_id === tid)).length;
     const time = median(runs.flatMap(r => r.events.filter(e => e.event === 'leave' && e.target_id === tid && e.dur_ms != null && e.dur_ms < 3600000).map(e => +e.dur_ms)));
     const left = runs.filter(r => r.finish == null && r.last && r.last.target_id === tid && r.last.event !== 'start').length;
-    return `<tr><td>${i + 1}</td><td class="nm" data-no-i18n title="${esc(t ? t.name : tid)}">${esc(t ? t.name : tid)}</td>
+    return `<tr><td>${i + 1}</td><td class="nm" data-no-i18n title="${esc(t ? t.name : tid)}">${esc(t ? (String(t.title || '').trim() || t.name) : tid)}</td>
       <td class="n" title="${pctOf(found, runs.length)}%">${found}<div class="bar"><i style="width:${pctOf(found, runs.length)}%"></i></div></td><td class="n">${skipped || ''}</td><td class="n">${fmtDur(time)}</td><td class="n">${left || ''}</td></tr>`;
   }).join('');
   const notFirst = runs.filter(r => r.finish == null && r.last && r.last.event === 'start').length;

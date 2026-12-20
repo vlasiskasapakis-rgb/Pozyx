@@ -233,7 +233,7 @@ import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
 import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
 thumbFallback();
 import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-27a';
+const V = '2026-12-28a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -591,6 +591,8 @@ function knownText(tid, aud, lg) {
 }
 // What the AR editor's "About the pictures" says (title, creator, year, the curator's description): the
 // walks are planned and written only from it (no images are sent)
+// A work by the title the curator gave it (About the pictures); its image's file name only when it has none
+const workName = (t) => (t && (String(t.title || '').trim() || t.name)) || '';
 function aboutOf(t) {
   const v = (k) => String((t && t[k]) || '').trim(), bits = [];
   if (v('title')) bits.push(`title: ${v('title')}`);
@@ -615,7 +617,7 @@ async function screenPictures(prompt, aud, all) {
     setBusy(`Looking for the pictures that fit… ${a + 1}–${a + chunk.length} of ${all.length}`);
     for (let i = 0; i < chunk.length; i++) {
       const t = chunk[i];
-      parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') });
+      parts.push({ text: `#${i + 1} "${workName(t)}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') });
     }
     parts.push({ text: `The curator's request: ${prompt}\nFor: ${audName(aud) || 'all visitors'}.` });
     const ans = await geminiJson(`You help a museum curator plan a walk. Below are some of the museum's pictures (#1, #2…), each with what the museum knows about it${vision ? ' and a small image of it' : ''}.
@@ -657,7 +659,7 @@ async function planWalk(prompt, aud, max, w) {
   const parts = [];
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
-    parts.push({ text: `#${i + 1} "${t.name}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
+    parts.push({ text: `#${i + 1} "${workName(t)}"` + (aboutOf(t) ? ` — ${aboutOf(t)}` : '') + (knownText(t.id, aud, '') ? ` — what the museum says: ${knownText(t.id, aud, '')}` : '') });
   }
   const bg = await sourcesFor(w, [prompt], 6000);
   parts.push({ text: (bg ? `Background from the museum's sources:\n${bg}\n\n` : '') + (where ? `Where the pictures hang, in meters on the floor plan (x to the east, y to the north) and the way each faces:\n${where}\n\n` : '')
@@ -717,15 +719,15 @@ async function writeChunk(w, lg, onlyMissing, a, b) {
   const aud = audName(w.audience) || 'all visitors', n = w.stops.length;
   const parts = [];
   if (a > 0) {   // what came before, so the story goes on
-    const before = w.stops.slice(0, a).map((s, i) => { const t = targetById.get(s.target_id) || {}; return `${i + 1}. ${t.title || t.name || ''}`; }).join('; ');
+    const before = w.stops.slice(0, a).map((s, i) => { const t = targetById.get(s.target_id) || {}; return `${i + 1}. ${workName(t)}`; }).join('; ');
     parts.push({ text: `The walk so far (stops 1 to ${a}): ${before}.` + (txt0(w.stops[a - 1].bridge, lg) ? `\nThe last words before stop ${a + 1}: "${txt0(w.stops[a - 1].bridge, lg)}"` : '') });
   }
   for (let i = a; i < b; i++) {
     const s = w.stops[i], t = targetById.get(s.target_id);
     if (!t) continue;
     const next = i < n - 1 ? targetById.get(w.stops[i + 1].target_id) : null;
-    parts.push({ text: `Stop ${i + 1}: "${t.name}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '')
-      + (next ? `\nThe next ${next.art_type || 'picture'}, "${next.name}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
+    parts.push({ text: `Stop ${i + 1}: "${workName(t)}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '')
+      + (next ? `\nThe next ${next.art_type || 'picture'}, "${workName(next)}", is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` : '\nThis is the last stop.') });
   }
   const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.slice(a, b).map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], n > CHUNK ? 6000 : 10000);
   if (bg) parts.unshift({ text: `Background from the museum's sources:\n${bg}` });
@@ -755,7 +757,7 @@ async function writeFreeChunk(w, lg, onlyMissing, a, b) {
   for (let i = a; i < b; i++) {
     const t = targetById.get(w.stops[i].target_id);
     if (!t) continue;
-    parts.push({ text: `Exhibit ${i + 1}: "${t.name}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '') });
+    parts.push({ text: `Exhibit ${i + 1}: "${workName(t)}"` + (aboutOf(t) ? `\nAbout the work: ${aboutOf(t)}` : '') + (knownText(t.id, w.audience, lg) ? ` — what the museum says: ${knownText(t.id, w.audience, lg)}` : '') });
   }
   const bg = await sourcesFor(w, [w.prompt || '', ...w.stops.slice(a, b).map(s => { const t = targetById.get(s.target_id) || {}; return [t.title, t.creator].filter(Boolean).join(' '); })], n > CHUNK ? 6000 : 10000);
   if (bg) parts.unshift({ text: `Background from the museum's sources:\n${bg}` });
@@ -1019,7 +1021,7 @@ function renderStops() {
     const next = i < n - 1 && !isFree(cur);
     return `<li class="stop" data-i="${i}">
       <div class="head"><span class="num">${i + 1}</span>${t ? `<img alt="" loading="lazy" ${thumbAttrs(db, t)}>` : ''}
-        <div class="nm"><b data-no-i18n>${esc(t ? t.name : T('(deleted image)'))}</b>
+        <div class="nm"><b data-no-i18n>${esc(t ? workName(t) : T('(deleted image)'))}</b>${t && workName(t) !== t.name ? ` <span class="muted small" data-no-i18n>${esc(t.name)}</span>` : ''}
           ${next && s.hint ? `<span class="hint" title="${esc(T('Where the next picture is, from the 3D model of the space'))}">→ ${esc(T(hintShort(s.hint)))}</span>` : ''}</div>
         <a class="btn small arbtn" href="${esc(arEditUrl(cur, s.target_id))}" title="${esc(T('The AR on this picture during this walk: copy the AR editor\'s and change it, without changing the AR editor\'s'))}">✏️ AR${ownAr(cur, s.target_id) ? ' ●' : ''}</a>
         <button type="button" data-act="up" title="Earlier" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -1033,7 +1035,7 @@ function renderStops() {
   const used = new Set(cur.stops.map(s => s.target_id));
   const rest = targets.filter(t => !used.has(t.id));
   $('addStop').hidden = !rest.length;
-  $('addStop').innerHTML = `<option value="">${T('+ Add a picture…')}</option>` + rest.map(t => `<option value="${esc(t.id)}" data-no-i18n>${esc(t.name)}</option>`).join('');
+  $('addStop').innerHTML = `<option value="">${T('+ Add a picture…')}</option>` + rest.map(t => `<option value="${esc(t.id)}" data-no-i18n>${esc(workName(t))}${workName(t) !== t.name ? ` (${esc(t.name)})` : ''}</option>`).join('');
 }
 $('stops').addEventListener('input', (e) => {
   const ta = e.target.closest('textarea[data-k]');
@@ -1113,7 +1115,7 @@ async function rewriteWays(w) {
         const from = srcLang(w), aud = audName(a) || 'all visitors';
         const parts = idx.map((i, k) => {
           const s = w.stops[i], t = targetById.get(s.target_id) || {}, nx = w.stops[i + 1], tn = targetById.get(nx.target_id) || {};
-          return { text: `Way ${k + 1}: from stop ${i + 1}, the ${t.art_type || 'picture'} "${t.name || ''}"` + (txt0(s.here, from) ? ` (the visitor has just heard: "${txt0(s.here, from)}")` : '')
+          return { text: `Way ${k + 1}: from stop ${i + 1}, the ${t.art_type || 'picture'} "${workName(t)}"` + (txt0(s.here, from) ? ` (the visitor has just heard: "${txt0(s.here, from)}")` : '')
             + `\nto stop ${i + 2}, the ${tn.art_type || 'picture'} "${tn.name || ''}"` + (aboutOf(tn) ? ` (about it: ${aboutOf(tn)})` : '') + (txt0(nx.here, from) ? ` (what they will hear there: "${txt0(nx.here, from)}")` : '')
             + `\nThe next one is ${s.hint ? hintEnglish(s.hint) : 'somewhere in the space (its place is not known: describe what to look for)'}.` };
         });

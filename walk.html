@@ -230,6 +230,8 @@ async function load() {
 function forWhom(w) {
   return walkAudiences(w).map(id => { const a = audienceList.find(x => x.id === id); return a ? audLabel(a) : ''; }).filter(Boolean).join(', ');
 }
+// a work is shown by the title the curator gave it (About the pictures), not by its image's file name
+const workName = (t) => (t && (String(t.title || '').trim() || t.name)) || '';
 const audLabel = (a) => I18N && I18N.pick ? I18N.pick(a.names, a.name) : a.name;   // the category's name in the visitor's language
 function renderWalks() {
   const list = walks.filter(w => { const l = walkLangs(w); return !lang || l.includes(lang) || l.includes(''); });
@@ -392,7 +394,7 @@ function render(say) {
     $('stepNo').textContent = T(`Stop ${i + 1} of ${n}`);
   } else {
     const t = stopTarget(i);
-    title = t ? t.name : '';
+    title = t ? workName(t) : '';
     text = txt(walk.stops[i].here);
     const more = t && arItems(t).length ? `<div class="note">✨ ${T('The picture has more to see: keep the camera on it.')}${arItems(t).some(o => o.kind === 'audio' || o.kind === 'video') ? ' ' + T('Tap a sound or video on it to play it.') : ''}</div>` : '';
     body = full(text) + more + (note ? `<div class="note">${note}</div>` : '');
@@ -429,7 +431,7 @@ function renderFree(say) {
     $('stepNo').textContent = T(`Seen: ${count} of ${n}`);
   } else {
     const t = stopTarget(i);
-    title = t ? t.name : '';
+    title = t ? workName(t) : '';
     text = txt(walk.stops[i].here);
     const more = t && arItems(t).length ? `<div class="note">✨ ${T('The picture has more to see: keep the camera on it.')}${arItems(t).some(o => o.kind === 'audio' || o.kind === 'video') ? ' ' + T('Tap a sound or video on it to play it.') : ''}</div>` : '';
     body = full(text) + more + (note ? `<div class="note">${note}</div>` : '');
@@ -488,7 +490,7 @@ function onSeen(id) {
   if (!at && id === want) { go(i, true); seen.since = Infinity; return; }
   if (at && id === want) return;
   const k = walk.stops.findIndex(s => s.target_id === id);
-  const name = esc((targetById.get(id) || {}).name || '');
+  const name = esc(workName(targetById.get(id)));
   const msg = k >= 0 ? `<span>${T(`This is stop ${k + 1}:`)} <b data-no-i18n>${name}</b></span><button type="button" data-jump="${k}">${T('Go there')}</button>`
     : `<span>${T('This picture is not part of the walk:')} <b data-no-i18n>${name}</b></span>`;
   if (note !== msg && (k !== i)) { note = msg; render(false); }
