@@ -56,7 +56,7 @@
   #preview.dragging { cursor: grabbing; }
   #aim { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-28a"></script>
+<script src="../i18n_dict.js?v=2026-12-29a"></script>
 <script src="../i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -146,9 +146,9 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { traceToCorners } from './room_trace.js?v=2026-12-21a';
-import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-25b';
+import { buildMappedRoom, normalizeMap, frameOf, modelToMap, mapToModel, modelDirToMap, PICTURE_DEPTH, mappedWalls, mapFromModel } from './mapped_room.js?v=2026-12-29a';
 import { captureTargets, dirFrom, stitchPosed } from '../pano.js?v=2026-12-02a';
-import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-18a';
+import { thumbAttrs, thumbFallback, thumbPath } from '../mind_cache.js?v=2026-12-29a';
 thumbFallback();
 import { createRecognizer, intrinsicsFrom, poseInWorld, centreOnPicture, widthFromAim } from './recognize.js?v=2026-12-10f';
 
@@ -170,7 +170,10 @@ let panels = [], panelMode = false, panelPts = [], wallShift = {}, wallsFixed = 
 let toMap = new THREE.Matrix4();
 const mapPoint = (p) => new THREE.Vector3(...p).applyMatrix4(toMap).toArray();
 const mapDir = (d) => new THREE.Vector3(...d).transformDirection(toMap).toArray();
-const isPicStep = () => (typeof step === 'number' || step === 'anchor') && !cornerMode;
+// a 3D exhibit (a statue, a case) is marked on the floor, not recognised: its base, then its front
+const isObj = (t) => !!(t && t.is_object);
+const isPicStep = () => (step === 'anchor' || (typeof step === 'number' && !isObj(targets[step]))) && !cornerMode;
+let objBase = null;
 const curIndex = () => step === 'anchor' ? anchorIdx : typeof step === 'number' ? step : -1;
 const curTarget = () => targets[curIndex()] || null;
 const stepKey = () => step === 'anchor' ? 'a' + anchorIdx : step;
@@ -178,6 +181,7 @@ const stepKey = () => step === 'anchor' ? 'a' + anchorIdx : step;
 // app), which gives its exact place and angle. Needs the twin published to phones and "camera-access".
 let recog = null, published = null, recogState = 'loading', camAccess = false, busy = false;
 const recIndex = (t) => published ? published.target_ids.indexOf(t.id) : -1;
+const joinable = (i) => marks[i] && marks[i].pos && !marks[i].object && recIndex(targets[i]) >= 0;   // to join an earlier mapping: a picture on a wall
 const canRecognise = (t) => !!recog && camAccess && recIndex(t) >= 0;
 
 async function loadImage(url) {
@@ -256,6 +260,13 @@ function drawMarks() {
   marks.forEach((m) => {
     if (!m || !m.pos) return;
     const t = targets.find(x => x.name === m.name), { w, h } = sizeOf(t);
+    if (m.object) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(m.w || w, m.h || h, m.object.d || w), new THREE.MeshBasicMaterial({ color: 0x6fd39b, transparent: true, opacity: 0.35 }));
+      b.position.set(...m.pos);
+      b.rotation.y = Math.atan2(m.normal[0], m.normal[2]);
+      marksGroup.add(b);
+      return;
+    }
     const tex = smallTexture(m.name);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: tex ? 0xffffff : 0x6fd39b, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
     const f = frameOf(m), N = new THREE.Vector3(...f.n), U = new THREE.Vector3(...f.u);
@@ -295,6 +306,11 @@ function drawMarks() {
       f.position.y = (floorY || 0) + 0.005;
       marksGroup.add(f);
     }
+  }
+  if (objBase) {   // the base of a 3D exhibit, its front still to come
+    const c = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.16, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fd39b }));
+    c.position.set(objBase[0], (floorY || 0) + 0.01, objBase[1]);
+    marksGroup.add(c);
   }
   // the doors in the walls, and the first side of one being marked
   for (const g of gaps) {
@@ -504,7 +520,9 @@ function renderStep() {
     const src = thumbs.get(t.name) || db.fileUrl(t.image_path);
     if ($('ovImg').getAttribute('src') !== src) $('ovImg').src = src;
     $('ovTitle').textContent = `${step + 1} of ${n}: ${t.name}`;
-    $('ovText').textContent = byRec ? 'Point the camera at this picture so it fills a good part of the screen, hold still and tap Mark: it is recognised and placed exactly.' + (sizeOf(t).real ? '' : ' Type its size below, or aim the circle at its middle so the size can be measured.')
+    $('ovText').textContent = isObj(t) ? (objBase ? 'Now aim the circle at the floor in front of it (the side visitors see first, a step away) and tap Mark.'
+        : 'A 3D exhibit: aim the circle at the floor under its middle and tap Mark. Then a point in front of it.') + (sizeOf(t).real ? '' : ' Type its size below.')
+      : byRec ? 'Point the camera at this picture so it fills a good part of the screen, hold still and tap Mark: it is recognised and placed exactly.' + (sizeOf(t).real ? '' : ' Type its size below, or aim the circle at its middle so the size can be measured.')
       : recIndex(t) < 0 && published ? 'This picture is not in the published images, so it cannot be recognised: Publish to phone in the AR editor, or Skip it.'
       : !camAccess && recog ? 'This phone does not give the camera picture to web pages, so pictures cannot be recognised here.'
       : !published ? 'Nothing published yet: tap "Publish to phone" in the AR editor first.' : 'The recognition is still loading…';
@@ -889,7 +907,7 @@ function onTrackingReset(t) {
     flash('The phone found its place again: carry on.');
     return;
   }
-  const placed = targets.map((x, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+  const placed = targets.map((x, i) => i).filter(joinable);
   if (panoMode) endPano(true);
   if (placed.length) {
     anchorIdx = placed[placed.length - 1];
@@ -957,6 +975,7 @@ function mark() {
   if (isPicStep()) { if (canRecognise(curTarget())) markByRecognition(); return; }
   if (!lastHit) return;
   const p = mapPoint(lastHit.p);
+  if (typeof step === 'number' && !cornerMode && isObj(targets[step])) { markObject([p[0], p[2]]); return; }
   if (step === 'floor') {
     floorY = p[1];
     const next = targets.findIndex((x, i) => !(marks[i] && marks[i].pos));
@@ -973,8 +992,25 @@ function mark() {
   drawMarks();
   renderStep();
 }
+// a 3D exhibit: the middle of its base on the floor, then a point in front of it (the side visitors see first)
+function markObject(q) {
+  const t = targets[step];
+  if (!objBase) { objBase = q; drawMarks(); renderStep(); return; }
+  const dx = q[0] - objBase[0], dz = q[1] - objBase[1], L = Math.hypot(dx, dz);
+  if (L < 0.15) { flash('Now a point in front of it, at least a step away from the middle: tap Mark there.'); return; }
+  const { w, h } = sizeOf(t), d = +t.depth_m || w;
+  marks[step] = { name: t.name, pos: [objBase[0], (floorY || 0) + h / 2, objBase[1]], normal: [dx / L, 0, dz / L], up: [0, 1, 0], w, h, object: { d } };
+  objBase = null;
+  step = step + 1 < targets.length ? step + 1 : 'done';
+  saveProgress();
+  if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+  drawMarks();
+  renderStep();
+  flash(`✓ ${t.name} placed (${cm(w)} × ${cm(d)} cm, ${cm(h)} cm high).`);
+}
 function back() {
   liveFound = null; showLive();
+  if (objBase && !cornerMode) { objBase = null; drawMarks(); renderStep(); return; }
   if (cornerMode) {
     if (trace) stopTrace(false);
     else if (panelPts.length) panelPts.pop();
@@ -997,10 +1033,10 @@ function back() {
 }
 $('btnMark').onclick = mark;
 $('btnBack').onclick = back;
-$('btnSkip').onclick = () => { if (typeof step !== 'number') return; liveFound = null; showLive(); marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; saveProgress(); renderStep(); };
+$('btnSkip').onclick = () => { if (typeof step !== 'number') return; objBase = null; liveFound = null; showLive(); marks[step] = { name: targets[step].name, skipped: true }; step = step + 1 < targets.length ? step + 1 : 'done'; saveProgress(); renderStep(); };
 // joining: another of the pictures marked before (the one nearest to where you are)
 $('btnOther').onclick = () => {
-  const done = targets.map((x, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+  const done = targets.map((x, i) => i).filter(joinable);
   if (!done.length) return;
   anchorIdx = done[(done.indexOf(anchorIdx) + 1) % done.length];
   liveFound = null; showLive(); renderStep();
@@ -1152,14 +1188,14 @@ async function start(cont) {
   try {
     session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: $('overlay') } });
   } catch (e) { msg(`Could not start AR: ${e.message}`, 'err'); return; }
-  cornerMode = false; busy = false; busyText = '';
+  cornerMode = false; busy = false; busyText = ''; objBase = null;
   setToMap(new THREE.Matrix4());
   if (cont && savedMap) {
     // the earlier mapping, in its own coordinates; this session is tied to it by a picture marked before
     floorY = savedMap.floorY; corners = (savedMap.corners || []).map(c => [...c]); doors = (savedMap.doors || []).slice(); gaps = (savedMap.gaps || []).map(g => ({ ...g })); panels = (savedMap.panels || []).map(q => q.map(c => [...c])); wallShift = { ...(savedMap.wallShift || {}) }; wallsFixed = !!savedMap.wallsFixed; wallShiftN = corners.length; panelMode = false; panelPts = []; closed = savedMap.closed != null ? !!savedMap.closed : corners.length >= 3; doorStart = null; trace = null;
     panos = (savedMap.panos || []).map(p => ({ ...p }));
     marks = targets.map(t => { const m = savedMap.paintings.find(p => p.name === t.name); return m ? JSON.parse(JSON.stringify(m)) : undefined; });
-    const usable = targets.map((t, i) => i).filter(i => marks[i] && marks[i].pos && recIndex(targets[i]) >= 0);
+    const usable = targets.map((t, i) => i).filter(joinable);
     anchorIdx = usable.length ? usable[usable.length - 1] : -1;   // the last one marked: probably the nearest
     step = anchorIdx >= 0 ? 'anchor' : 'floor';
   } else { step = 'floor'; floorY = null; marks = []; corners = []; doors = []; gaps = []; panels = []; panelMode = false; panelPts = []; closed = false; doorStart = null; trace = null; anchorIdx = -1; panos = []; }
@@ -1201,7 +1237,7 @@ $('btnStart').onclick = () => {
 };
 $('btnContinue').onclick = async () => {
   await ensureRecognition();
-  const ok = savedMap && savedMap.paintings.some(p => { const t = targets.find(x => x.name === p.name); return t && recIndex(t) >= 0; });
+  const ok = savedMap && savedMap.paintings.some(p => { const t = targets.find(x => x.name === p.name); return t && !p.object && recIndex(t) >= 0; });
   if (!ok) { msg(recog ? 'None of the pictures marked before can be recognised: Publish to phone in the AR editor, then try again.' : 'The recognition is still loading: try again in a moment.', 'err'); return; }
   start(true);
 };

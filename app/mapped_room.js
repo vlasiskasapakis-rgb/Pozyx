@@ -154,7 +154,7 @@ export function normalizeMap(map) {
   const ps = map.paintings.filter(p => p && p.pos).map(p => ({ ...p, ...frameOf(p) }));
   const heading = (p) => p.wall ? [p.n[0], p.n[2]] : [p.u[0], p.u[2]];
   let s = 0, c = 0;
-  for (const p of ps) { const [x, z] = heading(p); if (Math.hypot(x, z) < 0.2) continue; const a = Math.atan2(x, z) * 4; s += Math.sin(a); c += Math.cos(a); }
+  for (const p of ps) { if (p.object && ps.some(q => !q.object)) continue; const [x, z] = heading(p); if (Math.hypot(x, z) < 0.2) continue; const a = Math.atan2(x, z) * 4; s += Math.sin(a); c += Math.cos(a); }
   const turn = map.lock ? map.lock.turnDeg * Math.PI / 180 : s || c ? -Math.atan2(s, c) / 4 : 0;
   const rotBy = (t) => ([x, z]) => [x * Math.cos(t) + z * Math.sin(t), -x * Math.sin(t) + z * Math.cos(t)];   // about the y axis
   const rot = rotBy(turn);
@@ -178,7 +178,7 @@ export function normalizeMap(map) {
       return { ...p, pos: [x, p.pos[1] - map.floorY, z], normal: n, up: u };
     }),
     // walls fixed by hand on the computer (map.wallsFixed) stay where they are: the pictures no longer pull them
-    corners: shiftWalls(map.wallsFixed ? (map.corners || []).map(place) : fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })), cleanShifts(map, (map.corners || []).length)),
+    corners: shiftWalls(map.wallsFixed ? (map.corners || []).map(place) : fitCornersToPictures((map.corners || []).map(place), ps.filter(p => !p.object && !onPanel(p.pos, map)).map(p => { const [x, z] = place([p.pos[0], p.pos[2]]); return { pos: [x, 0, z], normal: rot3(p.n) }; })), cleanShifts(map, (map.corners || []).length)),
     doors: cleanDoors(map),
     gaps: cleanGaps(map),   // lengths along a wall do not change with the turn and shift
     panels: cleanPanels(map).map(q => q.map(place)),
@@ -224,6 +224,20 @@ export function buildMappedRoom(map, images = new Map()) {
   for (const p of n.paintings) {
     const N = new THREE.Vector3(...p.normal), U = new THREE.Vector3(...p.up), R = U.clone().cross(N).normalize();
     const w = Math.max(0.05, p.w), h = Math.max(0.05, p.h);
+    if (p.object) {
+      // a 3D exhibit (a statue, a case): a block standing on the floor, its photo on the front
+      const d = Math.max(0.05, +p.object.d || w);
+      const face = mat(p.name, 0xc9b48a, pictureTexture(images.get(p.name)));
+      const side = standMat.clone(); side.name = p.name;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, side, side, face, side]);
+      box.name = p.name;
+      box.userData.exhibit = true;
+      box.userData.object = { d };
+      box.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(R, U, N));
+      box.position.set(p.pos[0], h / 2, p.pos[2]);
+      root.add(box);
+      continue;
+    }
     const face = mat(p.name, 0xc9b48a, pictureTexture(images.get(p.name)));
     const side = frameMat.clone(); side.name = p.name;   // the whole picture has the image's name, so it is found and lights up
     const pic = new THREE.Mesh(new THREE.BoxGeometry(w, h, PIC_D), [side, side, side, side, face, side]);
@@ -316,7 +330,7 @@ export function mappedWalls(map) {
       segs.push({ ...s, a: Math.min(ta, tb), b: Math.max(ta, tb), idx: i, cuts });
     });
   } else {
-    const onWall = n.paintings.filter(p => Math.abs(p.normal[1]) < 0.35);
+    const onWall = n.paintings.filter(p => !p.object && Math.abs(p.normal[1]) < 0.35);
     const groups = [];
     for (const p of onWall) {
       const l = Math.hypot(p.normal[0], p.normal[2]), nn = [p.normal[0] / l, p.normal[2] / l], d = nn[0] * p.pos[0] + nn[1] * p.pos[2];
@@ -367,7 +381,7 @@ export function mappedWalls(map) {
   panelMat.name = 'PANEL';
   n.panels.forEach((pts, i) => {
     const pieces = panelPieces(pts).map(([a, b]) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); return { a, b, len, u: [(b[0] - a[0]) / len, (b[1] - a[1]) / len], mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; });
-    const near = n.paintings.filter(p => pieces.some(q => { const dx = p.pos[0] - q.mid[0], dz = p.pos[2] - q.mid[1]; return Math.abs(dx * q.u[0] + dz * q.u[1]) < q.len / 2 + 0.3 && Math.abs(dx * q.u[1] - dz * q.u[0]) < 0.4; }));
+    const near = n.paintings.filter(p => !p.object && pieces.some(q => { const dx = p.pos[0] - q.mid[0], dz = p.pos[2] - q.mid[1]; return Math.abs(dx * q.u[0] + dz * q.u[1]) < q.len / 2 + 0.3 && Math.abs(dx * q.u[1] - dz * q.u[0]) < 0.4; }));
     const h = Math.max(2.2, ...near.map(p => p.pos[1] + p.h / 2 + 0.3));   // one height for the whole panel
     pieces.forEach((q, k) => {
       // each piece a little longer at both ends, so the pieces meet without a gap at a bend
@@ -410,9 +424,10 @@ export function mapFromModel(root) {
     });
     if (box.isEmpty()) return;
     const sz = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()).applyMatrix4(m);
-    const c = mid.addScaledVector(N, -PIC_D / 2);   // the marked middle: the back of the picture
+    const obj = o.userData.object;   // a 3D exhibit: its middle is the middle of the block
+    const c = obj ? mid : mid.addScaledVector(N, -PIC_D / 2);   // the marked middle: the back of the picture
     paintings.push({ name: o.name, pos: modelToMap([c.x, c.y, c.z], frame), normal: modelDirToMap(N.toArray(), frame), up: modelDirToMap(U.toArray(), frame),
-      w: +sz.x.toFixed(3), h: +sz.y.toFixed(3), fixedTurn: true });
+      w: +sz.x.toFixed(3), h: +sz.y.toFixed(3), fixedTurn: true, ...(obj ? { object: { d: +sz.z.toFixed(3) } } : {}) });
   });
   const ol = base && base.userData.outline, okPt = (c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite);
   const toMapXZ = ([x, z]) => { const p = modelToMap([x, 0, z], frame); return [p[0], p[2]]; };

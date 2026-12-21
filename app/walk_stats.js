@@ -2,7 +2,7 @@
 // "Visitor behaviour" tab (app/twin.html): per visitor category, how many started, how many reached the
 // end, how long it took; per picture, how many found it, skipped it, the time they spent there and how
 // many went no further.
-import { loadWalks, walkAudiences } from '../walks.js?v=2026-12-12a';
+import { loadWalks, walkAudiences } from '../walks.js?v=2026-12-29a';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const T = (s) => window.pozyxI18n ? window.pozyxI18n.t(s) : s;

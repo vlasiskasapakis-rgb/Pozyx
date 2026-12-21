@@ -216,6 +216,13 @@
   .exform { display: none; margin-top: 12px; }
   .exhibits .exform { display: flex; flex-direction: column; gap: 10px; }
   .exhibits .exform[hidden] { display: none; }
+  .exobj { display: flex; flex-direction: column; gap: 8px; border-left: 3px solid var(--accent, #c9a45a); padding-left: 10px; }
+  .exobj[hidden] { display: none; }
+  .views { display: flex; flex-wrap: wrap; gap: 8px; }
+  .views figure { margin: 0; position: relative; width: 96px; }
+  .views img { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .views figcaption { font-size: 11px; color: var(--muted); text-align: center; }
+  .views button { position: absolute; top: 2px; right: 2px; padding: 0 6px; min-height: 0; line-height: 18px; font-size: 12px; }
   .exform .exgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; }
   .exform label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
   .exform input, .exform textarea { font: inherit; font-size: 14px; color: var(--text); width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); }
@@ -288,7 +295,7 @@
     #stageImg { max-height: calc(100vh - 300px); }
   }
 </style>
-<script src="i18n_dict.js?v=2026-12-28a"></script>
+<script src="i18n_dict.js?v=2026-12-29a"></script>
 <script src="i18n.js?v=2026-12-10f"></script>
 </head>
 <body>
@@ -398,6 +405,13 @@
       </div>
       <label>The curator's description <textarea data-x="description" placeholder="What it shows and the interesting things to see (and where), the work's story and context, technique, what it means…" data-no-i18n></textarea></label>
       <label class="ok-row"><input type="checkbox" data-x="about_ok"> Checked by the curator: the AI writes about this work only from these fields</label>
+      <label class="ok-row"><input type="checkbox" data-x="is_object"> 3D exhibit (a statue, a vase, an object on a stand): recognised from photos of its sides</label>
+      <div class="exobj" id="exObj" hidden>
+        <div class="exgrid"><label>Depth (cm) <input type="number" min="1" max="2000" step="0.1" data-x="d" placeholder="as wide"></label></div>
+        <p class="hint" style="margin:0">Photograph it from 4 to 8 sides, at the height of a visitor's eyes, so that it fills most of the photo. The image above is its front. Each side is recognised; the AR items show on the front.</p>
+        <div class="views" id="exViews"></div>
+        <div class="row"><button type="button" id="btnAddViews">＋ Photos of other sides…</button><input type="file" id="viewFiles" accept="image/*" multiple hidden></div>
+      </div>
       <p class="hint" id="exState" style="margin:0">Written in the language of this page. Saved automatically. The walks are written from these fields.</p>
     </div>
     <p class="hint" id="dragHint">Drag items to move them. The dot marks the point they are placed on (3D models stand on it). Click an item to change it on the right. Drop a picture, 3D model (.glb), sound or video here to add it; drop posters on the image list to add images.</p>
@@ -524,11 +538,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { addLights, imagePlane, buildTargetGroup, mixersIn, textCanvas, audioCanvas, markElement, spotElement, markSpec } from './ar_scene.js?v=2026-12-11a';
-import { loadWalks, pick as pickText } from './walks.js?v=2026-12-12a';
+import { loadWalks, pick as pickText } from './walks.js?v=2026-12-29a';
 import { own, ownCfg, ownChat, chooseModel, geminiShown, nameOwnModel, withOwnName } from './ai_model.js?v=2026-12-28a';
 import { listSources, addSource, removeSource, searchSources } from './sources.js?v=2026-12-15a';
 import { loadNarration, saveNarration, narrationText, setNarrationText, speakText } from './narration.js?v=2026-12-26c';
-import { buildMind, saveCache, cachePath, thumbPath, saveThumb, thumbAttrs, thumbFallback, ensureThumbs } from './mind_cache.js?v=2026-12-18a';
+import { buildMind, saveCache, cachePath, thumbPath, saveThumb, thumbAttrs, thumbFallback, ensureThumbs, mindEntries, viewsSig } from './mind_cache.js?v=2026-12-29a';
 thumbFallback();
 
 const $ = (id) => document.getElementById(id);
@@ -666,7 +680,7 @@ async function sizesFrom3d() {
   document.body.appendChild(box);
   let room = null;
   try {
-    const { createRoomView } = await import('./room_view.js?v=2026-12-25c');
+    const { createRoomView } = await import('./room_view.js?v=2026-12-29a');
     room = createRoomView(box, () => ({ anchors: new Map(), tags: new Map(), showTrail: false, tapMarks: [], look: '', lookImage: '', dir: null }), 'balanced');
     room.setAlign({ ox: cfg.offset_x || 0, oy: cfg.offset_y || 0, oz: cfg.offset_z || 0, rot: cfg.rotation_deg || 0, scale: cfg.scale || 1 });
     const files = {};
@@ -1010,8 +1024,63 @@ function renderExForm() {
     else el.value = k === 'w' ? w : k === 'h' ? h : k === 'description' ? descOf(t) : (t[k] || '');
   }
   f.querySelector('[data-x="h"]').placeholder = w ? (w * aspect(t)).toFixed(1) : 'auto';
+  f.querySelector('[data-x="d"]').value = t.depth_m ? +(t.depth_m * 100).toFixed(1) : '';
   f.classList.toggle('checked', !!t.about_ok);
+  renderViews();
 }
+/* ---------- 3D exhibits: photos of their other sides (t.views, see mind_cache.js viewsOf) ---------- */
+function renderViews() {
+  const t = selTarget;
+  $('exObj').hidden = !t || !t.is_object;
+  if (!t || !t.is_object) return;
+  const vs = Array.isArray(t.views) ? t.views : [];
+  $('exViews').innerHTML = `<figure><img src="${esc(fileUrl(t.image_path))}" alt=""><figcaption>${esc(tr('Front'))}</figcaption></figure>`
+    + vs.map((v, i) => `<figure><img src="${esc(fileUrl(v.path))}" alt="" loading="lazy"><figcaption>${esc(tr('Side'))} ${i + 1}</figcaption><button type="button" class="danger" data-view="${i}" aria-label="${esc(tr('Remove this photo'))}">✕</button></figure>`).join('');
+}
+async function saveObject(t, body, say = 'Saved') {
+  $('exState').textContent = 'Saving…';
+  try {
+    await db.request(`ar_targets?id=eq.${encodeURIComponent(t.id)}`, { method: 'PATCH', body, prefer: 'return=minimal' });
+    Object.assign(t, body);
+    $('exState').textContent = say;
+    renderTargetList(); renderPublishState();
+  } catch (e) {
+    $('exState').textContent = /is_object|views|depth_m/.test(e.message) ? 'Could not save: the database needs supabase/objects.sql (on the server: deploy/update.sh).' : 'Could not save: ' + e.message;
+    throw e;
+  }
+}
+async function addViews(files) {
+  const t = selTarget;
+  if (!t || !files.length) return;
+  const vs = Array.isArray(t.views) ? t.views.slice() : [];
+  for (const f of files) {
+    try {
+      setStatus(`Uploading ${f.name}…`);
+      const url = URL.createObjectURL(f), img = await loadImg(url);
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));   // as the main images
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.9));
+      const path = `targets/${t.id}_side_${Date.now().toString(36)}${vs.length}.jpg`;
+      await db.uploadFile(path, blob, 'image/jpeg');
+      vs.push({ path, w: c.width, h: c.height });
+    } catch (e) { setStatus(`Could not upload ${f.name}: ${e.message}`, true); break; }
+  }
+  try { await saveObject(t, { views: vs }); } catch (e) { return; }
+  renderViews();
+  setStatus(vs.length === 1 ? 'One photo of another side. Publish to phone so that it is recognised.' : `${vs.length} photos of other sides. Publish to phone so that they are recognised.`);
+}
+$('btnAddViews').onclick = () => $('viewFiles').click();
+$('viewFiles').onchange = (e) => { addViews([...e.target.files]); e.target.value = ''; };
+$('exViews').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-view]'), t = selTarget;
+  if (!b || !t) return;
+  const vs = (t.views || []).slice(), [gone] = vs.splice(+b.dataset.view, 1);
+  try { await saveObject(t, { views: vs }); } catch (err) { return; }
+  if (gone) db.removeFiles([gone.path, cachePath({ image_path: gone.path })]).catch(() => {});
+  renderViews();
+});
 $('exForm').addEventListener('input', (e) => {
   const el = e.target.closest('[data-x]'), t = selTarget;
   if (!el || !t) return;
@@ -1023,6 +1092,13 @@ $('exForm').addEventListener('input', (e) => {
     $('exForm').querySelector('[data-x="h"]').placeholder = sw ? (sw * 100 * aspect(t)).toFixed(1) : 'auto';
     $('exState').textContent = 'Saving…';
     saveSizeSoon(t.id, () => { $('exState').textContent = 'Saved'; });
+    return;
+  }
+  if (k === 'is_object') { saveObject(t, { is_object: el.checked }).then(renderViews).catch(() => { el.checked = !el.checked; }); return; }
+  if (k === 'd') {   // its depth, in cm (saved in m)
+    const v = parseFloat(el.value), m = v > 0 ? Math.round(v * 10) / 1000 : null;
+    clearTimeout(exTimers.get(t.id + ':d'));
+    exTimers.set(t.id + ':d', setTimeout(() => saveObject(t, { depth_m: m }).catch(() => {}), 600));
     return;
   }
   if (el.type === 'checkbox') { t[k] = el.checked; $('exForm').classList.toggle('checked', el.checked); }
@@ -1040,6 +1116,7 @@ $('exForm').addEventListener('input', (e) => {
 function exMeta(t) {
   const bits = [t.title ? `<span data-no-i18n>${esc(t.title)}</span>` : '<span class="warn">No information yet</span>'];
   if (t.about_ok) bits.push('✓');
+  if (t.is_object) bits.push(`3D · ${1 + (Array.isArray(t.views) ? t.views.length : 0)} ${tr('photos')}`);
   if (!(sizes[t.id] && sizes[t.id].width_m)) bits.push('<span class="warn">no size</span>');
   return bits.join(' · ');
 }
@@ -1303,7 +1380,8 @@ async function deleteTarget() {
   if (!(await pozyxUi.ask(`Delete the image "${t.name}" and its ${ovs.length} item${ovs.length === 1 ? '' : 's'}?\n\nThis cannot be undone.`, { ok: 'Delete', danger: true }))) return;
   try {
     await db.remove('ar_targets', 'id', t.id);   // its overlays go with it
-    await db.removeFiles([t.image_path, cachePath(t), thumbPath(t), ...ovs.map(o => o.asset_path).filter(Boolean)]);
+    await db.removeFiles([t.image_path, cachePath(t), thumbPath(t), ...ovs.map(o => o.asset_path).filter(Boolean),
+      ...(Array.isArray(t.views) ? t.views.flatMap(v => [v.path, cachePath({ image_path: v.path })]) : [])]);   // and a 3D exhibit's photos of its sides
     targets = targets.filter(x => x !== t);
     overlaysBy.delete(t.id);
     selectTarget(targets[0] ? targets[0].id : null);
@@ -1438,7 +1516,8 @@ function renderPoints() {
 
 /* ---------- publishing the recognition file ---------- */
 function isPublished() {
-  return published && published.target_ids.length === targets.length && published.target_ids.every((id, i) => id === targets[i].id);
+  const ids = mindEntries(targets).map(t => t.id);   // a 3D exhibit once per photo of it
+  return published && published.target_ids.length === ids.length && published.target_ids.every((id, i) => id === ids[i]) && (published.views_sig || '') === viewsSig(targets);
 }
 function renderPublishState() {
   const el = $('pubState');
@@ -1455,11 +1534,14 @@ async function publish() {
   try {
     setStatus('Loading the recognition tool…');
     // the images already prepared (checked, or published before) are only joined: see mind_cache.js
-    const { bytes: data } = await buildMind(db, targets, (t) => loadImg(fileUrl(t.image_path), true), (m) => setStatus(m));
+    const entries = mindEntries(targets);   // each image, and the photos of the other sides of the 3D exhibits
+    const { bytes: data } = await buildMind(db, entries, (t) => loadImg(fileUrl(t.image_path), true), (m) => setStatus(m));
     setStatus('Uploading…');
     const path = `published/targets_${Date.now()}.mind`;
     await db.uploadFile(path, new Blob([data]), 'application/octet-stream');
-    const row = { id: 'current', mind_path: path, target_ids: targets.map(t => t.id), published_at_unix_ms: Date.now() };
+    const row = { id: 'current', mind_path: path, target_ids: entries.map(t => t.id), published_at_unix_ms: Date.now() };
+    const vsig = viewsSig(targets);
+    if (vsig || (published && published.views_sig)) row.views_sig = vsig;
     if (visMode !== 'generic' || (published && 'visitor_mode' in published)) row.visitor_mode = visMode;
     await db.upsert('ar_published', [row], 'id');
     if (published && published.mind_path) db.removeFiles([published.mind_path]).catch(() => {});

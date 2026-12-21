@@ -68,7 +68,7 @@
   textarea[readonly], input[readonly] { opacity: .8; background: var(--soft, rgba(127,127,127,.08)); cursor: default; }
   .lockrow { align-items: center; gap: 12px; }
 </style>
-<script src="../i18n_dict.js?v=2026-12-28a"></script>
+<script src="../i18n_dict.js?v=2026-12-29a"></script>
 <script src="../i18n.js?v=2026-12-10a"></script>
 </head>
 <body>
@@ -230,10 +230,10 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { listSources, searchSources } from '../sources.js?v=2026-12-15a';
-import { buildMind, thumbAttrs, thumbFallback, ensureThumbs } from '../mind_cache.js?v=2026-12-18a';
+import { buildMind, thumbAttrs, thumbFallback, ensureThumbs, mindEntries } from '../mind_cache.js?v=2026-12-29a';
 thumbFallback();
-import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-12a';
-const V = '2026-12-28a';
+import { loadWalks, saveWalks, newId, pick, walkAudiences, switchAudience, hintsFrom, hintEnglish, hintShort, walkTargetIds, mindSig, walkMindOk, isFree } from '../walks.js?v=2026-12-29a';
+const V = '2026-12-29a';
 const $ = (id) => document.getElementById(id);
 const db = window.pozyxDb, auth = db.auth;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1160,7 +1160,7 @@ function renderShare() {
   // what the phones download for this walk
   const own = walkMindOk(cur, targetById) && cur.mind.bytes;
   $('mindInfo').textContent = own
-    ? `Phones download this walk's own recognition file: ${cur.mind.target_ids.length} pictures, ${(cur.mind.bytes / 1e6).toFixed(1)} MB.`
+    ? `Phones download this walk's own recognition file: ${new Set(cur.mind.target_ids).size} pictures, ${(cur.mind.bytes / 1e6).toFixed(1)} MB.`
     : cur.stops.length ? 'Phones download the recognition file with all the pictures of the twin: Save to make the walk\'s own, much smaller.' : '';
 }
 // The link of the twin's walks without one chosen: walk.html lists them all
@@ -1204,7 +1204,8 @@ async function makeWalkMind(w) {
   if (!ids.length) { w.mind = null; if (old) db.removeFiles([old]).catch(() => {}); return; }
   setBusy('Loading the recognition tool…');
   // the pictures already prepared (AR editor: checked or published) are only joined (mind_cache.js)
-  const { bytes } = await buildMind(db, ids.map(id => targetById.get(id)), (t) => loadImg(fullUrl(t)), (m) => setBusy(m));
+  const entries = mindEntries(ids.map(id => targetById.get(id)));   // a 3D exhibit once per photo of its sides
+  const { bytes } = await buildMind(db, entries, (t) => loadImg(fullUrl(t)), (m) => setBusy(m));
   setBusy('Loading images…');
   const imgs = await Promise.all(ids.map(id => loadImg(fullUrl(targetById.get(id)))));
   setBusy('Making small pictures for the phones…');
@@ -1212,7 +1213,7 @@ async function makeWalkMind(w) {
   setBusy('Uploading…');
   const path = `walks/mind/${w.id}_${Date.now()}.mind`;
   await db.uploadFile(path, new Blob([bytes]), 'application/octet-stream');
-  w.mind = { path, target_ids: ids, sig: mindSig(w, targetById), bytes: bytes.length };
+  w.mind = { path, target_ids: entries.map(t => t.id), sig: mindSig(w, targetById), bytes: bytes.length };
   if (old) db.removeFiles([old]).catch(() => {});
 }
 async function save() {

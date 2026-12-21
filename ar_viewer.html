@@ -79,7 +79,7 @@
   .start .err { color: var(--danger); }
   [hidden] { display: none !important; }
 </style>
-<script src="i18n_dict.js?v=2026-12-28a"></script>
+<script src="i18n_dict.js?v=2026-12-29a"></script>
 <script src="i18n.js?v=2026-12-10i"></script>
 </head>
 <body>
@@ -725,7 +725,7 @@ async function loadContent() {
     $('startInfo').className = 'err';
     return;
   }
-  const n = published.target_ids.filter(id => targetsById.has(id)).length;
+  const n = new Set(published.target_ids.filter(id => targetsById.has(id))).size;   // a 3D exhibit once
   if (TWIN && twinName) $('startTitle').textContent = twinName;
   $('startInfo').textContent = TWIN ? `${n} image${n === 1 ? '' : 's'} ready. Start the camera, then point the circle at an image.`
     : `${n} image${n === 1 ? '' : 's'} ready. Pick the session at the top, start the camera, then point the circle at an image.`;
@@ -741,7 +741,7 @@ async function loadContent() {
 let mindUrl = '', mindP = null, mindPct = 0, mindMb = 0;
 function loadText() {
   if (mindUrl) return 'The pictures are ready.';
-  const n = published ? published.target_ids.length : 0, what = `${n} picture${n === 1 ? '' : 's'}`;
+  const n = published ? new Set(published.target_ids).size : 0, what = `${n} picture${n === 1 ? '' : 's'}`;
   return mindPct ? `Loading ${what}… ${mindPct}%` : mindMb >= 0.1 ? `Loading ${what}… ${mindMb.toFixed(1)} MB` : `Loading ${what}…`;
 }
 function showLoad() { $('loadInfo').hidden = false; $('loadInfo').textContent = loadText(); }
@@ -795,9 +795,14 @@ async function startAR() {
     addLights(scene);
     const found = new Set(), anchors = [];
     let mixers = [];
+    // a 3D exhibit is in the file once per photo of its sides (mind_cache.js mindEntries): each is
+    // recognised, its AR items show on its front (its main image, the first)
+    const side = new Map(), sideOf = published.target_ids.map(id => { const k = side.get(id) || 0; side.set(id, k + 1); return k; });
     for (let i = 0; i < published.target_ids.length; i++) {
-      const target = targetsById.get(published.target_ids[i]);
-      if (!target) continue;   // deleted after publishing
+      const target0 = targetsById.get(published.target_ids[i]);
+      if (!target0) continue;   // deleted after publishing
+      const v = sideOf[i] && target0.is_object && Array.isArray(target0.views) ? target0.views.filter(x => x && x.path)[sideOf[i] - 1] : null;
+      const target = v ? { ...target0, width_px: v.w || target0.width_px, height_px: v.h || target0.height_px, viewOf: target0.id } : target0;
       const anchor = mind.addAnchor(i);
       // the content sits in its own group that glides after MindAR's anchor (see glide())
       const follower = new THREE.Group();
@@ -808,7 +813,7 @@ async function startAR() {
       // only the chosen one is visible
       // and, within each, one per language its items are in (with the items for all languages)
       const sets = new Map();
-      for (const o of overlaysBy.get(target.id) || []) {
+      for (const o of sideOf[i] ? [] : overlaysBy.get(target.id) || []) {
         const k = [o.mode || 'generic', o.audience || '', o.lang || ''];
         if (!sets.has(k.join('|'))) sets.set(k.join('|'), { k, items: [] });
         sets.get(k.join('|')).items.push(o);

@@ -14,6 +14,21 @@ export async function saveCache(db, t, compiler) {
   await db.uploadFile(cachePath(t), new Blob([bytes]), 'application/octet-stream');
 }
 
+// A 3D exhibit (a statue, a vase…: t.is_object) is recognised from photos of several sides: t.views =
+// [{ path, w, h }], its main image being its front. A recognition file lists, for each exhibit, its main
+// image and then each of its views, all with the exhibit's id (target_ids has the id once per photo).
+export function viewsOf(t) { return t && t.is_object && Array.isArray(t.views) ? t.views.filter(v => v && v.path) : []; }
+export function mindEntries(targets) {
+  const out = [];
+  for (const t of targets) {
+    out.push(t);
+    for (const v of viewsOf(t)) out.push({ ...t, image_path: v.path, width_px: v.w || t.width_px, height_px: v.h || t.height_px, viewOf: t.id });
+  }
+  return out;
+}
+// what the recognition was made from: the views' photos (the main images are in target_ids' order already)
+export function viewsSig(targets) { return targets.map(t => viewsOf(t).map(v => v.path).join(',')).filter(Boolean).length ? targets.map(t => t.id + ':' + viewsOf(t).map(v => v.path).join(',')).join('|') : ''; }
+
 // One recognition file (bytes) for these images, in this order. loadImg(t) gives an image element of t;
 // say(text) tells how far it is. The images without a prepared file are prepared now and kept.
 export async function buildMind(db, targets, loadImg, say = () => {}) {

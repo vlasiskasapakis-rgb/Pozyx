@@ -120,9 +120,16 @@ export function hintShort(h) {
 // A walk of all the exhibits is free unless the curator turned it off.
 export function isFree(w) { return !!w && (w.free != null ? !!w.free : !!w.all); }
 export function walkTargetIds(w) { return [...new Set((w.stops || []).map(s => s.target_id))]; }
+// the photos of a 3D exhibit's other sides (mind_cache.js viewsOf): part of what a recognition file is made of
+const viewPaths = (t) => t && t.is_object && Array.isArray(t.views) && t.views.length ? '+' + t.views.map(v => v && v.path).filter(Boolean).join('+') : '';
+// Which photo of its exhibit each place of a recognition file is: 0 its main image, 1… the photos of a
+// 3D exhibit's other sides (in t.views' order), as mind_cache.js mindEntries lists them
+export function viewIndexes(ids) { const seen = new Map(); return ids.map(id => { const k = seen.get(id) || 0; seen.set(id, k + 1); return k; }); }
+// the shape of that photo (for "is the middle of the screen on it"), as the exhibit itself otherwise
+export function photoOf(t, k) { const v = k > 0 && t && t.is_object && Array.isArray(t.views) ? t.views.filter(x => x && x.path)[k - 1] : null; return v ? { ...t, width_px: v.w || t.width_px, height_px: v.h || t.height_px, viewOf: t.id } : t; }
 export function mindSig(w, targetById) {
   // the order does not matter (the file lists its own pictures in target_ids): reordering keeps it
-  return walkTargetIds(w).sort().map(id => { const t = targetById.get(id); return id + '=' + (t ? t.image_path : ''); }).join('|');
+  return walkTargetIds(w).sort().map(id => { const t = targetById.get(id); return id + '=' + (t ? t.image_path : '') + viewPaths(t); }).join('|');
 }
 export function walkMindOk(w, targetById) {
   return !!(w.mind && w.mind.path && Array.isArray(w.mind.target_ids) && w.mind.sig === mindSig(w, targetById));
